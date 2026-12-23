@@ -54,7 +54,9 @@ jobs:
 
       - name: Unit tests
         working-directory: android
-        run: gradle --no-daemon --stacktrace :app:testReleaseUnitTest
+        run: |
+          set -o pipefail
+          gradle --no-daemon :app:testReleaseUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"
 
       - name: The signing key
         id: key
@@ -84,7 +86,9 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ steps.key.outputs.file && secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ steps.key.outputs.file && secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ steps.key.outputs.file && secrets.ANDROID_KEY_PASSWORD }}
-        run: VERSION_NAME="${TAG#v}" gradle --no-daemon --stacktrace :app:assembleRelease
+        run: |
+          set -o pipefail
+          VERSION_NAME="${TAG#v}" gradle --no-daemon :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
 
       # Fixed names, so releases/latest/download/<name> is an address that never changes.
       # The two checks are the VPN repository's: a download that failed is only a warning in
@@ -111,6 +115,13 @@ jobs:
           name: kashi-tv
           path: out/
           if-no-files-found: error
+      # A run's log needs a GitHub sign-in to read; its annotations do not.
+      - name: Say what went wrong
+        if: failure()
+        run: |
+          [ -f "$RUNNER_TEMP/gradle.log" ] || exit 0
+          why="$(grep -E -A4 '^e: |^\* What went wrong|FAILED$|error: ' "$RUNNER_TEMP/gradle.log" | head -c 12000 || true)"
+          why="${why//'%'/%25}"; echo "::error title=Gradle::${why//$'\n'/%0A}"
 
   # Runs no build tool and holds no key; the only job that may write to the repository.
   release:
