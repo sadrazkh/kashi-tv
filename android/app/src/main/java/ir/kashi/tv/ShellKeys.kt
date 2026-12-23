@@ -61,12 +61,14 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
         }
     }
 
-    /** Whether the key was sent. */
-    @Synchronized fun press(code: Int): Boolean = try {
-        // adbd says "got it" to each press and nobody reads that: a new line before they fill the old one
-        if (++pressed >= 2000 && stream != null) connect(setUp = false)
-        stream?.let { it.write("$code\n"); true } ?: false
-    } catch (e: Exception) { close(); false }
+    /** Whether the key was sent. While a line is being made there is none, and nobody waits for it here. */
+    fun press(code: Int): Boolean = stream != null && synchronized(this) {
+        try {
+            // adbd says "got it" to each press and nobody reads that: a new line before they fill the old one
+            if (++pressed >= 2000 && stream != null) connect(setUp = false)
+            stream?.let { it.write("$code\n"); true } ?: false
+        } catch (e: Exception) { close(); false }
+    }
 
     @Synchronized fun close() { runCatching { stream?.close() }; runCatching { adb?.close() }; stream = null; adb = null }
 
@@ -76,10 +78,11 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             "appops set $pkg ACCESS_RESTRICTED_SETTINGS allow",
             "old=$(settings get secure enabled_accessibility_services); case \"\$old\" in *$keys*) ;; null|'') settings put secure enabled_accessibility_services $keys ;; *) settings put secure enabled_accessibility_services \"\$old:$keys\" ;; esac; settings put secure accessibility_enabled 1",
             "cmd package set-home-activity $pkg/.HomeActivity",
-            "appops set $pkg REQUEST_INSTALL_PACKAGES allow",
             "appops set $pkg ACTIVATE_VPN allow",
             "dumpsys deviceidle whitelist +$pkg",
-            "appops write-settings")                    // Android 14 would keep them for half an hour in memory only
+            "appops write-settings",                    // Android 14 would keep them for half an hour in memory only
+            // Android 11 stops an app it gives this to. It is back in a moment, but the phone must have its answer first
+            "nohup sh -c 'sleep 4; appops set $pkg REQUEST_INSTALL_PACKAGES allow; appops write-settings' >/dev/null 2>&1 &")
     }
 
     companion object { private const val TAG = "ShellKeys" }

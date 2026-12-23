@@ -111,25 +111,19 @@ const socks = net.createServer((c) => {
   quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward();
   if (sdk < 34) adb('reverse', 'tcp:5555', 'tcp:5555');
   await until(async () => (await state()).status === 200);
-  const auto = () => ask('setup', { what: 'auto' }, LAN, token, 70).catch((e) => ({ status: 0, error: String(e.cause || e) }));
-  const setUp = auto();
+  const setUp = ask('setup', { what: 'auto' }, LAN, token, 70).catch((e) => ({ status: 0, error: String(e.cause || e) }));
   let asked = false;
   for (let i = 0; i < 4 && !asked && (await Promise.race([setUp, sleep(4000)])) === undefined; i++) {
     const s = await screen(); if (!/USB debugging/i.test(s.text)) continue;
     shot('allow'); await tap(/^Always allow/i); asked = await tap(/^(OK|ALLOW)$/i);
   }
-  let quick = await setUp;
-  if (quick.status !== 200 && sdk < 34) {
-    // lent through this runner's own adb line, which a second one can cut: once more, straight from the emulator to its own port
-    note('the first try: ' + quick.error);
-    quiet(() => adb('wait-for-device')); quiet(() => adb('reverse', '--remove-all')); forward();
-    quiet(() => sh('nohup toybox nc -s 127.0.0.1 -p 5555 -L toybox nc 10.0.2.2 5555 >/dev/null 2>&1 &')); await sleep(1500);
-    quick = await auto();
-  }
+  const quick = await setUp;
   fs.writeFileSync(path.join(shots, `${sdk}-log-0.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I')));
   note(`the quick way: ${quick.status === 200 ? 'worked' : quick.error}, ${asked ? 'asked on the TV' : 'no question on the TV'}`);
   check('one "Allow" gives every permission', quick.status === 200, JSON.stringify(quick) + ' ' + quiet(() => sh('getprop service.adb.tcp.port; getprop ro.adb.secure; logcat -d -s ShellKeys').replace(/\n/g, ' ')));
-  check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }), JSON.stringify(await state()));
+  // the last permission comes four seconds later, and Android 11 restarts the app for it
+  await sleep(6000); check('apps may be installed after it', /allow/.test(await until(() => sh(`appops get ${PKG} REQUEST_INSTALL_PACKAGES`), 5)), quiet(() => sh(`appops get ${PKG}`)));
+  check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
   if (sdk < 33 && quick.status === 200) {
     sh('settings put secure enabled_accessibility_services null'); await until(async () => !(await state()).keys);
     await ask('open', { pkg: app.pkg }); sh(`am start -n ${PKG}/.HomeActivity`); await until(() => top().startsWith(PKG));
