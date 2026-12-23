@@ -186,8 +186,8 @@ bash start.sh tv.example.com
 <div dir="ltr">
 
 ```sh
-git tag v0.1.0-beta.1
-git push origin v0.1.0-beta.1
+git tag v0.2.0-beta.2
+git push origin v0.2.0-beta.2
 ```
 
 </div>
@@ -197,8 +197,8 @@ git push origin v0.1.0-beta.1
 <div dir="ltr">
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 </div>
