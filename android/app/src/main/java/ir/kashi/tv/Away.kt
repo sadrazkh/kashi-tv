@@ -32,8 +32,8 @@ class Away(private val api: Api, private val secret: String) {
     /** One wait for requests; throws when the relay is not reached. */
     fun wait(p: Place) {
         try {
+            if (!up) { post(p, "hello", JSONObject(), 10_000); up = true }          // a wait says nothing for 25 seconds
             val asks = post(p, "poll", JSONObject(), 45_000).getJSONArray("asks")
-            up = true
             for (i in 0 until asks.length()) asks.getJSONObject(i).let { a -> hands.execute { runCatching { answer(p, a) } } }
         } catch (e: Exception) { up = false; throw e }
     }

@@ -54,7 +54,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -321,7 +320,7 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
         try { while (true) { repeat(3) { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); delay(900) }; delay(180_000) } } finally { tone.release() }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Say("پیام از ${m.from}", 26)
+        Say(if (m.reminder != null) m.from else "پیام از ${m.from}", 26)
         Spacer(Modifier.height(16.dp))
         Say(m.text, if (m.text.length < 80) 52 else 34, bold = true, center = true)
         Spacer(Modifier.height(36.dp))

@@ -23,7 +23,7 @@ let last = '';
 function draw(s) {
   const time = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
   const now = JSON.stringify(s) + time; if (now === last) return; last = now;
-  if (s.message) return tv.replaceChildren(h('div', { className: 'full' }, 'پیام از ' + s.message.from, h('b', { textContent: s.message.text }), 'دیدم'));
+  if (s.message) return tv.replaceChildren(h('div', { className: 'full' }, (s.message.reminder ? '' : 'پیام از ') + s.message.from, h('b', { textContent: s.message.text }), 'دیدم'));
   if (s.code) return tv.replaceChildren(h('div', { className: 'full' }, 'با گوشی این را اسکن کن', h('b', { id: 'code', textContent: s.code }), location.origin + '/#' + s.code, h('p', {}, h('button', { id: 'owner', textContent: s.ownerNext ? 'این گوشی مدیر می‌شود ✓' : 'این گوشی مدیر باشد', onclick: () => send({ ownerNext: true }) }))));
   if (s.showing) return tv.replaceChildren(h('div', { className: 'full' }, 'روی صفحه:', h('b', { textContent: s.showing })));
   const line = !s.network ? 'منتظر اینترنتم، یکی دو دقیقه صبر کن' : s.vpn.state === 'connecting' ? 'دارم اینترنت را آماده می‌کنم' : '';
