@@ -78,7 +78,8 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             "cmd package set-home-activity $pkg/.HomeActivity",
             "appops set $pkg REQUEST_INSTALL_PACKAGES allow",
             "appops set $pkg ACTIVATE_VPN allow",
-            "dumpsys deviceidle whitelist +$pkg")
+            "dumpsys deviceidle whitelist +$pkg",
+            "appops write-settings")                    // Android 14 would keep them for half an hour in memory only
     }
 
     companion object { private const val TAG = "ShellKeys" }

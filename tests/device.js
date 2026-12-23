@@ -108,7 +108,8 @@ const socks = net.createServer((c) => {
   // ---- keys inside another app
   // the quick way: the box's own ADB, one "Allow" on the TV, and Kashi gives itself every other permission
   // An emulator's adbd answers at its own port 5555 from Android 14 on; before, only at this runner's, so that one is lent to it
-  if (sdk < 34) adb('reverse', 'tcp:5555', 'tcp:5555'); else { quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward(); }
+  quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward();
+  if (sdk < 34) adb('reverse', 'tcp:5555', 'tcp:5555');
   await until(async () => (await state()).status === 200);
   const setUp = ask('setup', { what: 'auto' }, BOX, token, 70).catch((e) => ({ status: 0, error: String(e) }));
   let asked = false;
@@ -118,7 +119,7 @@ const socks = net.createServer((c) => {
   }
   const quick = await setUp;
   note(`the quick way: ${quick.status === 200 ? 'worked' : quick.error}, ${asked ? 'asked on the TV' : 'no question on the TV'}`);
-  check('one "Allow" gives every permission', quick.status === 200, JSON.stringify(quick) + ' ' + quiet(() => sh('getprop service.adb.tcp.port; getprop ro.adb.secure; netstat -ltn')));
+  check('one "Allow" gives every permission', quick.status === 200, JSON.stringify(quick) + ' ' + quiet(() => sh('getprop service.adb.tcp.port; getprop ro.adb.secure; logcat -d -s ShellKeys').replace(/\n/g, ' ')));
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }), JSON.stringify(await state()));
   if (sdk < 33 && quick.status === 200) {
     sh('settings put secure enabled_accessibility_services null'); await until(async () => !(await state()).keys);
@@ -131,7 +132,8 @@ const socks = net.createServer((c) => {
   sh(`settings put secure enabled_accessibility_services ${KEYS}`); sh('settings put secure accessibility_enabled 1');
   check('the key service starts', await until(async () => (await state()).keys));
   const focus = async () => { const f = (await screen()).nodes.find((d) => d.focused === 'true'); return f && f.bounds; };
-  const before = await focus();
+  await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
+  const before = await until(focus, 10);
   for (let i = 0; i < 2; i++) await ask('key', { key: 'down' });
   await sleep(800);
   const after = await focus();
@@ -212,10 +214,12 @@ const socks = net.createServer((c) => {
   const updated = () => (sh(`dumpsys package ${PKG}`).match(/lastUpdateTime=(.*)/) || [])[1], was = updated();
   const sent = await ask('install/file', fs.readFileSync(apk), LAN, token, 120);
   check('an APK is taken', sent.status === 200, JSON.stringify(sent));
-  const yes = await tap(/^(install|update)$/i); if (!yes) shot('install');
-  check('Android asks on the TV', yes, (await screen()).text);
+  // from Android 12 on an app may bring itself up to date without the question
+  if (sdk < 31) { const yes = await tap(/^(install|update)$/i); if (!yes) shot('install'); check('Android asks on the TV', yes, (await screen()).text); }
   check('it is installed', await until(() => updated() !== was, 60), JSON.stringify((await state().catch(() => ({}))).install));
   check('and Kashi is back by itself', await until(async () => (await state()).status === 200, 60));
+  check('with its VPN', await until(async () => (await state()).vpn.state === 'connected', 60), JSON.stringify((await state()).vpn));
+  fs.writeFileSync(path.join(shots, `${sdk}-log-1.txt`), quiet(() => adb('logcat', '-d', '-t', '6000', '*:I')));
 
   // ---- a power cut
   adb('reboot'); await sleep(5000);

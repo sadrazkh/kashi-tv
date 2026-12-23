@@ -21,24 +21,31 @@ import android.view.accessibility.AccessibilityNodeInfo
 class RemoteKeys : AccessibilityService() {
     /** The launchers this box came with. */
     private var others = emptySet<String>()
+    private val main = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
         live = this
         others = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
             .map { it.activityInfo.packageName }.toSet() - packageName - SETTINGS          // Android's stand-in while it starts is in its settings
-        // after a start the other launcher may have come before this service
-        Handler(Looper.getMainLooper()).postDelayed({ if (live === this) onward(rootInActiveWindow?.packageName) }, 1_500)
+        onward()                        // after a start the other launcher may have come before this service
     }
     override fun onUnbind(intent: Intent?): Boolean { live = null; return super.onUnbind(intent) }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = onward(event?.packageName)
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if (event?.packageName?.toString() in others) onward() }
 
     /**
      * An Android TV ranks its own launcher above any other, whatever the owner chooses: there the
-     * Home key and every start lead to it, and from here on to Kashi.
+     * Home key and every start lead to it, and from here on to Kashi. It also passes by for a moment
+     * between two apps, and speaks up from behind one: so what counts is what is there a little later.
      */
-    private fun onward(shown: CharSequence?) {
-        if (shown?.toString() !in others || Kashi.of(this).box.isHome()) return
-        runCatching { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    private fun onward(tries: Int = 8) {
+        main.removeCallbacksAndMessages(null)
+        main.postDelayed({
+            val shown = rootInActiveWindow?.packageName?.toString()
+            if (live !== this) return@postDelayed
+            if (shown == null) { if (tries > 0) onward(tries - 1) }
+            else if (shown in others && !Kashi.of(this).box.isHome())
+                runCatching { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }, 350)
     }
     override fun onInterrupt() {}
 

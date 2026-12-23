@@ -265,7 +265,9 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
 @Composable private fun statusLine(parts: Kashi.Parts): String {
     val step by Kashi.step.collectAsState()
     val vpn by VpnState.state.collectAsState()
+    val consent by Kashi.consent.collectAsState()
     return when {
+        consent -> "فیلترشکن یک اجازه می‌خواهد. با گوشی روشنش کن و اینجا تأیید کن."
         step == VpnKeeper.Step.WAIT_NETWORK -> "منتظر اینترنتم، یکی دو دقیقه صبر کن"
         step == VpnKeeper.Step.WAIT_CLOCK -> "دارم ساعت را درست می‌کنم"
         vpn == ConnState.CONNECTING -> "دارم اینترنت را آماده می‌کنم"
@@ -292,7 +294,7 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 BigButton("بستن") { pairing.close() }
-                BigButton(if (owner) "این گوشی مدیر می‌شود ✓" else "این گوشی مدیر باشد", first = false) { pairing.makeNextOwner() }
+                BigButton(if (owner) "مدیر می‌شود ✓" else "این گوشی مدیر باشد", first = false) { pairing.makeNextOwner() }
             }
         }
         Spacer(Modifier.width(40.dp))

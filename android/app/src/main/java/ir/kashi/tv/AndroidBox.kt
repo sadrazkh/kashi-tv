@@ -152,13 +152,15 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         if (!hasConfig()) return "هنوز کانفیگی اضافه نشده"
         parts.vpnWanted = true
         if (VpnService.prepare(ctx) != null) {
-            start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_VPN, true))?.let { return it }
+            askConsent()?.let { return it }
             return "روی تلویزیون یک بار «تأیید» را بزن"
         }
         val state = VpnState.state.value                // the word of this moment: the keeper goes on from here
         if (state == ConnState.CONNECTED || state == ConnState.CONNECTING) return null
         return connect()
     }
+
+    fun askConsent(): String? = start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_VPN, true))
 
     override fun vpnUp(seconds: Int): Boolean {
         repeat(seconds * 2) { if (VpnState.state.value == ConnState.CONNECTED) return true; Thread.sleep(500) }

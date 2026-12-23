@@ -25,6 +25,8 @@ object Kashi {
     val message = MutableStateFlow<Message?>(null)
     val step = MutableStateFlow(VpnKeeper.Step.NOTHING)
     val tiles = MutableStateFlow<List<Tile>>(emptyList())
+    /** The VPN is wanted and Android's own question about it is not answered. */
+    val consent = MutableStateFlow(false)
     /** The photos are on the screen. */
     val slides = MutableStateFlow(false)
 

@@ -121,6 +121,7 @@ function drawTiles() {
 function trouble() {
   const v = state.vpn;
   if (!state.network) return 'تلویزیون به اینترنت وصل نیست';
+  if (v.wanted && v.config && !v.allowed) return 'فیلترشکن روی تلویزیون یک اجازه می‌خواهد. در تنظیمات روشنش کن و روی تلویزیون تأیید کن.';
   if (v.wanted && v.state === 'connecting') return 'اینترنت آزاد دارد وصل می‌شود';
   if (v.wanted && v.state !== 'connected') return 'اینترنت آزاد وصل نیست، تلویزیون دوباره امتحان می‌کند';
   return '';

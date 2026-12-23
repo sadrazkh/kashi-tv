@@ -67,15 +67,21 @@ class ControlService : Service() {
         var networkSince: Long? = null
         var lastTry = 0L
         var tries = 0
+        var asked = false
         while (true) {
             try {
                 val now = SystemClock.elapsedRealtime()
+                val allowed = VpnService.prepare(this) == null
+                Kashi.consent.value = parts.vpnWanted && !allowed
+                // Android 14 saves the answer up to half an hour late, so a power cut soon after it takes it back
+                if (allowed) asked = false
+                else if (parts.vpnWanted && !asked && HomeActivity.live != null && Kashi.message.value == null) { asked = true; parts.box.askConsent() }
                 networkSince = if (AndroidBox.hasNetwork(this)) networkSince ?: now else null
                 val state = VpnState.state.value
                 if (state == ConnState.CONNECTED || !parts.vpnWanted) tries = 0
                 val step = VpnKeeper.next(VpnKeeper.Now(
                     wanted = parts.vpnWanted,
-                    ready = VpnService.prepare(this) == null && Kashi.onMain { Store.get(this).selectionResolves() },
+                    ready = allowed && Kashi.onMain { Store.get(this).selectionResolves() },
                     up = state == ConnState.CONNECTED || state == ConnState.CONNECTING,
                     networkForMs = networkSince?.let { now - it },
                     clockOk = System.currentTimeMillis() >= BuildConfig.BUILT_AT,
