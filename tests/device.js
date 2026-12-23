@@ -131,7 +131,9 @@ const socks = net.createServer((c) => {
   if (sdk < 33) {
     await keyService(true); await sleep(1000);
     await goesDown('the key service alone moves the focus in another app', app.pkg);
+    const here = top();
     check('and its OK presses what has the focus', (await ask('key', { key: 'ok' })).status === 200, String(focused(app.pkg)));
+    await sleep(2500); for (let i = 0; i < 4 && top() !== here; i++) { sh('input keyevent BACK'); await sleep(1500); }        // out of whatever it opened
     await keyService(false);
   }
   // the quick way: the box's own ADB, one "Allow" on the TV, and Kashi gives itself every other permission
