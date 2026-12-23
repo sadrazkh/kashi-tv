@@ -13,6 +13,9 @@ val appVersionCode = Regex("""^(\d+)\.(\d{1,3})\.(\d{1,3})(-.+)?$""").find(appVe
     ?.let { (major, minor, patch) -> major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt() }
     ?: throw GradleException("version \"$appVersion\" is not x.y.z or x.y.z-something")
 
+// -Pabi=x86: the APK of the emulator test (tests/device.js), never published
+val testAbi = providers.gradleProperty("abi").orNull
+
 // The key every release is signed with. Without it the build signs with a debug key made on the spot,
 // and Android then refuses the next release as an update.
 val keyFile = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
@@ -36,7 +39,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
+            if (testAbi != null) include(testAbi) else include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = false
         }
     }
@@ -70,7 +73,7 @@ android {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
         jniLibs {
             useLegacyPackaging = true               // the cores are executed from nativeLibraryDir
-            excludes += listOf("**/x86/**", "**/x86_64/**", "**/armeabi/**", "**/mips/**", "**/mips64/**", "**/riscv64/**")
+            if (testAbi == null) excludes += listOf("**/x86/**", "**/x86_64/**", "**/armeabi/**", "**/mips/**", "**/mips64/**", "**/riscv64/**")
         }
     }
 }
