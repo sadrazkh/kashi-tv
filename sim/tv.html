@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>تلویزیون (شبیه‌ساز)</title>
+<style>
+@font-face { font-family: Vazir; font-weight: 500; src: url(/vazirmatn_500.ttf); }
+@font-face { font-family: Vazir; font-weight: 800; src: url(/vazirmatn_800.ttf); }
+* { box-sizing: border-box; } html, body { margin: 0; height: 100%; background: #000; }
+/* 960 × 540: a TV's size in dp, so the numbers are HomeActivity's */
+#tv { width: 960px; height: 540px; zoom: var(--z, 1); background: #0f2a2b; color: #fff4df; font: 500 22px/1.5 Vazir, sans-serif; padding: 27px 48px; display: flex; flex-direction: column; }
+header { height: 76px; display: flex; align-items: center; gap: 18px; margin-bottom: 14px; } header b { font-size: 44px; } header span:last-child { margin-inline-start: auto; }
+b { font-weight: 800; }
+#grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 20px; }
+#grid button { border: 7px solid transparent; border-radius: 18px; padding: 15px; font: 800 30px/1.5 Vazir; text-align: start; display: flex; align-items: end; cursor: pointer; }
+#grid .on { border-color: #fff4df; transform: scale(1.05); }
+#owner { font: 800 22px/1.5 Vazir; padding: 8px 28px; border: 0; border-radius: 18px; background: #21484a; color: #fff4df; }
+.full { margin: auto; text-align: center; } .full b { display: block; font-size: 52px; line-height: 1.5; overflow-wrap: anywhere; }
+</style></head><body><div id="tv"></div>
+<script>
+const G = [['#b8324f','#fff4df'],['#167c80','#fff4df'],['#f0b23e','#15201f'],['#2f5fb8','#fff4df'],['#8fb65a','#15201f'],['#d9693a','#15201f']];
+const tv = document.getElementById('tv'), h = (t, p, ...c) => { const n = Object.assign(document.createElement(t), p); n.append(...c); return n; };
+const fit = () => tv.style.setProperty('--z', Math.min(innerWidth / 960, innerHeight / 540)); addEventListener('resize', fit); fit();
+const send = (o) => fetch('/sim/tv', o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json()).then(draw);
+let last = '';
+function draw(s) {
+  const time = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+  const now = JSON.stringify(s) + time; if (now === last) return; last = now;
+  if (s.message) return tv.replaceChildren(h('div', { className: 'full' }, 'پیام از ' + s.message.from, h('b', { textContent: s.message.text }), 'دیدم'));
+  if (s.code) return tv.replaceChildren(h('div', { className: 'full' }, 'با گوشی این را اسکن کن', h('b', { id: 'code', textContent: s.code }), location.origin + '/#' + s.code, h('p', {}, h('button', { id: 'owner', textContent: s.ownerNext ? 'این گوشی مدیر می‌شود ✓' : 'این گوشی مدیر باشد', onclick: () => send({ ownerNext: true }) }))));
+  if (s.showing) return tv.replaceChildren(h('div', { className: 'full' }, 'روی صفحه:', h('b', { textContent: s.showing })));
+  const line = !s.network ? 'منتظر اینترنتم، یکی دو دقیقه صبر کن' : s.vpn.state === 'connecting' ? 'دارم اینترنت را آماده می‌کنم' : '';
+  const day = new Date().toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long' });
+  tv.replaceChildren(h('header', {}, h('b', { textContent: time }), h('span', { textContent: day }), h('span', { textContent: line })),
+    h('div', { id: 'grid' }, ...[...s.tiles, null].map((t, i) => {
+      const b = h('button', { textContent: t ? t.label : 'کنترل با گوشی', className: i === s.focus ? 'on' : '', onclick: () => send({ focus: i }) });
+      [b.style.background, b.style.color] = t ? G[t.color] : ['#21484a', '#fff4df']; return b;
+    })));
+}
+const K = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back' };
+addEventListener('keydown', (e) => { if (K[e.key]) { e.preventDefault(); send({ key: K[e.key] }); } });
+send(); setInterval(() => send(), 400);
+</script></body></html>

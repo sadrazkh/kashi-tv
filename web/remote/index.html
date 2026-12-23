@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="تلویزیون">
+<meta name="theme-color" content="#0f2a2b">
+<title>کنترل تلویزیون</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="pair" class="screen" hidden>
+  <h1>وصل شدن به تلویزیون</h1>
+  <p>روی تلویزیون «کنترل با گوشی» را باز کن. عددی که نشان می‌دهد را اینجا بنویس.</p>
+  <form id="pairForm">
+    <label>کد روی تلویزیون<input id="code" inputmode="numeric" autocomplete="off" maxlength="7" dir="ltr" required></label>
+    <label>اسم این گوشی<input id="phoneName" maxlength="30" placeholder="مثلاً مامان‌بزرگ" required></label>
+    <button class="main">وصل شو</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <p id="status" role="status" hidden></p>
+
+  <main id="home" class="screen">
+    <div id="tiles"></div>
+    <form id="ytForm" class="line">
+      <label for="yt">پیدا کردن در یوتیوب</label>
+      <input id="yt" placeholder="اسم فیلم یا آهنگ" enterkeyhint="search">
+      <button>پیدا کن</button>
+    </form>
+  </main>
+
+  <main id="keys" class="screen" hidden>
+    <div id="pad" dir="ltr">
+      <button data-key="up" data-repeat aria-label="بالا"></button>
+      <button data-key="left" data-repeat aria-label="چپ"></button>
+      <button data-key="ok">تأیید</button>
+      <button data-key="right" data-repeat aria-label="راست"></button>
+      <button data-key="down" data-repeat aria-label="پایین"></button>
+    </div>
+    <button id="back" data-key="back">برگشت</button>
+    <form id="textForm" class="line">
+      <label for="text">اول روی تلویزیون برو روی جای نوشتن، بعد اینجا بنویس</label>
+      <input id="text" placeholder="مثلاً اسم فیلم" enterkeyhint="send">
+      <button>بنویس</button>
+    </form>
+  </main>
+
+  <main id="more" class="screen" hidden>
+    <section id="setup"></section>
+    <section>
+      <h2>فیلترشکن</h2>
+      <div class="row"><span id="vpnText"></span><button id="vpnSwitch" role="switch" aria-labelledby="vpnText"></button></div>
+      <form id="importForm" class="line">
+        <label for="config">اضافه کردن کانفیگ یا لینک اشتراک</label>
+        <input id="config" dir="ltr" autocomplete="off" placeholder="vless://…  https://…">
+        <button>بفرست</button>
+      </form>
+      <button id="vpnScreen" class="small">تنظیمات کامل فیلترشکن روی تلویزیون</button>
+    </section>
+    <section>
+      <h2>فرستادن به تلویزیون</h2>
+      <form id="linkForm" class="line">
+        <label for="link">لینک</label>
+        <input id="link" type="url" dir="ltr" placeholder="https://…">
+        <button>باز کن</button>
+      </form>
+      <form id="msgForm" class="line">
+        <label for="msg">پیام بزرگ روی صفحه</label>
+        <input id="msg" maxlength="300" placeholder="مثلاً: قرصت را خوردی؟">
+        <button>بفرست</button>
+      </form>
+    </section>
+    <section>
+      <h2>برنامه‌ها</h2>
+      <p class="hint">«روی صفحه» کاشی بزرگ می‌سازد، حداکثر ۵ تا. «بدون فیلترشکن» برای برنامه‌های ایرانی است.</p>
+      <ul id="apps"></ul>
+    </section>
+    <section>
+      <h2>گوشی‌های وصل‌شده</h2>
+      <ul id="devices"></ul>
+    </section>
+  </main>
+
+  <div id="strip">
+    <button data-key="voldown" data-repeat aria-label="صدا کم"><b>−</b>صدا</button>
+    <button data-key="volup" data-repeat aria-label="صدا زیاد"><b>+</b>صدا</button>
+    <button data-key="play"><b>⏯&#xFE0E;</b>پخش</button>
+    <button data-key="home" class="go"><b>⌂</b>خانه</button>
+  </div>
+  <nav>
+    <button data-tab="home">برنامه‌ها</button>
+    <button data-tab="keys">کنترل</button>
+    <button data-tab="more" id="moreTab" hidden>تنظیمات</button>
+  </nav>
+</div>
+<div id="toast" role="alert" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

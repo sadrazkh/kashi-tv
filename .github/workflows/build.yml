@@ -1,0 +1,149 @@
+name: build
+
+# Every push: the tests and both APKs, kept with the run for a few weeks.
+# A version tag: the same, and the APKs go on that tag's GitHub Release.
+#   git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1    → a pre-release (the name has a "-")
+#   git tag v0.1.0        && git push origin v0.1.0           → a release
+# A release made by hand on GitHub's page makes its tag too, and gets its files the same way.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Check the phone's page
+        run: node --check web/remote/app.js
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      # The same pins and steps as the VPN repository's own Android job.
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with: { packages: platform-tools }
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with: { gradle-version: '8.7' }
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        with: { ndk-version: r27c, add-to-path: true }
+      - name: Fetch the VPN cores
+        run: bash vpn/android/scripts/fetch-libs.sh
+      - name: Build tun2socks
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/hev"; mkdir -p "$work"; cd "$work"
+          git clone --recursive --depth 1 --branch 2.16.0 https://github.com/heiher/hev-socks5-tunnel jni
+          ndk-build -j"$(nproc)" APP_ABI="arm64-v8a armeabi-v7a" APP_PLATFORM=android-29
+          for abi in arm64-v8a armeabi-v7a; do
+            install -D "libs/$abi/libhev-socks5-tunnel.so" "$GITHUB_WORKSPACE/vpn/android/app/src/main/jniLibs/$abi/libhev-socks5-tunnel.so"
+          done
+
+      - name: Unit tests
+        working-directory: android
+        run: gradle --no-daemon --stacktrace :app:testReleaseUnitTest
+
+      - name: The signing key
+        id: key
+        if: github.ref_type == 'tag'
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEY$PASS$ALIAS$KEY_PASS" ]; then
+            echo "::warning::no signing key in the repository's secrets: this release cannot be updated in place (README, «کلید امضا»)"
+            exit 0
+          fi
+          for v in KEY PASS ALIAS KEY_PASS; do
+            [ -n "${!v}" ] || { echo "::error::the signing key needs all four ANDROID_… secrets, and one is empty"; exit 1; }
+          done
+          printf '%s' "$KEY" | base64 -di > "$RUNNER_TEMP/release.keystore"
+          echo "file=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: APKs
+        working-directory: android
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          ANDROID_KEYSTORE_FILE: ${{ steps.key.outputs.file }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ steps.key.outputs.file && secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ steps.key.outputs.file && secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ steps.key.outputs.file && secrets.ANDROID_KEY_PASSWORD }}
+        run: VERSION_NAME="${TAG#v}" gradle --no-daemon --stacktrace :app:assembleRelease
+
+      # Fixed names, so releases/latest/download/<name> is an address that never changes.
+      # The two checks are the VPN repository's: a download that failed is only a warning in
+      # fetch-libs.sh, and would leave an APK whose VPN cannot start.
+      - name: Collect and check
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          SIGNED: ${{ steps.key.outputs.signed }}
+        run: |
+          set -euo pipefail
+          mkdir out
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)apksigner"
+          for abi in arm64-v8a armeabi-v7a; do
+            apk="out/kashi-tv-$abi.apk"
+            cp "android/app/build/outputs/apk/release/app-$abi-release.apk" "$apk"
+            bash vpn/android/scripts/check-apk-contents.sh "$apk" vpn/android/app/libs/libv2ray.aar "$GITHUB_REF_TYPE" "$abi"
+            bash vpn/android/scripts/check-version-code.sh "$apk" "${TAG#v}"
+            certs="$("$signer" verify --print-certs "$apk")"; echo "$certs"
+            if [ "$SIGNED" = true ] && grep -q 'CN=Android Debug' <<<"$certs"; then echo "::error::$apk carries a debug key"; exit 1; fi
+          done
+          cd out && sha256sum *.apk | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kashi-tv
+          path: out/
+          if-no-files-found: error
+
+  # Runs no build tool and holds no key; the only job that may write to the repository.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: kashi-tv, path: out }
+      - name: Put the files on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          SIGNED: ${{ needs.android.outputs.signed }}
+        run: |
+          set -euo pipefail
+          # made by hand on GitHub's page: its text and its pre-release tick are the owner's
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+            exit 0
+          fi
+          {
+            echo "**کدام فایل؟** بیشتر باکس‌ها \`kashi-tv-arm64-v8a.apk\`. اگر نصب نشد، باکس ۳۲ بیتی است: \`kashi-tv-armeabi-v7a.apk\`."
+            echo
+            echo "[راهنمای نصب](https://github.com/$GITHUB_REPOSITORY#readme)"
+            if [ "$SIGNED" != true ]; then
+              echo
+              echo "> ⚠️ این نسخه کلید امضای ثابت ندارد. نسخه‌ی بعدی رویش نصب نمی‌شود و اول باید این را حذف کنی."
+            fi
+          } > notes.md
+          pre=(); case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" out/* --verify-tag --title "کاشی ${TAG#v}" --notes-file notes.md --generate-notes "${pre[@]}"

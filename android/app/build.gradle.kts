@@ -1,0 +1,88 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val vpnApp = rootProject.file("../vpn/android/app")
+
+// The version is the release's tag without its "v" (build.yml). Its code is made of it, the VPN
+// repository's rule: Android refuses an APK with a lower code than the installed one, and a counter
+// would start again with a new repository. A beta and its release share a code: either installs over the other.
+val appVersion = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.1.0"
+val appVersionCode = Regex("""^(\d+)\.(\d{1,3})\.(\d{1,3})(-.+)?$""").find(appVersion)?.destructured
+    ?.let { (major, minor, patch) -> major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt() }
+    ?: throw GradleException("version \"$appVersion\" is not x.y.z or x.y.z-something")
+
+// The key every release is signed with. Without it the build signs with a debug key made on the spot,
+// and Android then refuses the next release as an update.
+val keyFile = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+
+android {
+    namespace = "ir.kashi.tv"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "ir.kashi.tv"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = appVersionCode
+        versionName = appVersion
+        // A box without a clock battery wakes up in the past; no real date is before this one (VpnKeeper).
+        buildConfigField("long", "BUILT_AT", "${System.currentTimeMillis() / 86_400_000L * 86_400_000L}L")
+    }
+
+    // A 32-bit box takes the armeabi-v7a APK, which has no sing-box and no PattN (IRNetFree ships them for arm64 only).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
+
+    // The phone's page is served from the APK: web/remote/… → assets/remote/…
+    sourceSets["main"].assets.srcDirs(rootProject.file("../web"))
+
+    if (keyFile != null) signingConfigs.create("release") {
+        storeFile = file(keyFile)
+        storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+        keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false                 // libv2ray is called by reflection
+            signingConfig = signingConfigs.getByName(if (keyFile != null) "release" else "debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true; buildConfig = true }
+    composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
+    lint { abortOnError = false; checkReleaseBuilds = false }
+    testOptions { unitTests.isReturnDefaultValues = true }
+    androidResources { noCompress.add("dat") }
+    packaging {
+        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        jniLibs {
+            useLegacyPackaging = true               // the cores are executed from nativeLibraryDir
+            excludes += listOf("**/x86/**", "**/x86_64/**", "**/armeabi/**", "**/mips/**", "**/mips64/**", "**/riscv64/**")
+        }
+    }
+}
+
+dependencies {
+    implementation(project(":irnetfree"))
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // The Xray core, fetched by vpn/android/scripts/fetch-libs.sh. Without it the app builds and the VPN cannot start.
+    val libv2ray = vpnApp.resolve("libs/libv2ray.aar")
+    if (libv2ray.exists()) implementation(files(libv2ray))
+    else logger.warn("libv2ray.aar is missing: this APK's VPN will not start")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

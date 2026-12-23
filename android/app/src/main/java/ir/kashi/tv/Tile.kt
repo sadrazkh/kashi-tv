@@ -1,0 +1,48 @@
+package ir.kashi.tv
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One tile of the TV's home: an installed app, or a link. [color] is an index into the tile palette. */
+data class Tile(val kind: String, val label: String, val target: String, val color: Int) {
+    fun toJson(): JSONObject = JSONObject().put("kind", kind).put("label", label).put("target", target).put("color", color)
+
+    companion object {
+        const val APP = "app"
+        const val LINK = "link"
+        const val COLORS = 6
+        /** With the phone's own tile that is two rows of three: what fits at a size read from the sofa. */
+        const val MAX = 5
+
+        fun listJson(tiles: List<Tile>): JSONArray = JSONArray(tiles.map { it.toJson() })
+
+        /** Null when any tile is not one: a home half saved is worse than one not saved. */
+        fun parseList(a: JSONArray?): List<Tile>? {
+            if (a == null || a.length() > MAX) return null
+            return (0 until a.length()).map { i ->
+                val o = a.optJSONObject(i) ?: return null
+                val t = Tile(o.optString("kind"), o.optString("label").trim().take(24), o.optString("target").trim(), Math.floorMod(o.optInt("color"), COLORS))
+                if (t.label.isEmpty() || t.target.isEmpty()) return null
+                if (t.kind == LINK && !Links.allowed(t.target)) return null
+                if (t.kind != LINK && t.kind != APP) return null
+                t
+            }
+        }
+
+        /** The first home, from what is installed: known by the names people see, since package names differ between builds. */
+        private val KNOWN = listOf("youtube", "یوتیوب", "smarttube", "filimo", "فیلیمو", "namava", "نماوا", "telewebion", "تلوبیون", "filmnet", "فیلم‌نت")
+
+        fun firstHome(apps: List<Pair<String, String>>): List<Tile> =
+            KNOWN.flatMap { k -> apps.filter { (_, label) -> label.contains(k, ignoreCase = true) } }
+                .distinct().take(MAX)
+                .mapIndexed { i, (pkg, label) -> Tile(APP, label.take(24), pkg, i % COLORS) }
+    }
+}
+
+object Links {
+    /** Web links only: a link from a phone must not reach another app's private screens (intent:, file:, content:). */
+    fun allowed(url: String): Boolean = url.length <= 2048 && Regex("^https?://[^\\s/]+\\S*$", RegexOption.IGNORE_CASE).matches(url)
+
+    fun isYoutube(url: String): Boolean =
+        Regex("^https?://((www|m|music)\\.)?(youtube\\.com|youtu\\.be)(/|$)\\S*", RegexOption.IGNORE_CASE).matches(url)
+}

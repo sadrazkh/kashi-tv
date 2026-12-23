@@ -1,0 +1,215 @@
+package ir.kashi.tv
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.net.VpnService
+import android.os.Build
+import android.provider.Settings
+import android.view.KeyEvent
+import androidx.core.graphics.drawable.toBitmap
+import com.irnetfree.vpn.core.DeepLink
+import com.irnetfree.vpn.core.Store
+import com.irnetfree.vpn.ui.MainActivity
+import com.irnetfree.vpn.vpn.ConnState
+import com.irnetfree.vpn.vpn.VpnState
+import com.irnetfree.vpn.vpn.XrayVpnService
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+
+/** The box itself: what a phone's request does on it. Called on the web server's threads. */
+class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box {
+    private val pm = ctx.packageManager
+    private val audio = ctx.getSystemService(AudioManager::class.java)
+
+    override fun state(): JSONObject {
+        val stream = AudioManager.STREAM_MUSIC
+        return JSONObject()
+            .put("name", Build.MODEL)
+            .put("android", Build.VERSION.RELEASE)
+            .put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: "")
+            .put("keys", RemoteKeys.live != null)
+            .put("realKeys", RemoteKeys.REAL_KEYS)
+            .put("home", isHome())
+            .put("network", hasNetwork(ctx))
+            .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
+                .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))
+            .put("vpn", JSONObject().put("wanted", parts.vpnWanted).put("state", VpnState.state.value.name.lowercase())
+                .put("label", VpnState.label.value).put("error", VpnState.lastError.value)
+                .put("config", hasConfig()).put("allowed", VpnService.prepare(ctx) == null))
+    }
+
+    // ---- keys
+
+    override fun key(k: Key): Boolean {
+        when (k) {
+            Key.VOLUP -> return volume(AudioManager.ADJUST_RAISE)
+            Key.VOLDOWN -> return volume(AudioManager.ADJUST_LOWER)
+            Key.MUTE -> return volume(AudioManager.ADJUST_TOGGLE_MUTE)
+            Key.PLAY -> {
+                for (a in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) audio.dispatchMediaKeyEvent(KeyEvent(a, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                return true
+            }
+            else -> {}
+        }
+        // our own screen takes keys with no permission at all
+        HomeActivity.live?.let { home -> if (k != Key.HOME) { home.press(k); return true } }
+        RemoteKeys.live?.let { return it.press(k) }
+        return if (k == Key.HOME) goHome() else false
+    }
+
+    private fun volume(how: Int): Boolean {
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, how, AudioManager.FLAG_SHOW_UI)
+        return true
+    }
+
+    override fun type(text: String): Boolean = RemoteKeys.live?.type(text) ?: false
+
+    // ---- apps and links
+
+    /** (package, label) of everything a launcher would show, TV apps first. */
+    fun launchable(): List<Pair<String, String>> =
+        listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
+            .flatMap { c -> pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(c), 0) }
+            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .filter { it.first != ctx.packageName }
+            .distinctBy { it.first }
+
+    override fun apps(): JSONArray {
+        val s = Kashi.onMain { Store.get(ctx).settings }
+        return JSONArray(launchable().sortedBy { it.second.lowercase() }.map { (pkg, label) ->
+            JSONObject().put("pkg", pkg).put("label", label).put("bypass", Bypass.has(s.perAppMode, s.perApps, pkg))
+        })
+    }
+
+    fun iconBitmap(pkg: String): Bitmap? = runCatching { pm.getApplicationIcon(pkg).toBitmap(192, 192) }.getOrNull()
+
+    override fun icon(pkg: String): ByteArray? = iconBitmap(pkg)?.let { b ->
+        ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    override fun openApp(pkg: String): String? {
+        val i = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg) ?: return "این برنامه روی تلویزیون نصب نیست"
+        return start(i)
+    }
+
+    override fun openLink(url: String): String? {
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        if (Links.isYoutube(url)) {
+            val app = YOUTUBE.map { Intent(view).setPackage(it) }.firstOrNull { it.resolveActivity(pm) != null }
+            if (app != null) return start(app)
+        }
+        return start(view)
+    }
+
+    fun open(t: Tile): String? = if (t.kind == Tile.LINK) openLink(t.target) else openApp(t.target)
+
+    /** Kashi is the screen the Home key and every start lead to. */
+    private fun isHome(): Boolean =
+        pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == ctx.packageName
+
+    private fun goHome(): Boolean = start(Intent(ctx, HomeActivity::class.java)) == null
+
+    /**
+     * From Android 10 a service may not open a screen over another app — unless it is the key
+     * service, or our own screen is the one showing. Android drops such a start without a word, so
+     * it is said here.
+     */
+    private fun start(i: Intent): String? {
+        val from: Context = RemoteKeys.live ?: HomeActivity.live
+            ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return "اول اجازه‌ی دکمه‌ها را روی تلویزیون بده، یا با کنترل برو به خانه" else ctx
+        return try {
+            from.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            null
+        } catch (e: Exception) { "برنامه‌ای برای باز کردن این پیدا نشد" }
+    }
+
+    // ---- VPN (IRNetFree)
+
+    private fun hasConfig(): Boolean = Kashi.onMain { Store.get(ctx).selectionResolves() }
+
+    override fun vpn(on: Boolean): String? {
+        if (!on) {
+            parts.vpnWanted = false
+            return Kashi.onMain { XrayVpnService.disconnect(ctx) }
+        }
+        if (!hasConfig()) return "هنوز کانفیگی اضافه نشده"
+        parts.vpnWanted = true
+        if (VpnService.prepare(ctx) != null) {
+            start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_VPN, true))?.let { return it }
+            return "روی تلویزیون یک بار «تأیید» را بزن"
+        }
+        val state = VpnState.state.value
+        if (state == ConnState.CONNECTED || state == ConnState.CONNECTING) return null
+        return connect()
+    }
+
+    fun connect(): String? = Kashi.onMain {
+        try { XrayVpnService.connect(ctx, Store.get(ctx)); null } catch (e: Exception) { e.message ?: "وصل نشد" }
+    }
+
+    /** IRNetFree's own import: it shows what the link holds on the TV and asks there before it adds anything. */
+    override fun vpnImport(text: String): Boolean {
+        val link = "irnetfree://import/" + Uri.encode(text)
+        if (DeepLink.parse(link) == null) return false
+        return start(vpnScreen().setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))) == null
+    }
+
+    /**
+     * IRNetFree's own screen. It asks GitHub once a day for a newer IRNetFree and would take Kashi's
+     * version for its own: every release would look newer, and its APK installs as a second app.
+     * Marked as just asked, it does not ask. A newer VPN comes with a newer Kashi.
+     */
+    private fun vpnScreen(): Intent {
+        Kashi.onMain { Store.get(ctx).updateCheckedAt = System.currentTimeMillis() }
+        return Intent(ctx, MainActivity::class.java)
+    }
+
+    override fun vpnBypass(pkg: String, bypass: Boolean) {
+        Kashi.onMain {
+            Store.get(ctx).updateSettings {
+                val (mode, apps) = Bypass.set(it.perAppMode, it.perApps, pkg, bypass)
+                it.copy(perAppMode = mode, perApps = apps)
+            }
+        }
+        // the app list is read when the tunnel is made: a connect onto a live one switches it in place
+        if (VpnState.state.value == ConnState.CONNECTED) connect()
+    }
+
+    // ---- home
+
+    override fun tiles(): List<Tile> = Kashi.tiles.value
+    override fun saveTiles(tiles: List<Tile>) = parts.saveTiles(tiles)
+
+    override fun message(from: String, text: String) {
+        Kashi.message.value = Kashi.Message(from, text)
+        goHome()
+    }
+
+    override fun setup(what: String): Boolean = when (what) {
+        "keys" -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) == null
+        "home" -> start(Intent(Settings.ACTION_HOME_SETTINGS)) == null
+        "vpn" -> start(vpnScreen()) == null
+        else -> false
+    }
+
+    companion object {
+        private val YOUTUBE = listOf("org.smarttube.stable", "com.teamsmart.videomanager.tv", "com.google.android.youtube.tv", "com.google.android.youtube")
+
+        /** A real network under any VPN. "Validated" is not asked for: Google's check behind it fails on a filtered line. */
+        @Suppress("DEPRECATION")
+        fun hasNetwork(ctx: Context): Boolean {
+            val cm = ctx.getSystemService(ConnectivityManager::class.java)
+            return cm.allNetworks.any { n ->
+                val c = cm.getNetworkCapabilities(n)
+                c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            }
+        }
+    }
+}

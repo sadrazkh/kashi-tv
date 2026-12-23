@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">کاشی</string>
+    <string name="control_channel">کنترل با گوشی</string>
+    <string name="control_on">کنترل با گوشی روشن است</string>
+    <string name="keys_label">دکمه‌های کاشی</string>
+    <string name="keys_description">تا گوشی بتواند به‌جای کنترل، دکمه‌های بالا، پایین، تأیید و برگشت را بزند.</string>
+</resources>

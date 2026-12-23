@@ -1,0 +1,3 @@
+[submodule "vpn"]
+	path = vpn
+	url = https://github.com/sadrazkh/Irnetfree_xray-client

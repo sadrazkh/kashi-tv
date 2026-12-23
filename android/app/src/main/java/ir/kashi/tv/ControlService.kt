@@ -1,0 +1,111 @@
+package ir.kashi.tv
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.VpnService
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.irnetfree.vpn.core.Store
+import com.irnetfree.vpn.vpn.ConnState
+import com.irnetfree.vpn.vpn.VpnState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Always on: the phones' web server, and the VPN brought back after a power cut (VpnKeeper). */
+class ControlService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var web: WebServer? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        ServiceCompat.startForeground(this, 41, notification(), type)
+        scope.launch { serve() }
+        scope.launch { keepVpn() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onDestroy() {
+        scope.cancel()
+        web?.stop()
+        super.onDestroy()
+    }
+
+    private suspend fun serve() {
+        val parts = Kashi.of(this)
+        while (web == null) {
+            val w = WebServer(Kashi.PORT, Api(parts.box, parts.pairing)) { name -> runCatching { assets.open("remote/$name") }.getOrNull() }
+            try { w.start(30_000, false); web = w } catch (e: Exception) {
+                Log.w(TAG, "port ${Kashi.PORT}: ${e.message}")
+                delay(5_000)
+            }
+        }
+    }
+
+    private suspend fun keepVpn() {
+        val parts = Kashi.of(this)
+        var networkSince: Long? = null
+        var lastTry = 0L
+        var tries = 0
+        while (true) {
+            try {
+                val now = SystemClock.elapsedRealtime()
+                networkSince = if (AndroidBox.hasNetwork(this)) networkSince ?: now else null
+                val state = VpnState.state.value
+                if (state == ConnState.CONNECTED || !parts.vpnWanted) tries = 0
+                val step = VpnKeeper.next(VpnKeeper.Now(
+                    wanted = parts.vpnWanted,
+                    ready = VpnService.prepare(this) == null && Kashi.onMain { Store.get(this).selectionResolves() },
+                    up = state == ConnState.CONNECTED || state == ConnState.CONNECTING,
+                    networkForMs = networkSince?.let { now - it },
+                    clockOk = System.currentTimeMillis() >= BuildConfig.BUILT_AT,
+                    sinceTryMs = now - lastTry,
+                    tries = tries))
+                Kashi.step.value = step
+                if (step == VpnKeeper.Step.CONNECT) {
+                    lastTry = now
+                    tries++
+                    parts.box.connect()?.let { Log.w(TAG, "vpn: $it") }
+                }
+            } catch (e: Exception) { Log.w(TAG, "vpn keeper", e) }
+            delay(3_000)
+        }
+    }
+
+    private fun notification(): Notification {
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel("control", getString(R.string.control_channel), NotificationManager.IMPORTANCE_MIN))
+        return NotificationCompat.Builder(this, "control")
+            .setSmallIcon(R.drawable.ic_kashi).setContentTitle(getString(R.string.control_on)).setOngoing(true).build()
+    }
+
+    companion object {
+        private const val TAG = "Kashi"
+        fun start(ctx: Context) = ContextCompat.startForegroundService(ctx, Intent(ctx, ControlService::class.java))
+    }
+}
+
+/** After a restart and after an update of Kashi. As the home screen it is started anyway; this is for before it is. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) ControlService.start(ctx)
+    }
+}
