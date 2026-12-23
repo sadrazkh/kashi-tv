@@ -50,6 +50,16 @@ jobs:
             install -D "libs/$abi/libhev-socks5-tunnel.so" "$GITHUB_WORKSPACE/vpn/android/app/src/main/jniLibs/$abi/libhev-socks5-tunnel.so"
           done
 
+      # a library's server that fails for a moment is no reason to publish nothing
+      - name: Download the libraries
+        working-directory: android
+        run: |
+          for wait in 20 60 0; do
+            gradle --no-daemon -q :app:checkReleaseAarMetadata && exit 0
+            sleep "$wait"
+          done
+          exit 1
+
       - name: Unit tests
         working-directory: android
         run: |
