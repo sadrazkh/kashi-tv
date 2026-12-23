@@ -123,6 +123,11 @@ const socks = net.createServer((c) => {
   check('one "Allow" gives every permission', quick.status === 200, JSON.stringify(quick) + ' ' + quiet(() => sh('getprop service.adb.tcp.port; getprop ro.adb.secure; logcat -d -s ShellKeys').replace(/\n/g, ' ')));
   // the last permission comes ten seconds later, and Android 11 restarts the app for it
   await sleep(12000); check('apps may be installed after it', /allow/.test(await until(() => sh(`appops get ${PKG} REQUEST_INSTALL_PACKAGES`), 5)), quiet(() => sh(`appops get ${PKG}`)));
+  // the Android 11 emulator cannot write down the key that "Always" gave it (its log says so): there the app's next line asks again
+  if (sdk < 33 && /Error writing key/.test(quiet(() => sh('logcat -d -s AdbDebuggingManager')))) {
+    note('this emulator cannot keep the ADB key: ' + quiet(() => sh('ls -lZ /data/misc/adb 2>&1')).replace(/\n/g, ' '));
+    for (let i = 0; i < 6 && !(await state()).realKeys; i++) { if (/USB debugging/i.test((await screen()).text)) await tap(/^(OK|ALLOW)$/i); await sleep(3000); }
+  }
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
   if (sdk < 33 && quick.status === 200) {
     sh('settings put secure enabled_accessibility_services null'); await until(async () => !(await state()).keys);
@@ -157,7 +162,9 @@ const socks = net.createServer((c) => {
   // ---- a message over another app
   await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
   await ask('message', { text: 'قرصت را خوردی؟' });
-  check('a message comes over another app', await until(async () => (await screen()).text.includes('قرصت را خوردی؟')));
+  // reading the screen cuts the accessibility line for a moment; done while a window is just opening, that window is never told of again
+  await until(() => top().startsWith(PKG)); await sleep(2000);
+  let read = ''; check('a message comes over another app', await until(async () => (read = (await screen()).text).includes('قرصت را خوردی؟')), `${top()} read: ${read}`);
   shot('message');
   await ask('key', { key: 'ok' });
   check('and OK goes back to that app', await until(() => top().startsWith(app.pkg)), top());
