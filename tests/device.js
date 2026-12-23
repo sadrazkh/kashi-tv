@@ -111,13 +111,22 @@ const socks = net.createServer((c) => {
   quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward();
   if (sdk < 34) adb('reverse', 'tcp:5555', 'tcp:5555');
   await until(async () => (await state()).status === 200);
-  const setUp = ask('setup', { what: 'auto' }, BOX, token, 70).catch((e) => ({ status: 0, error: String(e) }));
+  const auto = () => ask('setup', { what: 'auto' }, LAN, token, 70).catch((e) => ({ status: 0, error: String(e.cause || e) }));
+  const setUp = auto();
   let asked = false;
   for (let i = 0; i < 4 && !asked && (await Promise.race([setUp, sleep(4000)])) === undefined; i++) {
     const s = await screen(); if (!/USB debugging/i.test(s.text)) continue;
     shot('allow'); await tap(/^Always allow/i); asked = await tap(/^(OK|ALLOW)$/i);
   }
-  const quick = await setUp;
+  let quick = await setUp;
+  if (quick.status !== 200 && sdk < 34) {
+    // lent through this runner's own adb line, which a second one can cut: once more, straight from the emulator to its own port
+    note('the first try: ' + quick.error);
+    quiet(() => adb('wait-for-device')); quiet(() => adb('reverse', '--remove-all')); forward();
+    quiet(() => sh('nohup toybox nc -s 127.0.0.1 -p 5555 -L toybox nc 10.0.2.2 5555 >/dev/null 2>&1 &')); await sleep(1500);
+    quick = await auto();
+  }
+  fs.writeFileSync(path.join(shots, `${sdk}-log-0.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I')));
   note(`the quick way: ${quick.status === 200 ? 'worked' : quick.error}, ${asked ? 'asked on the TV' : 'no question on the TV'}`);
   check('one "Allow" gives every permission', quick.status === 200, JSON.stringify(quick) + ' ' + quiet(() => sh('getprop service.adb.tcp.port; getprop ro.adb.secure; logcat -d -s ShellKeys').replace(/\n/g, ' ')));
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }), JSON.stringify(await state()));
@@ -139,7 +148,7 @@ const socks = net.createServer((c) => {
   const after = await focus();
   check('down moves the focus in another app', before !== after, `${before} → ${after}`);
   shot('in-app');
-  check('back is accepted', (await ask('key', { key: 'back' })).status === 200);
+  check('back leaves the app', (await ask('key', { key: 'back' })).status === 200 && await until(() => !top().startsWith(app.pkg)), top());
   await ask('open', { pkg: app.pkg });
   check('a phone opens an app over the home screen', await until(() => top().startsWith(app.pkg)), top());
   await ask('key', { key: 'home' });
