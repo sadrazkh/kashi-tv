@@ -3,6 +3,7 @@ package ir.kashi.tv
 import android.content.Intent
 import android.graphics.Bitmap
 import android.icu.text.DateFormat
+import android.icu.text.SimpleDateFormat
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
 import android.media.AudioManager
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -153,6 +155,9 @@ private val VAZIR = FontFamily(
 )
 private val TV_SHAPE = RoundedCornerShape(18.dp)
 
+/** Can be the one OK presses after a click with a mouse too, when Android takes the focus off everything that is only clickable. */
+private fun Modifier.always() = focusProperties { canFocus = true }
+
 private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
 
 @Composable private fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = CREAM, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) =
@@ -227,7 +232,7 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "focus")
     Column(
-        modifier.zIndex(if (focused) 1f else 0f).scale(scale)
+        modifier.always().zIndex(if (focused) 1f else 0f).scale(scale)
             .onFocusChanged { focused = it.isFocused }
             .clip(TV_SHAPE).background(glaze)
             .border(if (focused) 7.dp else 1.dp, if (focused) CREAM else Color.Transparent, TV_SHAPE)
@@ -242,7 +247,10 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
 
 @Composable private fun Clock() {
     val now by produceState(Date()) { while (true) { value = Date(); delay(10_000) } }
-    val (time, day) = remember { listOf("Hm", "EEEEdMMMM").map { DateFormat.getPatternInstance(it, ULocale("fa_IR@calendar=persian")).apply { timeZone = zone() } } }
+    val (time, day) = remember {
+        val fa = ULocale("fa_IR@calendar=persian")
+        listOf(DateFormat.getPatternInstance("Hm", fa), SimpleDateFormat("EEEE d MMMM", fa)).onEach { it.timeZone = zone() }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Say(fa(time.format(now)), 44, bold = true)
         Spacer(Modifier.width(18.dp))
@@ -270,7 +278,7 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
     val owner by pairing.ownerNext.collectAsState()
     val address by produceState<String?>(null) { while (true) { value = homeAddress(); delay(3_000) } }
     val url = address?.let { "http://$it:${Kashi.PORT}/" }
-    Row(Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Say("با گوشی این را اسکن کن", 38, bold = true)
             Spacer(Modifier.height(12.dp))
@@ -279,7 +287,7 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
                 Spacer(Modifier.height(20.dp))
                 Say("کد", 20)
                 Say(fa(code.chunked(3).joinToString(" ")), 52, bold = true)
-                Say(url, 20)
+                Say("\u2066$url\u2069", 20)              // left to right, as an address is
             }
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -304,7 +312,7 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
         else value = withContext(Dispatchers.IO) { photos.bitmap(all[Math.floorMod(at, all.size)], 1920) } ?: value
     }
     LaunchedEffect(turned) { while (true) { delay(9_000); at++ } }
-    Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(me).onPreviewKeyEvent { e ->
+    Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(me).always().onPreviewKeyEvent { e ->
         val step = when (e.nativeKeyEvent.keyCode) { KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN -> 1; KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP -> -1; else -> 0 }
         if (step != 0 && e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) { at += step; turned++ }
         step != 0
@@ -332,7 +340,7 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
 @Composable private fun BigButton(label: String, first: Boolean = true, onClick: () -> Unit) {
     val me = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    Box(Modifier.focusRequester(me).onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) CREAM else PLAIN)
+    Box(Modifier.focusRequester(me).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) CREAM else PLAIN)
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
         .padding(horizontal = 32.dp, vertical = 10.dp)) { Say(label, 28, color = if (focused) INK else CREAM, bold = true) }
     if (first) LaunchedEffect(Unit) { runCatching { me.requestFocus() } }

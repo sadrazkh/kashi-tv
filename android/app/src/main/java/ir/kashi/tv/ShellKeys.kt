@@ -2,6 +2,7 @@ package ir.kashi.tv
 
 import android.hardware.input.InputManager
 import android.os.SystemClock
+import android.util.Log
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyEvent
@@ -10,7 +11,7 @@ import dadb.AdbShellPacket
 import dadb.AdbShellStream
 import dadb.Dadb
 import java.io.File
-import java.io.IOException
+import java.net.ConnectException
 
 /**
  * Real key presses below Android 13, by the box's own ADB: with "USB debugging" on, many boxes also
@@ -18,6 +19,7 @@ import java.io.IOException
  * What is started through it is [KeyShell], from this very APK.
  */
 class ShellKeys(private val dir: File, private val apk: String, private val pkg: String) {
+    private var adb: Dadb? = null
     @Volatile private var stream: AdbShellStream? = null
     val up get() = stream != null
 
@@ -27,7 +29,7 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
     private var refused = 0
     private var pressed = 0
 
-    /** Null when the keys work. [setUp]: every other permission of Kashi's is given on the way. */
+    /** Null when all is well. [setUp]: Kashi's other permissions are given on the way — from Android 13 on, only they. */
     @Synchronized fun connect(setUp: Boolean): String? {
         if (stream != null && !setUp) return null
         close()
@@ -35,16 +37,24 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
         return try {
             if (!key.exists() || !pub.exists()) AdbKeyPair.generate(key, pub)
             val adb = Dadb.create("127.0.0.1", 5555, AdbKeyPair.read(key, pub), connectTimeout = 3_000, socketTimeout = if (setUp) 50_000 else 8_000)
-            if (setUp) for (c in permissions()) runCatching { adb.shell(c) }.onFailure { if (it is IOException) throw it }
+            this.adb = adb
+            if (setUp) for (c in permissions()) adb.shell(c).let { if (it.exitCode != 0) Log.w(TAG, "$c: ${it.allOutput}") }
+            if (RemoteKeys.REAL_KEYS) { close(); return null }
             val s = adb.openShell("CLASSPATH=$apk exec app_process / ${KeyShell::class.java.name}")
             val first = s.read()
-            if (first !is AdbShellPacket.StdOut) throw IllegalStateException("no key shell")
+            if (first !is AdbShellPacket.StdOut) {
+                Log.w(TAG, "key shell: ${String(first.payload)}")
+                close()
+                return "اجازه‌ها داده شد، ولی این باکس جهت‌نمای ADB را قبول نکرد"
+            }
             stream = s
             refused = 0; pressed = 0
             allowed.createNewFile()
             null
-        } catch (e: java.net.ConnectException) { "ADB این باکس روشن نیست. در تنظیمات تلویزیون «USB debugging» را روشن کن." }
+        } catch (e: ConnectException) { "ADB این باکس روشن نیست. در تنظیمات تلویزیون «USB debugging» را روشن کن." }
         catch (e: Exception) {
+            Log.w(TAG, "adb", e)
+            close()
             // not kept with "Always": each try would put the question on the TV again
             if (!setUp && ++refused >= 3) allowed.delete()
             "روی تلویزیون «Allow» را بزن (با تیک Always)، بعد اینجا دوباره امتحان کن"
@@ -58,7 +68,7 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
         stream?.let { it.write("$code\n"); true } ?: false
     } catch (e: Exception) { close(); false }
 
-    @Synchronized fun close() { runCatching { stream?.close() }; stream = null }
+    @Synchronized fun close() { runCatching { stream?.close() }; runCatching { adb?.close() }; stream = null; adb = null }
 
     private fun permissions(): List<String> {
         val keys = "$pkg/$pkg.RemoteKeys"
@@ -70,6 +80,8 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             "appops set $pkg ACTIVATE_VPN allow",
             "dumpsys deviceidle whitelist +$pkg")
     }
+
+    companion object { private const val TAG = "ShellKeys" }
 }
 
 /**

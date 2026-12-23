@@ -41,7 +41,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("version", BuildConfig.VERSION_NAME)
             .put("install", installer.said.value)
             .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up))
-            .put("home", isHome())
+            .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
             .put("network", hasNetwork(ctx))
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
                 .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))
@@ -63,12 +63,15 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             }
             else -> {}
         }
-        if (k == Key.HOME) Kashi.slides.value = false
+        if (k == Key.HOME) {
+            Kashi.slides.value = false
+            parts.pairing.close()
+            return goHome() || parts.shell.press(KeyEvent.KEYCODE_HOME)
+        }
         // our own screen takes keys with no permission at all
-        HomeActivity.live?.let { home -> if (k != Key.HOME) { home.press(k); return true } }
+        HomeActivity.live?.let { it.press(k); return true }
         if (!RemoteKeys.REAL_KEYS) CODES[k]?.let { if (parts.shell.press(it)) return true }
-        RemoteKeys.live?.let { return it.press(k) }
-        return if (k == Key.HOME) goHome() else false
+        return RemoteKeys.live?.press(k) ?: false
     }
 
     private fun volume(how: Int): Boolean {
@@ -118,7 +121,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); else -> openApp(t.target) }
 
     /** Kashi is the screen the Home key and every start lead to. */
-    private fun isHome(): Boolean =
+    fun isHome(): Boolean =
         pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == ctx.packageName
 
     private fun goHome(): Boolean = HomeActivity.live != null || start(Intent(ctx, HomeActivity::class.java)) == null
@@ -248,7 +251,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     companion object {
         private const val NOT_ALLOWED = "اول اجازه‌ی دکمه‌ها را روی تلویزیون بده، یا با کنترل برو به خانه"
         private val CODES = mapOf(Key.UP to KeyEvent.KEYCODE_DPAD_UP, Key.DOWN to KeyEvent.KEYCODE_DPAD_DOWN, Key.LEFT to KeyEvent.KEYCODE_DPAD_LEFT,
-            Key.RIGHT to KeyEvent.KEYCODE_DPAD_RIGHT, Key.OK to KeyEvent.KEYCODE_DPAD_CENTER, Key.BACK to KeyEvent.KEYCODE_BACK, Key.HOME to KeyEvent.KEYCODE_HOME)
+            Key.RIGHT to KeyEvent.KEYCODE_DPAD_RIGHT, Key.OK to KeyEvent.KEYCODE_DPAD_CENTER, Key.BACK to KeyEvent.KEYCODE_BACK)
         private val YOUTUBE = listOf("org.smarttube.stable", "com.teamsmart.videomanager.tv", "com.google.android.youtube.tv", "com.google.android.youtube")
 
         /** A real network under any VPN. "Validated" is not asked for: Google's check behind it fails on a filtered line. */

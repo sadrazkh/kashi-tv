@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -17,14 +19,31 @@ import android.view.accessibility.AccessibilityNodeInfo
  * whole screen itself (YouTube for TV does).
  */
 class RemoteKeys : AccessibilityService() {
-    override fun onServiceConnected() { live = this }
+    /** The launchers this box came with. */
+    private var others = emptySet<String>()
+
+    override fun onServiceConnected() {
+        live = this
+        others = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+            .map { it.activityInfo.packageName }.toSet() - packageName - SETTINGS          // Android's stand-in while it starts is in its settings
+        // after a start the other launcher may have come before this service
+        Handler(Looper.getMainLooper()).postDelayed({ if (live === this) onward(rootInActiveWindow?.packageName) }, 1_500)
+    }
     override fun onUnbind(intent: Intent?): Boolean { live = null; return super.onUnbind(intent) }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = onward(event?.packageName)
+
+    /**
+     * An Android TV ranks its own launcher above any other, whatever the owner chooses: there the
+     * Home key and every start lead to it, and from here on to Kashi.
+     */
+    private fun onward(shown: CharSequence?) {
+        if (shown?.toString() !in others || Kashi.of(this).box.isHome()) return
+        runCatching { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
     override fun onInterrupt() {}
 
     fun press(k: Key): Boolean = when (k) {
         Key.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
-        Key.HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
         Key.UP -> arrow(GLOBAL_ACTION_DPAD_UP, View.FOCUS_UP)
         Key.DOWN -> arrow(GLOBAL_ACTION_DPAD_DOWN, View.FOCUS_DOWN)
         Key.LEFT -> arrow(GLOBAL_ACTION_DPAD_LEFT, View.FOCUS_LEFT)
@@ -61,6 +80,7 @@ class RemoteKeys : AccessibilityService() {
     }
 
     companion object {
+        private val SETTINGS = setOf("com.android.settings", "com.android.tv.settings")
         val REAL_KEYS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         /** The running service; null until the permission is given. */
         @Volatile var live: RemoteKeys? = null

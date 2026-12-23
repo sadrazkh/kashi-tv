@@ -10,7 +10,7 @@ const [apk, shots = 'shots'] = process.argv.slice(2);
 fs.mkdirSync(shots, { recursive: true });
 const PKG = 'ir.kashi.tv', KEYS = `${PKG}/${PKG}.RemoteKeys`;
 const BOX = 'http://127.0.0.1:18765';          // through adb
-const LAN = 'http://127.0.0.1:18766';          // through the emulator's own network card, as a phone on the Wi-Fi comes
+let LAN = 'http://127.0.0.1:18766';          // through the emulator's own network card, as a phone on the Wi-Fi comes
 const RELAY = 8793, RELAY_KEY = 'a-key-for-this-test';
 
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64e6, timeout: /^(install|reboot|wait)/.test(a[0]) ? 180000 : 40000, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -18,11 +18,12 @@ const sh = (c) => adb('shell', c).trim();
 /** Not waited for with everything stopped: the far end it speaks to is in this very process. */
 const shLater = (c) => new Promise((r) => execFile('adb', ['shell', c], { timeout: 40000 }, (e, out) => r(String(out || ''))));
 const quiet = (f) => { try { return f(); } catch (e) { return ''; } };
-const note = (text) => console.log(`${text}\n::notice title=Android ${sdk}::${text}`);
+const note = (text) => { results.push('      ' + text); return console.log(`${text}\n::notice title=Android ${sdk}::${text}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sdk = Number(sh('getprop ro.build.version.sdk'));
 let failed = 0, n = 0, relay = null;
-const check = (what, ok, more = '') => { console.log(`${ok ? 'pass' : 'FAIL'}  ${what}${ok ? '' : '  ' + String(more).slice(0, 600)}`); if (!ok) { failed++; console.log(`::error title=Android ${sdk}::${what} ${String(more).slice(0, 600).replace(/\n/g, ' ')}`); } return ok; };
+const results = [];
+const check = (what, ok, more = '') => { results.push(`${ok ? 'pass' : 'FAIL'}  ${what}${ok ? '' : '  ' + more}`); console.log(`${ok ? 'pass' : 'FAIL'}  ${what}${ok ? '' : '  ' + String(more).slice(0, 600)}`); if (!ok) { failed++; console.log(`::error title=Android ${sdk}::${what} ${String(more).slice(0, 600).replace(/\n/g, ' ')}`); } return ok; };
 const shot = (name) => quiet(() => fs.writeFileSync(path.join(shots, `${sdk}-${String(++n).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })));
 async function until(f, seconds = 20) { for (let i = 0; i < seconds * 2; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(500); } return null; }
 
@@ -77,7 +78,9 @@ const socks = net.createServer((c) => {
   sh(`am start -W -n ${PKG}/.HomeActivity`);
   check('the web server answers', await until(async () => (await fetch(BOX + '/')).ok, 40), quiet(() => adb('logcat', '-d', '-t', '80', '*:E')));
   check('the page has its font and script', (await Promise.all(['app.js', 'style.css', 'vazirmatn_500.ttf'].map((f) => fetch(`${BOX}/${f}`)))).every((r) => r.ok));
-  check('a phone on the network reaches it', await until(async () => (await fetch(LAN + '/')).ok, 10));
+  const lan = await until(async () => (await fetch(LAN + '/')).ok, 10);
+  // Android 9's emulator keeps its Wi-Fi in a network of its own, out of this runner's reach
+  if (lan || sdk > 28) check('a phone on the network reaches it', lan); else { LAN = BOX; note('its network card cannot be reached from here'); }
   check('a stranger is refused', (await ask('state')).status === 401);
   sh('input keyevent WAKEUP'); await sleep(2000); shot('home');
   const first = await screen();
@@ -104,7 +107,8 @@ const socks = net.createServer((c) => {
 
   // ---- keys inside another app
   // the quick way: the box's own ADB, one "Allow" on the TV, and Kashi gives itself every other permission
-  quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward();
+  // An emulator's adbd answers at its own port 5555 from Android 14 on; before, only at this runner's, so that one is lent to it
+  if (sdk < 34) adb('reverse', 'tcp:5555', 'tcp:5555'); else { quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward(); }
   await until(async () => (await state()).status === 200);
   const setUp = ask('setup', { what: 'auto' }, BOX, token, 70).catch((e) => ({ status: 0, error: String(e) }));
   let asked = false;
@@ -123,8 +127,6 @@ const socks = net.createServer((c) => {
     const at = async () => ((await screen()).nodes.find((d) => d.focused === 'true') || {}).bounds, a = await at();
     await ask('key', { key: 'down' }); await ask('key', { key: 'down' }); await sleep(800); const b = await at();
     check('ADB keys alone move the focus in another app', a !== b, `${a} → ${b}`);
-    await ask('key', { key: 'home' }); check('and Home leads to Kashi', await until(() => top().startsWith(PKG)), top());
-    await ask('open', { pkg: app.pkg });
   }
   sh(`settings put secure enabled_accessibility_services ${KEYS}`); sh('settings put secure accessibility_enabled 1');
   check('the key service starts', await until(async () => (await state()).keys));
@@ -138,9 +140,11 @@ const socks = net.createServer((c) => {
   check('back is accepted', (await ask('key', { key: 'back' })).status === 200);
   await ask('open', { pkg: app.pkg });
   check('a phone opens an app over the home screen', await until(() => top().startsWith(app.pkg)), top());
-  sh(`cmd package set-home-activity ${PKG}/.HomeActivity`);
   await ask('key', { key: 'home' });
-  check('Home leads to Kashi', await until(() => top().startsWith(PKG)), top());
+  check('the phone\'s Home leads to Kashi', await until(() => top().startsWith(PKG)), top());
+  await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
+  sh('input keyevent HOME'); await sleep(3000);
+  check('so does the remote\'s own', await until(() => top().startsWith(PKG)), top());
   check('and the phone is told so', (await state()).home === true);
   const v0 = (await state()).volume; await ask('key', { key: v0.level < v0.max ? 'volup' : 'voldown' });
   check('volume moves', v0.fixed || await until(async () => (await state()).volume.level !== v0.level, 5), JSON.stringify(v0));
@@ -197,8 +201,8 @@ const socks = net.createServer((c) => {
   const up = await until(async () => (await state()).vpn.state === 'connected', 60);
   check('the VPN connects', up, JSON.stringify((await state()).vpn));
   if (up) {
-    const got = () => shLater(`printf 'GET / HTTP/1.0\\r\\nHost: a\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`);
-    check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from 203.0.113.9'), 15), reached.slice(-5).join());
+    const got = () => shLater(`printf 'GET / HTTP/1.0\\r\\nHost: kashi.test\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`);
+    check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from kashi.test'), 15), reached.slice(-5).join());
     let ok = 0; for (let i = 0; i < 20; i++) if ((await ask('state', null, LAN).catch(() => ({}))).status === 200) ok++;
     check('the phone keeps its connection while the VPN is on', ok === 20, ok + ' of 20');
     check('so does a phone in another city', (await ask('state', null, outside)).status === 200);
@@ -227,4 +231,5 @@ const socks = net.createServer((c) => {
   .finally(() => {
     const crash = quiet(() => adb('logcat', '-b', 'crash', '-d')).split('\n').filter((l) => /AndroidRuntime|libc|DEBUG/.test(l)).join('\n');
     check('nothing of ours crashed', !crash.includes(PKG), crash.slice(crash.indexOf(PKG) - 200));
+    fs.writeFileSync(path.join(shots, `${sdk}-result.txt`), results.join('\n') + '\n');
     fs.writeFileSync(path.join(shots, `${sdk}-log.txt`), quiet(() => adb('logcat', '-d', '-t', '3000'))); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0); });
