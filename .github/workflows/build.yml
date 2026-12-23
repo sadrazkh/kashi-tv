@@ -57,6 +57,8 @@ jobs:
         run: |
           set -o pipefail
           gradle --no-daemon :app:testReleaseUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          # a run of no tests is a success to Gradle
+          n="$(cat app/build/test-results/testReleaseUnitTest/*.xml | grep -c '<testcase ')"; echo "::notice::$n tests passed"
 
       - name: The signing key
         id: key
