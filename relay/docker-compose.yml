@@ -1,0 +1,23 @@
+# The relay, and Caddy in front of it for https (its certificate comes and renews by itself).
+# start.sh writes .env with these two: DOMAIN, RELAY_KEY.
+services:
+  relay:
+    image: node:22-alpine
+    command: node /relay/server.js
+    user: node
+    read_only: true
+    environment:
+      RELAY_KEY: ${RELAY_KEY:?run start.sh first}
+    volumes:
+      - ./server.js:/relay/server.js:ro
+      - ./web:/relay/web:ro
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${DOMAIN:?run start.sh first} --to relay:8080
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy:/data
+    restart: unless-stopped
+volumes:
+  caddy:

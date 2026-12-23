@@ -2,28 +2,33 @@
 // The real app on a real Android (CI: an Android TV emulator), driven as a phone would:
 //   node tests/device.js <apk> [folder for screenshots]
 // adb must see exactly one device. The runner is 10.0.2.2 to an emulator: the VPN's far end (a small
-// SOCKS server) runs here.
-const { execFileSync } = require('child_process');
+// SOCKS server) and the relay of another city run here.
+const { execFile, execFileSync } = require('child_process');
 const fs = require('fs'), net = require('net'), path = require('path');
+const { createRelay } = require('../relay/server.js');
 const [apk, shots = 'shots'] = process.argv.slice(2);
 fs.mkdirSync(shots, { recursive: true });
 const PKG = 'ir.kashi.tv', KEYS = `${PKG}/${PKG}.RemoteKeys`;
 const BOX = 'http://127.0.0.1:18765';          // through adb
 const LAN = 'http://127.0.0.1:18766';          // through the emulator's own network card, as a phone on the Wi-Fi comes
+const RELAY = 8793, RELAY_KEY = 'a-key-for-this-test';
 
-const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64e6, timeout: 180000, stdio: ['ignore', 'pipe', 'pipe'] });
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64e6, timeout: /^(install|reboot|wait)/.test(a[0]) ? 180000 : 40000, stdio: ['ignore', 'pipe', 'pipe'] });
 const sh = (c) => adb('shell', c).trim();
+/** Not waited for with everything stopped: the far end it speaks to is in this very process. */
+const shLater = (c) => new Promise((r) => execFile('adb', ['shell', c], { timeout: 40000 }, (e, out) => r(String(out || ''))));
 const quiet = (f) => { try { return f(); } catch (e) { return ''; } };
+const note = (text) => console.log(`${text}\n::notice title=Android ${sdk}::${text}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sdk = Number(sh('getprop ro.build.version.sdk'));
-let failed = 0, n = 0;
+let failed = 0, n = 0, relay = null;
 const check = (what, ok, more = '') => { console.log(`${ok ? 'pass' : 'FAIL'}  ${what}${ok ? '' : '  ' + String(more).slice(0, 600)}`); if (!ok) { failed++; console.log(`::error title=Android ${sdk}::${what} ${String(more).slice(0, 600).replace(/\n/g, ' ')}`); } return ok; };
 const shot = (name) => quiet(() => fs.writeFileSync(path.join(shots, `${sdk}-${String(++n).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })));
 async function until(f, seconds = 20) { for (let i = 0; i < seconds * 2; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(500); } return null; }
 
 let token = null;
-async function ask(p, body, base = BOX, as = token) {
-  const r = await fetch(`${base}/api/${p}`, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + as }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+async function ask(p, body, base = BOX, as = token, seconds = 20) {
+  const r = await fetch(`${base}/api/${p}`, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + as }, body: body && (Buffer.isBuffer(body) ? body : JSON.stringify(body)), signal: AbortSignal.timeout(seconds * 1000) });
   const out = (r.headers.get('content-type') || '').includes('json') ? await r.json() : await r.arrayBuffer();
   return { status: r.status, ...(out instanceof ArrayBuffer ? { bytes: out.byteLength } : out) };
 }
@@ -74,11 +79,10 @@ const socks = net.createServer((c) => {
   check('the page has its font and script', (await Promise.all(['app.js', 'style.css', 'vazirmatn_500.ttf'].map((f) => fetch(`${BOX}/${f}`)))).every((r) => r.ok));
   check('a phone on the network reaches it', await until(async () => (await fetch(LAN + '/')).ok, 10));
   check('a stranger is refused', (await ask('state')).status === 401);
-  await sleep(2000); shot('home');
+  sh('input keyevent WAKEUP'); await sleep(2000); shot('home');
   const first = await screen();
   check('the TV shows the home screen', first.text.includes('کنترل با گوشی'), first.text);
-  for (let i = 0; i < 5 && !(await screen()).text.includes('اسکن کن'); i++) { if (i) sh('input keyevent DPAD_RIGHT DPAD_DOWN'); sh('input keyevent DPAD_CENTER'); await sleep(1200); }
-  shot('pair');
+  await tap(/کنترل با گوشی/); await until(async () => (await screen()).text.includes('اسکن کن')); shot('pair');
   const pairing = await screen();
   const code = (latin(pairing.text).match(/(\d{3}) (\d{3})(?!\d)/) || []).slice(1).join('');
   if (!check('the TV shows a code', code.length === 6, pairing.text)) throw new Error('no code');
@@ -99,6 +103,29 @@ const socks = net.createServer((c) => {
   check('OK on a tile opens its app', await until(() => top().startsWith(app.pkg)), top());
 
   // ---- keys inside another app
+  // the quick way: the box's own ADB, one "Allow" on the TV, and Kashi gives itself every other permission
+  quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward();
+  await until(async () => (await state()).status === 200);
+  const setUp = ask('setup', { what: 'auto' }, BOX, token, 70).catch((e) => ({ status: 0, error: String(e) }));
+  let asked = false;
+  for (let i = 0; i < 4 && !asked && (await Promise.race([setUp, sleep(4000)])) === undefined; i++) {
+    const s = await screen(); if (!/USB debugging/i.test(s.text)) continue;
+    shot('allow'); await tap(/^Always allow/i); asked = await tap(/^(OK|ALLOW)$/i);
+  }
+  const quick = await setUp;
+  note(`the quick way: ${quick.status === 200 ? 'worked' : quick.error}, ${asked ? 'asked on the TV' : 'no question on the TV'}`);
+  check('one "Allow" gives every permission', quick.status === 200, JSON.stringify(quick) + ' ' + quiet(() => sh('getprop service.adb.tcp.port; getprop ro.adb.secure; netstat -ltn')));
+  check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }), JSON.stringify(await state()));
+  if (sdk < 33 && quick.status === 200) {
+    sh('settings put secure enabled_accessibility_services null'); await until(async () => !(await state()).keys);
+    await ask('open', { pkg: app.pkg }); sh(`am start -n ${PKG}/.HomeActivity`); await until(() => top().startsWith(PKG));
+    await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg)); await sleep(1500);
+    const at = async () => ((await screen()).nodes.find((d) => d.focused === 'true') || {}).bounds, a = await at();
+    await ask('key', { key: 'down' }); await ask('key', { key: 'down' }); await sleep(800); const b = await at();
+    check('ADB keys alone move the focus in another app', a !== b, `${a} → ${b}`);
+    await ask('key', { key: 'home' }); check('and Home leads to Kashi', await until(() => top().startsWith(PKG)), top());
+    await ask('open', { pkg: app.pkg });
+  }
   sh(`settings put secure enabled_accessibility_services ${KEYS}`); sh('settings put secure accessibility_enabled 1');
   check('the key service starts', await until(async () => (await state()).keys));
   const focus = async () => { const f = (await screen()).nodes.find((d) => d.focused === 'true'); return f && f.bounds; };
@@ -124,7 +151,39 @@ const socks = net.createServer((c) => {
   check('a message comes over another app', await until(async () => (await screen()).text.includes('قرصت را خوردی؟')));
   shot('message');
   await ask('key', { key: 'ok' });
-  check('and OK takes it away', await until(async () => !(await screen()).text.includes('قرصت را خوردی؟')));
+  check('and OK goes back to that app', await until(() => top().startsWith(app.pkg)), top());
+
+  // ---- a reminder, over the same app
+  const [h, m] = sh('date +%H:%M').split(':').map(Number), next = (h * 60 + m + 1) % 1440;
+  const time = [next / 60 | 0, next % 60].map((x) => String(x).padStart(2, '0')).join(':');
+  check('a reminder is kept', (await ask('reminders', { reminders: [{ text: 'قرص فشار', time }] })).status === 200);
+  check('it comes at its time', await until(() => top().startsWith(PKG), 80) && (await screen()).text.includes('قرص فشار'), top());
+  shot('reminder');
+  await ask('key', { key: 'ok' });
+  check('and the manager sees that it was seen', await until(async () => (await ask('reminders')).reminders[0].seen > 0, 10));
+
+  // ---- photos
+  check('a photo is taken', (await ask('photo', fs.readFileSync(path.join(__dirname, 'photo.jpg')))).status === 200);
+  check('what is no photo is not', (await ask('photo', Buffer.from('hello'))).status === 409);
+  const photos = (await ask('photos')).photos || [];
+  check('it has a small picture for the phone', photos.length === 1 && (await ask('photo?small=1&name=' + photos[0])).bytes > 200, photos.join());
+  check('photos show over another app', (await ask('photos/show', {})).status === 200 && await until(() => top().startsWith(PKG)), top());
+  await sleep(1500); shot('photos'); await ask('key', { key: 'left' }); await ask('key', { key: 'back' });
+  check('and Back leads to the home screen', await until(async () => (await screen()).text.includes('کنترل با گوشی')));
+
+  // ---- another city: a relay on this runner, and a link for somebody who was never paired
+  relay = createRelay({ key: RELAY_KEY, web: path.join(__dirname, '..', 'web', 'remote') }).listen(RELAY, '0.0.0.0');
+  check('a wrong relay key is refused', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: 'not-the-key-at-all' })).status === 409);
+  check('the relay is joined', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: RELAY_KEY })).status === 200 && await until(async () => (await state()).away.up), JSON.stringify((await state()).away));
+  const outside = (await state()).away.url.replace(/\/$/, '').replace('10.0.2.2', '127.0.0.1');
+  check('a paired phone reaches the box from outside', (await ask('state', null, outside)).owner === true);
+  check('a stranger does not', (await ask('state', null, outside, 'x')).status === 401);
+  check('nobody pairs from outside', (await ask('pair', { code: '123456' }, outside)).status === 403);
+  const link = await ask('links', { label: 'سلام', steps: [{ kind: 'message', value: 'سلام از شیراز' }], days: 1, once: true });
+  check('a one-tap link says what it does', (await ask('go?c=' + link.code, null, outside, '')).label === 'سلام', JSON.stringify(link));
+  check('and does it', (await ask('go', { c: link.code }, outside, '')).status === 200 && await until(async () => (await screen()).text.includes('سلام از شیراز')));
+  check('once', (await ask('go', { c: link.code }, outside, '')).status === 404);
+  await ask('key', { key: 'ok' });
 
   // ---- the VPN
   check('no config yet is said', (await ask('vpn', { on: true })).status === 409);
@@ -138,11 +197,21 @@ const socks = net.createServer((c) => {
   const up = await until(async () => (await state()).vpn.state === 'connected', 60);
   check('the VPN connects', up, JSON.stringify((await state()).vpn));
   if (up) {
-    const got = () => quiet(() => sh(`printf 'GET / HTTP/1.0\\r\\nHost: a\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`));
-    check("another app's traffic goes through it", await until(() => got().includes('hello from 203.0.113.9'), 15), reached.slice(-5).join());
+    const got = () => shLater(`printf 'GET / HTTP/1.0\\r\\nHost: a\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`);
+    check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from 203.0.113.9'), 15), reached.slice(-5).join());
     let ok = 0; for (let i = 0; i < 20; i++) if ((await ask('state', null, LAN).catch(() => ({}))).status === 200) ok++;
     check('the phone keeps its connection while the VPN is on', ok === 20, ok + ' of 20');
+    check('so does a phone in another city', (await ask('state', null, outside)).status === 200);
   }
+
+  // ---- an app from the phone: Kashi itself, which is also how it is brought up to date
+  const updated = () => (sh(`dumpsys package ${PKG}`).match(/lastUpdateTime=(.*)/) || [])[1], was = updated();
+  const sent = await ask('install/file', fs.readFileSync(apk), LAN, token, 120);
+  check('an APK is taken', sent.status === 200, JSON.stringify(sent));
+  const yes = await tap(/^(install|update)$/i); if (!yes) shot('install');
+  check('Android asks on the TV', yes, (await screen()).text);
+  check('it is installed', await until(() => updated() !== was, 60), JSON.stringify((await state().catch(() => ({}))).install));
+  check('and Kashi is back by itself', await until(async () => (await state()).status === 200, 60));
 
   // ---- a power cut
   adb('reboot'); await sleep(5000);
@@ -152,9 +221,10 @@ const socks = net.createServer((c) => {
   check('its home screen is Kashi', await until(() => top().startsWith(PKG), 40), top());
   check('the keys work', await until(async () => (await state()).keys, 40));
   check('the VPN comes back by itself', await until(async () => (await state()).vpn.state === 'connected', 120), JSON.stringify((await state()).vpn));
+  check('the relay comes back by itself', await until(async () => (await ask('state', null, outside)).status === 200, 60));
   await sleep(1500); shot('after-restart');
-
-  const crash = quiet(() => adb('logcat', '-b', 'crash', '-d')).split('\n').filter((l) => /AndroidRuntime|libc|DEBUG/.test(l)).join('\n');
-  check('nothing of ours crashed', !crash.includes(PKG), crash);
 })().catch((e) => { check('the run finished', false, e.stack); shot('stopped'); })
-  .finally(() => { fs.writeFileSync(path.join(shots, `${sdk}-log.txt`), quiet(() => adb('logcat', '-d', '-t', '3000'))); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0); });
+  .finally(() => {
+    const crash = quiet(() => adb('logcat', '-b', 'crash', '-d')).split('\n').filter((l) => /AndroidRuntime|libc|DEBUG/.test(l)).join('\n');
+    check('nothing of ours crashed', !crash.includes(PKG), crash.slice(crash.indexOf(PKG) - 200));
+    fs.writeFileSync(path.join(shots, `${sdk}-log.txt`), quiet(() => adb('logcat', '-d', '-t', '3000'))); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0); });

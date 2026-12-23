@@ -29,8 +29,6 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - name: Check the phone's page
-        run: node --check web/remote/app.js
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       # The same pins and steps as the VPN repository's own Android job.
@@ -134,11 +132,36 @@ jobs:
           why="$(grep -E -A4 '^e: |^\* What went wrong|FAILED$|error: ' "$RUNNER_TEMP/gradle.log" | head -c 12000 || true)"
           why="${why//'%'/%25}"; echo "::error title=Gradle::${why//$'\n'/%0A}"
 
+  # The phone's page in Chrome, against the simulator and the real relay; and the relay's own download.
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: The relay
+        run: node --test relay/test.js
+      - name: The page
+        run: node tests/page.js
+      - name: Pack the relay
+        run: |
+          mkdir -p pack/kashi-relay out
+          cp relay/server.js relay/docker-compose.yml relay/start.sh pack/kashi-relay/
+          cp -r web/remote pack/kashi-relay/web
+          (cd pack && zip -qr ../out/kashi-relay.zip kashi-relay)
+          # as the download is used: unpacked, on its own, with its page beside it
+          cd "$(mktemp -d)" && unzip -q "$GITHUB_WORKSPACE/out/kashi-relay.zip" && cd kashi-relay
+          bash -n start.sh && DOMAIN=tv.example.com RELAY_KEY=x docker compose config -q
+          RELAY_KEY=a-key-for-this-test PORT=8099 node server.js & sleep 2
+          curl -fsS "http://127.0.0.1:8099/b/$(printf '0%.0s' {1..32})/" | grep -q pairForm
+      - uses: actions/upload-artifact@v4
+        with: { name: kashi-relay, path: out, if-no-files-found: error }
+
   # The real app on Android TV: an old box's Android, a middle one, and one with real key presses.
   device:
     needs: android
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix: { api: [28, 30, 34] }
@@ -184,14 +207,14 @@ jobs:
   # Runs no build tool and holds no key.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, device]
+    needs: [android, device, page]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: kashi-tv, path: out }
+        with: { pattern: kashi-*, merge-multiple: true, path: out }
       - name: Put the files on the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -200,6 +223,7 @@ jobs:
           SIGNED: ${{ needs.android.outputs.signed }}
         run: |
           set -euo pipefail
+          (cd out && sha256sum kashi-relay.zip >> SHA256SUMS.txt)
           # made by hand on GitHub's page: its text and its pre-release tick are the owner's
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/* --clobber
