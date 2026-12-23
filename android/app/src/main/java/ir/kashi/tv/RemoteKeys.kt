@@ -70,8 +70,9 @@ class RemoteKeys : AccessibilityService() {
     private fun moveFocus(direction: Int): Boolean {
         val root = rootInActiveWindow ?: return false
         val from = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        val to = if (from == null) firstFocusable(root) else from.focusSearch(direction)
-        return to?.performAction(AccessibilityNodeInfo.ACTION_FOCUS) ?: false
+        val to = if (from == null) firstFocusable(root) ?: return false else from.focusSearch(direction)
+        // the end of a list is no refusal
+        return to == null || to == from || to.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
     }
 
     private fun click(): Boolean {

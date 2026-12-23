@@ -199,7 +199,7 @@ jobs:
 
   # What the emulators showed, where it can be looked at without a sign-in: the branch ci-shots.
   shots:
-    if: always() && needs.device.result != 'skipped' && github.ref_type == 'branch'
+    if: always() && needs.device.result != 'skipped'
     needs: device
     runs-on: ubuntu-latest
     permissions:

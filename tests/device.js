@@ -50,6 +50,17 @@ async function tap(re) {
   const [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number);
   sh(`input tap ${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`); return true;
 }
+/** An app still filling its list keeps the focus on the list itself, and a person presses again: so does this. But every press must be taken. */
+async function goesDown(what) {
+  const at = async () => { const f = (await screen()).nodes.find((d) => d.focused === 'true'); return f && `${f.class} ${f.bounds}`; };
+  const from = await until(at, 10), said = []; let to = from;
+  for (let i = 0; i < 4 && (!to || to === from); i++) {
+    for (let j = 0; j < 2; j++) said.push((await ask('key', { key: 'down' })).status);
+    await sleep(1000); to = await at();
+  }
+  if (said.length > 2) note(`${what}: at press ${said.length}, from ${from}`);
+  check(what, from && to && from !== to && said.every((s) => s === 200), `${from} → ${to}, answers ${said}`);
+}
 const forward = () => { adb('forward', 'tcp:18765', 'tcp:8765'); quiet(() => adb('emu', 'redir', 'add', 'tcp:18766:8765')); };
 
 /** The VPN's far end: SOCKS5 without a password; every address answers "hello from <host>". */
@@ -133,19 +144,12 @@ const socks = net.createServer((c) => {
     sh('settings put secure enabled_accessibility_services null'); await until(async () => !(await state()).keys);
     await ask('open', { pkg: app.pkg }); sh(`am start -n ${PKG}/.HomeActivity`); await until(() => top().startsWith(PKG));
     await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg)); await sleep(1500);
-    const at = async () => ((await screen()).nodes.find((d) => d.focused === 'true') || {}).bounds, a = await at();
-    await ask('key', { key: 'down' }); await ask('key', { key: 'down' }); await sleep(800); const b = await at();
-    check('ADB keys alone move the focus in another app', a !== b, `${a} → ${b}`);
+    await goesDown('ADB keys alone move the focus in another app');
   }
   sh(`settings put secure enabled_accessibility_services ${KEYS}`); sh('settings put secure accessibility_enabled 1');
   check('the key service starts', await until(async () => (await state()).keys));
-  const focus = async () => { const f = (await screen()).nodes.find((d) => d.focused === 'true'); return f && f.bounds; };
   await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
-  const before = await until(focus, 10);
-  for (let i = 0; i < 2; i++) await ask('key', { key: 'down' });
-  await sleep(800);
-  const after = await focus();
-  check('down moves the focus in another app', before !== after, `${before} → ${after}`);
+  await goesDown('down moves the focus in another app');
   shot('in-app');
   check('back leaves the app', (await ask('key', { key: 'back' })).status === 200 && await until(() => !top().startsWith(app.pkg)), top());
   await ask('open', { pkg: app.pkg });
