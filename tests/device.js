@@ -121,8 +121,8 @@ const socks = net.createServer((c) => {
   fs.writeFileSync(path.join(shots, `${sdk}-log-0.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I')));
   note(`the quick way: ${quick.status === 200 ? 'worked' : quick.error}, ${asked ? 'asked on the TV' : 'no question on the TV'}`);
   check('one "Allow" gives every permission', quick.status === 200, JSON.stringify(quick) + ' ' + quiet(() => sh('getprop service.adb.tcp.port; getprop ro.adb.secure; logcat -d -s ShellKeys').replace(/\n/g, ' ')));
-  // the last permission comes four seconds later, and Android 11 restarts the app for it
-  await sleep(6000); check('apps may be installed after it', /allow/.test(await until(() => sh(`appops get ${PKG} REQUEST_INSTALL_PACKAGES`), 5)), quiet(() => sh(`appops get ${PKG}`)));
+  // the last permission comes ten seconds later, and Android 11 restarts the app for it
+  await sleep(12000); check('apps may be installed after it', /allow/.test(await until(() => sh(`appops get ${PKG} REQUEST_INSTALL_PACKAGES`), 5)), quiet(() => sh(`appops get ${PKG}`)));
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
   if (sdk < 33 && quick.status === 200) {
     sh('settings put secure enabled_accessibility_services null'); await until(async () => !(await state()).keys);

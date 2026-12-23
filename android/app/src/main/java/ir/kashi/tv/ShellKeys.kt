@@ -82,7 +82,7 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             "dumpsys deviceidle whitelist +$pkg",
             "appops write-settings",                    // Android 14 would keep them for half an hour in memory only
             // Android 11 stops an app it gives this to. It is back in a moment, but the phone must have its answer first
-            "nohup sh -c 'sleep 4; appops set $pkg REQUEST_INSTALL_PACKAGES allow; appops write-settings' >/dev/null 2>&1 &")
+            "nohup sh -c 'sleep 10; appops set $pkg REQUEST_INSTALL_PACKAGES allow; appops write-settings' >/dev/null 2>&1 &")
     }
 
     companion object { private const val TAG = "ShellKeys" }
