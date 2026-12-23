@@ -59,4 +59,13 @@ test('serves the page, and no page of a box', async (t) => {
   assert.equal((await phone).headers.get('content-type'), 'text/plain');
 });
 
+test('outlives rude requests', async (t) => {
+  const url = await relay(t), port = Number(new URL(url).port);
+  const raw = (text) => new Promise((ok) => { let got = ''; const s = require('net').connect(port, '127.0.0.1', () => s.end(text)); s.on('data', (d) => { got += d; }); s.on('close', () => ok(got.split('\r\n')[0])); s.on('error', () => ok('')); });
+  for (const path of ['//', 'http://', 'http://[', '/%', '*']) await raw(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`);
+  await raw(`POST /b/${ID}/api/key HTTP/1.1\r\nHost: x\r\nContent-Length: 50\r\n\r\n{`);
+  assert.equal((await box(url, 'hello', undefined)).status, 200);
+  assert.equal((await fetch(url)).status, 200);
+});
+
 test('refuses to start with a short key', () => { assert.throws(() => createRelay({ key: 'short', web: '.' })); });

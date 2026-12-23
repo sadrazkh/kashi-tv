@@ -28,7 +28,7 @@ function createRelay({ key, web, hold = HOLD, answer = ANSWER }) {
   const read = (req, most) => new Promise((ok, no) => {
     const parts = []; let n = 0;
     req.on('data', (c) => { n += c.length; if (n > most) { no(new Error('large')); req.destroy(); } else parts.push(c); });
-    req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no);
+    req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no); req.on('close', () => no(new Error('cut')));
   });
 
   /** Gives a waiting box what has come for it. */
@@ -84,7 +84,8 @@ function createRelay({ key, web, hold = HOLD, answer = ANSWER }) {
   }
 
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url, 'http://relay');
+    let url;
+    try { url = new URL('http://relay' + req.url); } catch (e) { return send(res, 400, 'text/plain', 'bad address'); }
     const box = /^\/box\/(\w+)$/.exec(url.pathname), phone = /^\/b\/([0-9a-f]{32})\/(.*)$/.exec(url.pathname);
     const work = box && req.method === 'POST' ? fromBox(req, res, box[1])
       : phone ? fromPhone(req, res, phone[1], phone[2], url)
