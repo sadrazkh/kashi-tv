@@ -8,6 +8,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import fi.iki.elonen.NanoHTTPD
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.util.Base64
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 class PairingTest {
     private var saved: String? = null
@@ -101,7 +107,7 @@ class TileTest {
 
 class ApiTest {
     private val asked = ArrayList<String>()
-    private val box = object : Box {
+    val box = object : Box {
         override fun state() = JSONObject()
         override fun key(k: Key) = true.also { asked += "key $k" }
         override fun type(text: String) = true
@@ -115,12 +121,26 @@ class ApiTest {
         override fun tiles() = emptyList<Tile>()
         override fun saveTiles(tiles: List<Tile>) {}
         override fun message(from: String, text: String) { asked += "$from: $text" }
-        override fun setup(what: String) = true
+        override fun setup(what: String): String? = null
+        override fun vpnUp(seconds: Int) = vpnWorks
+        override fun install(url: String): String? = null
+        override fun update(): String? = null
+        override fun installFile(apk: InputStream, size: Long): String? = null.also { asked += "install ${apk.readBytes().size}" }
+        override fun photos() = listOf("1.jpg")
+        override fun photo(name: String, small: Boolean): ByteArray? = null
+        override fun addPhoto(jpeg: ByteArray): String? = null.also { asked += "photo ${jpeg.size}" }
+        override fun removePhoto(name: String) = true
+        override fun showPhotos(): String? = null
+        override fun away(url: String, key: String): String? = null.also { asked += "away $url" }
+        override fun clock() = 20_000L to 600
     }
+    private var vpnWorks = true
     private val pairing = Pairing(null, {})
-    private val api = Api(box, pairing)
-    private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) =
-        api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString()).status
+    private val links = QuickLinks(null, {})
+    private val api = Api(box, pairing, Reminders(null) {}, links)
+    private fun send(path: String, token: String?, vararg kv: Pair<String, Any>) =
+        api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
+    private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
 
     @Test fun aStrangerGetsNothing() {
@@ -135,17 +155,131 @@ class ApiTest {
         assertEquals(200, post("/api/vpn", family, "on" to true))
         assertEquals(403, post("/api/vpn", family, "on" to false))
         assertEquals(200, post("/api/vpn", owner, "on" to false))
-        for (p in listOf("/api/tiles", "/api/vpn/import", "/api/vpn/bypass", "/api/setup", "/api/devices/remove")) assertEquals(p, 403, post(p, family))
+        for (p in listOf("/api/tiles", "/api/vpn/import", "/api/vpn/bypass", "/api/setup", "/api/devices/remove", "/api/install", "/api/away", "/api/links", "/api/reminders", "/api/photo")) assertEquals(p, 403, post(p, family))
+        assertEquals(403, api.installFile(family, ByteArrayInputStream(ByteArray(3)), 3).status)
         assertEquals(listOf("vpn true", "vpn false"), asked)
+    }
+
+    @Test fun aOneTapLinkNeedsNoPhoneAndDoesOnlyItsOwn() {
+        val owner = phone("صدرا")
+        val steps = JSONArray(listOf(JSONObject().put("kind", "vpn"), JSONObject().put("kind", "message").put("value", "سلام")))
+        val r = api.handle("POST", "/api/links", emptyMap(), owner, JSONObject().put("label", "سلام").put("steps", steps).put("once", true).toString().toByteArray())
+        val code = JSONObject(String(r.body)).getString("code")
+        assertEquals(200, api.handle("GET", "/api/go", mapOf("c" to code), null, ByteArray(0)).status)
+        assertTrue(asked.isEmpty())                                  // looking at it does nothing: messengers open links by themselves
+        vpnWorks = false; assertEquals(409, post("/api/go", null, "c" to code)); assertEquals(listOf("vpn true"), asked)
+        vpnWorks = true; assertEquals(200, post("/api/go", null, "c" to code)); assertEquals("صدرا: سلام", asked.last())
+        assertEquals(404, post("/api/go", null, "c" to code))        // once
+        assertEquals(404, post("/api/go", null, "c" to ""))
     }
 
     @Test fun badRequests() {
         val t = phone("a")
-        assertEquals(400, api.handle("POST", "/api/key", emptyMap(), t, "{").status)
+        assertEquals(400, api.handle("POST", "/api/key", emptyMap(), t, "{".toByteArray()).status)
         assertEquals(400, post("/api/key", t, "key" to "power"))
         assertEquals(400, post("/api/link", t, "url" to "file:///etc"))
         assertEquals(404, post("/api/nothing", t))
+        assertEquals(400, post("/api/away", t, "url" to "http://relay.example.com", "key" to "k"))
+        assertEquals(200, post("/api/away", t, "url" to "https://relay.example.com/", "key" to "k"))
+        assertEquals("away https://relay.example.com", asked.last())
         assertNotNull(pairing.device(t))
+    }
+}
+
+class QuickLinksTest {
+    private var saved: String? = null
+    private var now = 1_000L
+    private fun links() = QuickLinks(saved, { saved = it }, { now })
+    private fun steps(vararg s: Pair<String, String>) = JSONArray(s.map { JSONObject().put("kind", it.first).put("value", it.second) })
+
+    @Test fun aLinkLivesAsLongAsItWasGiven() {
+        val once = links().add("اخبار", steps("vpn" to "", "link" to "https://a.ir"), 1, true, "صدرا")!!
+        val l = links()                                            // it outlives a restart
+        assertEquals(listOf(Step("vpn", ""), Step("link", "https://a.ir")), l.find(once.code)!!.steps)
+        l.used(l.find(once.code)!!)
+        assertNull(l.find(once.code))
+        val day = l.add("x", steps("photos" to ""), 1, false, "")!!
+        l.used(day); assertNotNull(l.find(day.code))
+        now += 86_400_001; assertNull(l.find(day.code))
+        assertNull(l.find(null)); assertNull(l.find(""))
+    }
+
+    @Test fun refusesWhatIsNotAStep() {
+        for (bad in listOf(steps(), steps("link" to "intent://x"), steps("app" to ""), steps("install" to "https://a.ir/a.apk"), steps("vpn" to "", "vpn" to "", "vpn" to "", "vpn" to "")))
+            assertNull(bad.toString(), links().add("x", bad, 7, false, ""))
+        assertNull(links().add(" ", steps("vpn" to ""), 7, false, ""))
+    }
+}
+
+class RemindersTest {
+    private var saved: String? = null
+    private fun one(time: String, text: String = "قرص", id: String = "") = JSONObject().put("time", time).put("text", text).put("id", id)
+
+    @Test fun onceADayAtItsTime() {
+        val r = Reminders(null) { saved = it }
+        assertTrue(r.put(JSONArray(listOf(one("09:00"), one("21:30", "قطره"))), 100, 600))     // it is ten o'clock
+        assertNull(r.due(100, 600))                                 // nine was an hour before this one was made
+        assertNull(r.due(100, 1289))
+        assertEquals("قطره", r.due(100, 1290)!!.text)
+        assertNull(r.due(100, 1291))
+        assertEquals("قرص", r.due(101, 540 + Reminders.LATE)!!.text)  // the box was off at nine
+        assertNull(r.due(102, 541 + Reminders.LATE))                // too late to be of use
+        r.seen(r.due(102, 1290)!!.id, 7)
+        assertEquals(7L, Reminders(saved) {}.json(102).getJSONObject(1).getLong("seen"))
+    }
+
+    @Test fun refusesWhatIsNotOne() {
+        val r = Reminders(null) {}
+        for (t in listOf("24:00", "9:00", "", "09:60")) assertFalse(t, r.put(JSONArray(listOf(one(t))), 1, 1))
+        assertFalse(r.put(JSONArray(listOf(one("09:00", " "))), 1, 1))
+        assertFalse(r.put(null, 1, 1))
+    }
+}
+
+class AwayTest {
+    /** A relay with one request waiting. */
+    private class Relay : NanoHTTPD("127.0.0.1", 0) {
+        val answers = LinkedBlockingQueue<JSONObject>()
+        val asks = LinkedBlockingQueue<JSONObject>()
+        override fun serve(s: IHTTPSession): Response {
+            val body = ByteArray(s.headers["content-length"]!!.toInt()).also { java.io.DataInputStream(s.inputStream).readFully(it) }
+            if (s.headers["authorization"] != "Bearer key") return newFixedLengthResponse(Response.Status.UNAUTHORIZED, "text/plain", "")
+            val out = when (s.uri) {
+                "/box/hello" -> JSONObject().put("box", Away.idOf(s.headers["x-box"]!!))
+                "/box/poll" -> JSONObject().put("asks", JSONArray(listOfNotNull(asks.poll())))
+                else -> { answers.add(JSONObject(String(body, Charsets.UTF_8))); JSONObject() }
+            }
+            return newFixedLengthResponse(Response.Status.OK, "application/json", out.toString())
+        }
+    }
+
+    @Test fun answersThePhonesOfAnotherCity() {
+        val relay = Relay().apply { start(5_000, true) }
+        try {
+            val pairing = Pairing(null, {}); pairing.open()
+            val code = pairing.code.value!!
+            val api = Api(ApiTest().box, pairing, Reminders(null) {}, QuickLinks(null, {}))
+            val away = Away(api, "s".repeat(64)); val place = Away.Place("http://127.0.0.1:${relay.listeningPort}", "key")
+            assertNull(away.check(place))
+            assertNotNull(away.check(place.copy(key = "other")))
+            fun ask(id: String, method: String, path: String, token: String, body: JSONObject): JSONObject {
+                relay.asks.add(JSONObject().put("id", id).put("method", method).put("path", path).put("query", JSONObject()).put("token", token)
+                    .put("body", Base64.getEncoder().encodeToString(body.toString().toByteArray())))
+                away.wait(place)
+                return relay.answers.poll(5, TimeUnit.SECONDS)!!
+            }
+            assertEquals(403, ask("1", "POST", "/api/pair", "", JSONObject().put("code", code)).getInt("status"))   // only before the TV
+            val token = pairing.pair(code, "صدرا")!!
+            val r = ask("2", "POST", "/api/message", token, JSONObject().put("text", "سلام"))
+            assertEquals("2", r.getString("id")); assertEquals(200, r.getInt("status"))
+            assertEquals(401, ask("3", "GET", "/api/state", "guess", JSONObject()).getInt("status"))
+            assertTrue(away.up)
+        } finally { relay.stop() }
+    }
+
+    @Test fun neverInTheClearOverTheInternet() {
+        for (u in listOf("https://relay.ir", "http://192.168.1.5:8080")) assertTrue(u, Away.allowed(u))
+        for (u in listOf("http://relay.ir", "http://8.8.8.8", "https://a.ir/?x", "ftp://a", "")) assertFalse(u, Away.allowed(u))
     }
 }
 

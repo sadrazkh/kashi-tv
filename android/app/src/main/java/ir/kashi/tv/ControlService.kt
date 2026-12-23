@@ -26,7 +26,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Always on: the phones' web server, and the VPN brought back after a power cut (VpnKeeper). */
+/** Always on: the phones' web server, the relay's line, the reminders, and the VPN brought back after a power cut (VpnKeeper). */
 class ControlService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var web: WebServer? = null
@@ -39,6 +39,8 @@ class ControlService : Service() {
         ServiceCompat.startForeground(this, 41, notification(), type)
         scope.launch { serve() }
         scope.launch { keepVpn() }
+        scope.launch(Dispatchers.IO) { keepAway() }
+        scope.launch(Dispatchers.IO) { keepKeys() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -52,7 +54,7 @@ class ControlService : Service() {
     private suspend fun serve() {
         val parts = Kashi.of(this)
         while (web == null) {
-            val w = WebServer(Kashi.PORT, Api(parts.box, parts.pairing)) { name -> runCatching { assets.open("remote/$name") }.getOrNull() }
+            val w = WebServer(Kashi.PORT, parts.api) { name -> runCatching { assets.open("remote/$name") }.getOrNull() }
             try { w.start(30_000, false); web = w } catch (e: Exception) {
                 Log.w(TAG, "port ${Kashi.PORT}: ${e.message}")
                 delay(5_000)
@@ -87,6 +89,31 @@ class ControlService : Service() {
                 }
             } catch (e: Exception) { Log.w(TAG, "vpn keeper", e) }
             delay(3_000)
+        }
+    }
+
+    /** The line to the relay, held for as long as there is one to use. */
+    private suspend fun keepAway() {
+        val parts = Kashi.of(this)
+        var rest = 2_000L
+        while (true) {
+            val place = parts.place
+            if (place == null) { parts.away.up = false; delay(2_000); continue }
+            try { parts.away.wait(place); rest = 2_000L } catch (e: Exception) {
+                delay(rest)
+                rest = minOf(rest * 2, 30_000L)
+            }
+        }
+    }
+
+    /** The reminders, and the ADB keys taken up again after a restart. */
+    private suspend fun keepKeys() {
+        val parts = Kashi.of(this)
+        var turn = 0
+        while (true) {
+            runCatching { parts.box.remind() }.onFailure { Log.w(TAG, "remind", it) }
+            if (turn++ % 4 == 0 && !RemoteKeys.REAL_KEYS && parts.shell.known && !parts.shell.up) parts.shell.connect(setUp = false)
+            delay(5_000)
         }
     }
 

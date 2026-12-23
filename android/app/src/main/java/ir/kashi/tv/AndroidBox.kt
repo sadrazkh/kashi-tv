@@ -22,11 +22,13 @@ import com.irnetfree.vpn.vpn.XrayVpnService
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 /** The box itself: what a phone's request does on it. Called on the web server's threads. */
 class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box {
     private val pm = ctx.packageManager
     private val audio = ctx.getSystemService(AudioManager::class.java)
+    val installer = Installer(ctx) { start(it) }
 
     override fun state(): JSONObject {
         val stream = AudioManager.STREAM_MUSIC
@@ -35,7 +37,10 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("android", Build.VERSION.RELEASE)
             .put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: "")
             .put("keys", RemoteKeys.live != null)
-            .put("realKeys", RemoteKeys.REAL_KEYS)
+            .put("realKeys", RemoteKeys.REAL_KEYS || parts.shell.up)
+            .put("version", BuildConfig.VERSION_NAME)
+            .put("install", installer.said.value)
+            .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up))
             .put("home", isHome())
             .put("network", hasNetwork(ctx))
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
@@ -58,8 +63,10 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             }
             else -> {}
         }
+        if (k == Key.HOME) Kashi.slides.value = false
         // our own screen takes keys with no permission at all
         HomeActivity.live?.let { home -> if (k != Key.HOME) { home.press(k); return true } }
+        if (!RemoteKeys.REAL_KEYS) CODES[k]?.let { if (parts.shell.press(it)) return true }
         RemoteKeys.live?.let { return it.press(k) }
         return if (k == Key.HOME) goHome() else false
     }
@@ -108,13 +115,13 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         return start(view)
     }
 
-    fun open(t: Tile): String? = if (t.kind == Tile.LINK) openLink(t.target) else openApp(t.target)
+    fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); else -> openApp(t.target) }
 
     /** Kashi is the screen the Home key and every start lead to. */
     private fun isHome(): Boolean =
         pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == ctx.packageName
 
-    private fun goHome(): Boolean = start(Intent(ctx, HomeActivity::class.java)) == null
+    private fun goHome(): Boolean = HomeActivity.live != null || start(Intent(ctx, HomeActivity::class.java)) == null
 
     /**
      * From Android 10 a service may not open a screen over another app — unless it is the key
@@ -123,7 +130,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
      */
     private fun start(i: Intent): String? {
         val from: Context = RemoteKeys.live ?: HomeActivity.live
-            ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return "اول اجازه‌ی دکمه‌ها را روی تلویزیون بده، یا با کنترل برو به خانه" else ctx
+            ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return NOT_ALLOWED else ctx
         return try {
             from.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             null
@@ -145,9 +152,14 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_VPN, true))?.let { return it }
             return "روی تلویزیون یک بار «تأیید» را بزن"
         }
-        val state = VpnState.state.value
+        val state = VpnState.state.value                // the word of this moment: the keeper goes on from here
         if (state == ConnState.CONNECTED || state == ConnState.CONNECTING) return null
         return connect()
+    }
+
+    override fun vpnUp(seconds: Int): Boolean {
+        repeat(seconds * 2) { if (VpnState.state.value == ConnState.CONNECTED) return true; Thread.sleep(500) }
+        return false
     }
 
     fun connect(): String? = Kashi.onMain {
@@ -187,19 +199,56 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun tiles(): List<Tile> = Kashi.tiles.value
     override fun saveTiles(tiles: List<Tile>) = parts.saveTiles(tiles)
 
-    override fun message(from: String, text: String) {
-        Kashi.message.value = Kashi.Message(from, text)
+    override fun message(from: String, text: String) = say(from, text, null)
+
+    private fun say(from: String, text: String, reminder: String?) {
+        Kashi.message.value = Kashi.Message(from, text, HomeActivity.live == null, reminder)
         goHome()
     }
 
-    override fun setup(what: String): Boolean = when (what) {
-        "keys" -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) == null
-        "home" -> start(Intent(Settings.ACTION_HOME_SETTINGS)) == null
-        "vpn" -> start(vpnScreen()) == null
-        else -> false
+    /** Called every few seconds. One at a time: a message still on the screen is not written over. */
+    fun remind() {
+        if (Kashi.message.value != null || System.currentTimeMillis() < BuildConfig.BUILT_AT) return
+        val (day, minute) = clock()
+        parts.reminders.due(day, minute)?.let { say("یادآور", it.text, it.id) }
+    }
+
+    override fun clock(): Pair<Long, Int> = Kashi.now().let { it.toLocalDate().toEpochDay() to it.hour * 60 + it.minute }
+
+    override fun setup(what: String): String? = when (what) {
+        "keys" -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        "home" -> start(Intent(Settings.ACTION_HOME_SETTINGS))
+        "vpn" -> start(vpnScreen())
+        "auto" -> parts.shell.connect(setUp = true)
+        else -> "این تنظیم را نمی‌شناسم"
+    }
+
+    override fun install(url: String): String? = installer.url(url)
+    override fun installFile(apk: InputStream, size: Long): String? = installer.file(apk, size)
+    override fun update(): String? = installer.update()
+
+    override fun photos(): List<String> = parts.photos.list()
+    override fun photo(name: String, small: Boolean): ByteArray? = parts.photos.bytes(name, small)
+    override fun addPhoto(jpeg: ByteArray): String? = parts.photos.add(jpeg)
+    override fun removePhoto(name: String): Boolean = parts.photos.remove(name)
+    override fun showPhotos(): String? {
+        if (parts.photos.list().isEmpty()) return "هنوز عکسی فرستاده نشده"
+        Kashi.message.value = null
+        Kashi.slides.value = true
+        return if (goHome()) null else NOT_ALLOWED
+    }
+
+    override fun away(url: String, key: String): String? {
+        val place = if (url.isEmpty()) null else Away.Place(url, key)
+        if (place != null) parts.away.check(place)?.let { return it }
+        parts.place = place
+        return null
     }
 
     companion object {
+        private const val NOT_ALLOWED = "اول اجازه‌ی دکمه‌ها را روی تلویزیون بده، یا با کنترل برو به خانه"
+        private val CODES = mapOf(Key.UP to KeyEvent.KEYCODE_DPAD_UP, Key.DOWN to KeyEvent.KEYCODE_DPAD_DOWN, Key.LEFT to KeyEvent.KEYCODE_DPAD_LEFT,
+            Key.RIGHT to KeyEvent.KEYCODE_DPAD_RIGHT, Key.OK to KeyEvent.KEYCODE_DPAD_CENTER, Key.BACK to KeyEvent.KEYCODE_BACK, Key.HOME to KeyEvent.KEYCODE_HOME)
         private val YOUTUBE = listOf("org.smarttube.stable", "com.teamsmart.videomanager.tv", "com.google.android.youtube.tv", "com.google.android.youtube")
 
         /** A real network under any VPN. "Validated" is not asked for: Google's check behind it fails on a filtered line. */

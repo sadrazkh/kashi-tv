@@ -3,7 +3,10 @@ package ir.kashi.tv
 import android.content.Intent
 import android.graphics.Bitmap
 import android.icu.text.DateFormat
+import android.icu.util.TimeZone
 import android.icu.util.ULocale
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.VpnService
 import android.os.Bundle
 import android.view.KeyEvent
@@ -36,6 +39,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -50,6 +54,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -71,6 +79,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.time.ZoneOffset
 import java.util.Date
 
 /** The TV's home screen: what the box shows after every start, and where the Home key leads. */
@@ -90,6 +99,8 @@ class HomeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // the Home key while this screen shows: back to the tiles
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) { Kashi.slides.value = false; Kashi.of(this).pairing.close() }
         askVpn(intent)
     }
 
@@ -154,19 +165,28 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
     val tiles by Kashi.tiles.collectAsState()
     val code by parts.pairing.code.collectAsState()
     val message by Kashi.message.collectAsState()
+    val slides by Kashi.slides.collectAsState()
     var trouble by remember { mutableStateOf<String?>(null) }
+    val screen = LocalContext.current as ComponentActivity
+    fun seen() {
+        val m = Kashi.message.value ?: return
+        Kashi.message.value = null
+        m.reminder?.let { parts.reminders.seen(it, System.currentTimeMillis()) }
+        if (m.over && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Box(Modifier.fillMaxSize().background(NIGHT)) {
             val m = message
             val c = code
             when {
-                m != null -> MessageScreen(m) { Kashi.message.value = null }
+                m != null -> MessageScreen(m, ::seen)
                 c != null -> PairScreen(parts.pairing, c)
+                slides -> PhotosScreen(parts.photos)
                 else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) Kashi.message.value = null else parts.pairing.close() }
+            BackHandler { if (m != null) seen() else if (c != null) parts.pairing.close() else Kashi.slides.value = false }
         }
     }
 }
@@ -223,8 +243,7 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
 
 @Composable private fun Clock() {
     val now by produceState(Date()) { while (true) { value = Date(); delay(10_000) } }
-    val time = remember { DateFormat.getPatternInstance("Hm", ULocale("fa_IR@calendar=persian")) }
-    val day = remember { DateFormat.getPatternInstance("EEEEdMMMM", ULocale("fa_IR@calendar=persian")) }
+    val (time, day) = remember { listOf("Hm", "EEEEdMMMM").map { DateFormat.getPatternInstance(it, ULocale("fa_IR@calendar=persian")).apply { timeZone = zone() } } }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Say(fa(time.format(now)), 44, bold = true)
         Spacer(Modifier.width(18.dp))
@@ -232,6 +251,8 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
         if (now.time >= BuildConfig.BUILT_AT) Say(fa(day.format(now)), 22)
     }
 }
+
+private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.getTimeZone("GMT" + it.id) else TimeZone.getTimeZone(it.id) }
 
 /** One plain sentence about the internet; nothing when all is well. */
 @Composable private fun statusLine(parts: Kashi.Parts): String {
@@ -273,7 +294,32 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
     }
 }
 
+/** One photo after another; left and right go to the next and the one before, OK and Back leave. */
+@Composable private fun PhotosScreen(photos: Photos) {
+    val me = remember { FocusRequester() }
+    var at by remember { mutableIntStateOf(0) }
+    var turned by remember { mutableIntStateOf(0) }
+    val photo by produceState<Bitmap?>(null, at) {
+        val all = withContext(Dispatchers.IO) { photos.list() }
+        if (all.isEmpty()) Kashi.slides.value = false
+        else value = withContext(Dispatchers.IO) { photos.bitmap(all[Math.floorMod(at, all.size)], 1920) } ?: value
+    }
+    LaunchedEffect(turned) { while (true) { delay(9_000); at++ } }
+    Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(me).onPreviewKeyEvent { e ->
+        val step = when (e.nativeKeyEvent.keyCode) { KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN -> 1; KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP -> -1; else -> 0 }
+        if (step != 0 && e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) { at += step; turned++ }
+        step != 0
+    }.clickable(remember { MutableInteractionSource() }, indication = null) { Kashi.slides.value = false }) {
+        photo?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+    }
+    LaunchedEffect(Unit) { runCatching { me.requestFocus() } }
+}
+
 @Composable private fun MessageScreen(m: Kashi.Message, onSeen: () -> Unit) {
+    if (m.reminder != null) LaunchedEffect(m) {
+        val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() ?: return@LaunchedEffect
+        try { while (true) { repeat(3) { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); delay(900) }; delay(180_000) } } finally { tone.release() }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Say("پیام از ${m.from}", 26)
         Spacer(Modifier.height(16.dp))

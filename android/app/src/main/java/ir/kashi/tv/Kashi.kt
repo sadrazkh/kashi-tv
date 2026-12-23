@@ -5,6 +5,12 @@ import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
+import java.io.File
+import java.security.SecureRandom
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.TimeZone
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
@@ -13,11 +19,18 @@ import java.util.concurrent.FutureTask
 object Kashi {
     const val PORT = 8765
 
-    class Message(val from: String, val text: String)
+    /** [over]: it came over another app, which is gone back to after it. [reminder]: the one it is of. */
+    class Message(val from: String, val text: String, val over: Boolean = false, val reminder: String? = null)
 
     val message = MutableStateFlow<Message?>(null)
     val step = MutableStateFlow(VpnKeeper.Step.NOTHING)
     val tiles = MutableStateFlow<List<Tile>>(emptyList())
+    /** The photos are on the screen. */
+    val slides = MutableStateFlow(false)
+
+    /** Iran has had no summer time since 2022; an Android from before still puts its clock forward in spring. */
+    val zone: ZoneId get() = TimeZone.getDefault().id.let { if (it == "Asia/Tehran" || it == "Iran") ZoneOffset.ofHoursMinutes(3, 30) else ZoneId.systemDefault() }
+    fun now(): LocalDateTime = LocalDateTime.now(zone)
 
     @Volatile private var made: Parts? = null
 
@@ -30,7 +43,20 @@ object Kashi {
             set(v) { prefs.edit().putBoolean("vpnWanted", v).apply() }
 
         val pairing = Pairing(prefs.getString("devices", null), { prefs.edit().putString("devices", it).apply() })
+        val reminders = Reminders(prefs.getString("reminders", null)) { prefs.edit().putString("reminders", it).apply() }
+        private val links = QuickLinks(prefs.getString("links", null), { prefs.edit().putString("links", it).apply() })
+        val photos = Photos(File(ctx.filesDir, "photos"))
+        val shell = ShellKeys(ctx.filesDir, ctx.applicationInfo.sourceDir, ctx.packageName)
         val box = AndroidBox(ctx, this)
+        val api = Api(box, pairing, reminders, links)
+
+        /** The relay's word for this box, made once: its address there is made of it. */
+        private val secret = prefs.getString("secret", null) ?: ByteArray(32).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+            .also { prefs.edit().putString("secret", it).apply() }
+        val away = Away(api, secret)
+        var place: Away.Place?
+            get() = prefs.getString("relay", null)?.let { Away.Place(it, prefs.getString("relayKey", "")!!) }
+            set(v) { prefs.edit().putString("relay", v?.url).putString("relayKey", v?.key).apply() }
 
         fun saveTiles(t: List<Tile>) {
             prefs.edit().putString("tiles", Tile.listJson(t).toString()).apply()

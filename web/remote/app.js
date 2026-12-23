@@ -5,16 +5,18 @@ const MAX_TILES = 5;
 let token = localStorage.getItem('token');
 let state = null;
 let apps = [];
+/** This page came through the relay, from outside the home or not. */
+const AWAY = location.pathname.startsWith('/b/');
 
 /* ---------- the box ---------- */
 class Refused extends Error {}
 
-async function ask(path, body) {
+async function ask(path, body, seconds = AWAY ? 20 : 6) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 6000);
+  const timer = setTimeout(() => ctl.abort(), seconds * 1000);
   let res;
   try {
-    res = await fetch('/api/' + path, {
+    res = await fetch('api/' + path, {
       method: body ? 'POST' : 'GET', signal: ctl.signal,
       headers: Object.assign({ Authorization: 'Bearer ' + (token || '') }, body && { 'Content-Type': 'application/json' }),
       body: body && JSON.stringify(body)
@@ -27,8 +29,8 @@ async function ask(path, body) {
 }
 
 /** Ask, and say what went wrong. True when it was done. */
-async function tell(path, body, done) {
-  try { await ask(path, body); if (done) toast(done); return true; }
+async function tell(path, body, done, seconds) {
+  try { await ask(path, body, seconds); if (done) toast(done); return true; }
   catch (e) { toast(e instanceof Refused ? e.message : 'تلویزیون جواب نمی‌دهد'); return false; }
 }
 
@@ -93,13 +95,14 @@ form('linkForm', 'link', (v) => tell('link', { url: v }, 'روی تلویزیو�
 form('msgForm', 'msg', (v) => tell('message', { text: v }, 'پیام روی تلویزیون است'));
 form('importForm', 'config', (v) => tell('vpn/import', { text: v }, 'روی تلویزیون تأییدش کن'));
 
-/* ---------- icons (an <img> cannot carry the token) ---------- */
-const icons = new Map();
-function icon(pkg) {
-  if (!icons.has(pkg)) icons.set(pkg, fetch('/api/icon?pkg=' + encodeURIComponent(pkg), { headers: { Authorization: 'Bearer ' + token } })
-    .then((r) => (r.ok ? r.blob() : null)).then((b) => b && URL.createObjectURL(b)).catch(() => { icons.delete(pkg); return null; }));
-  return icons.get(pkg);
+/* ---------- icons and photos (an <img> cannot carry the token) ---------- */
+const pictures = new Map();
+function picture(path) {
+  if (!pictures.has(path)) pictures.set(path, fetch('api/' + path, { headers: { Authorization: 'Bearer ' + token } })
+    .then((r) => (r.ok ? r.blob() : null)).then((b) => b && URL.createObjectURL(b)).catch(() => { pictures.delete(path); return null; }));
+  return pictures.get(path);
 }
+const icon = (pkg) => picture('icon?pkg=' + encodeURIComponent(pkg));
 
 /* ---------- drawing ---------- */
 let drawnTiles = '';
@@ -108,7 +111,7 @@ function drawTiles() {
   if (now === drawnTiles) return;
   drawnTiles = now;
   $('tiles').replaceChildren(...state.tiles.map((t) => {
-    const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : tell('open', { pkg: t.target })) }, el('span', { textContent: t.label }));
+    const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : tell('open', { pkg: t.target })) }, el('span', { textContent: t.label }));
     [b.style.background, b.style.color] = GLAZE[t.color];
     if (t.kind === 'app') icon(t.target).then((src) => src && b.prepend(el('img', { src, alt: '' })));
     return b;
@@ -132,13 +135,19 @@ function drawMore() {
   const v = state.vpn;
   $('vpnText').textContent = !v.config ? 'هنوز کانفیگی ندارد' : v.state === 'connected' ? 'روشن است: ' + v.label : v.state === 'connecting' ? 'دارد وصل می‌شود' : v.state === 'error' && v.wanted ? 'وصل نشد: ' + v.error : 'خاموش است';
   $('vpnSwitch').setAttribute('aria-checked', String(v.wanted));
+  $('installSaid').textContent = state.install; $('installSaid').hidden = !state.install;
+  $('version').textContent = 'نسخه‌ی ' + state.version;
+  drawAway();
   const now = [state.home, state.keys, state.realKeys, state.volume.fixed].join();
   if (now === drawnSetup) return;
   drawnSetup = now;
   const needs = [];
+  if (!state.home || !state.keys || !state.realKeys) needs.push(el('div', { className: 'need' },
+    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش Developer options، «USB debugging» را روشن کن (اگر «Network debugging» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود.' }),
+    el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) refresh(); } })));
   if (!state.home) needs.push(need('تا بعد از هر روشن شدن همین صفحه بیاید، «کاشی» را به‌عنوان صفحه‌ی اصلی انتخاب کن.', 'انتخاب صفحه‌ی اصلی روی تلویزیون', 'home'));
   if (!state.keys) needs.push(need('برای کار کردن دکمه‌ها داخل یوتیوب و بقیه‌ی برنامه‌ها، یک بار «دکمه‌های کاشی» را روی تلویزیون روشن کن.', 'باز کردن تنظیمات روی تلویزیون', 'keys'));
-  if (!state.realKeys) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'اندروید این باکس ' + state.android + ' است. پیش از اندروید ۱۳ جهت‌نما در بعضی برنامه‌ها، مثل یوتیوب تلویزیون، کار نمی‌کند.' })));
+  if (!state.realKeys) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'اندروید این باکس ' + state.android + ' است. تا «تنظیم خودکار» انجام نشود، جهت‌نما در بعضی برنامه‌ها، مثل یوتیوب تلویزیون، کار نمی‌کند.' })));
   if (state.volume.fixed) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'صدای این باکس ثابت است. صدا با کنترل خود تلویزیون کم و زیاد می‌شود.' })));
   $('setup').replaceChildren(...needs);
 }
@@ -147,9 +156,9 @@ const toggle = (label, on, onclick) => { const b = el('button', { className: 'sm
 
 async function loadMore() {
   try {
-    const [a, d] = await Promise.all([ask('apps'), ask('devices')]);
-    apps = a.apps;
-    drawApps();
+    const [a, d, r, p, l] = await Promise.all(['apps', 'devices', 'reminders', 'photos', 'links'].map((x) => ask(x)));
+    apps = a.apps; reminders = r.reminders; photos = p.photos;
+    drawApps(); drawReminders(); drawPhotos(); drawLinks(l.links);
     $('devices').replaceChildren(...d.devices.map((p) => el('li', {}, el('span', { textContent: p.name + (p.me ? ' (همین گوشی)' : p.owner ? ' (مدیر)' : '') }),
       ...(p.me ? [] : [el('button', { className: 'small', textContent: 'قطع کن', onclick: async () => { if (await tell('devices/remove', { id: p.id })) loadMore(); } })]))));
   } catch (e) { toast(e instanceof Refused ? e.message : 'تلویزیون جواب نمی‌دهد'); }
@@ -165,13 +174,129 @@ function drawApps() {
   }));
 }
 
-async function putOnHome(a, on) {
+async function putOnHome(a, on, kind = 'app') {
   const rest = state.tiles.filter((t) => t.target !== a.pkg);
   if (on && rest.length >= MAX_TILES) return toast('صفحه پر است. اول یکی را بردار.');
   const used = new Set(rest.map((t) => t.color));
   const color = Math.max(0, GLAZE.findIndex((_, i) => !used.has(i)));
-  const tiles = on ? [...rest, { kind: 'app', label: a.label, target: a.pkg, color }] : rest;
-  if (await tell('tiles', { tiles })) { state.tiles = tiles; drawTiles(); drawApps(); }
+  const tiles = on ? [...rest, { kind, label: a.label, target: a.pkg, color }] : rest;
+  if (await tell('tiles', { tiles })) { state.tiles = tiles; drawTiles(); drawApps(); drawPhotos(); }
+}
+
+/* ---------- installing ---------- */
+if (AWAY) $('fromPhone').hidden = true;                 // too large for the relay
+form('installForm', 'apkUrl', (v) => tell('install', { url: v }, 'باکس دارد دانلودش می‌کند'));
+$('update').onclick = () => tell('update', {}, 'نسخه‌ی تازه دارد دانلود می‌شود', 30);
+$('apk').onchange = () => {
+  const file = $('apk').files[0]; if (!file) return;
+  const x = new XMLHttpRequest();
+  x.open('POST', 'api/install/file'); x.setRequestHeader('Authorization', 'Bearer ' + token);
+  x.onloadend = () => {
+    let out = {}; try { out = JSON.parse(x.responseText); } catch { /* the line was cut */ }
+    toast(x.status === 200 ? 'روی تلویزیون «نصب» را بزن' : out.error || 'فایل نرسید'); $('apk').value = ''; refresh();
+  };
+  toast('فایل دارد می‌رود. این صفحه را نبند.'); x.send(file);
+};
+
+/* ---------- reminders ---------- */
+let reminders = [];
+const hour = (ms) => new Date(ms).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+const digits = (s) => s.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
+function drawReminders() {
+  $('reminders').replaceChildren(...reminders.map((r) => el('li', {}, el('span', { textContent: digits(r.time) + '  ' + r.text }),
+    el('span', { className: 'hint', textContent: r.seen ? 'امروز ساعت ' + hour(r.seen) + ' «دیدم» را زد' : r.shown ? 'امروز هنوز «دیدم» زده نشده' : '' }),
+    el('button', { className: 'small', textContent: 'بردار', onclick: () => saveReminders(reminders.filter((x) => x !== r)) }))));
+}
+async function saveReminders(list) {
+  if (!await tell('reminders', { reminders: list })) return false;
+  reminders = (await ask('reminders')).reminders; drawReminders(); return true;
+}
+$('remindForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (await saveReminders([...reminders, { text: $('remindText').value, time: $('remindTime').value }])) $('remindForm').reset();
+};
+
+/* ---------- photos ---------- */
+let photos = [];
+const PHOTOS = { pkg: 'photos', label: 'عکس‌ها' };
+const photosOnHome = () => state.tiles.some((t) => t.kind === 'photos');
+function drawPhotos() {
+  $('photosTile').setAttribute('aria-pressed', String(photosOnHome()));
+  $('photos').replaceChildren(...photos.map((name) => {
+    const b = el('button', { onclick: async () => { if (confirm('این عکس از تلویزیون پاک شود؟') && await tell('photos/remove', { name })) { photos = photos.filter((n) => n !== name); b.remove(); } } });
+    b.setAttribute('aria-label', 'پاک کردن این عکس');
+    new IntersectionObserver((seen, watch) => { if (seen.some((s) => s.isIntersecting)) { watch.disconnect(); picture('photo?small=1&name=' + name).then((src) => src && b.append(el('img', { src, alt: '' }))); } }).observe(b);
+    return b;
+  }));
+}
+$('photosTile').onclick = () => putOnHome(PHOTOS, !photosOnHome(), 'photos');
+$('photosShow').onclick = () => tell('photos/show', {}, 'روی تلویزیون است');
+/** At most a TV's size, so it is quick to send and light on the box. */
+async function smaller(file) {
+  const img = el('img', { src: URL.createObjectURL(file) });
+  try {
+    await img.decode();
+    const k = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = el('canvas', { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) });
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+  } finally { URL.revokeObjectURL(img.src); }
+}
+$('photoFiles').onchange = async () => {
+  const files = [...$('photoFiles').files]; let sent = 0, wrong = '';
+  for (const f of files) {
+    toast('عکس ' + digits(String(sent + 1)) + ' از ' + digits(String(files.length)));
+    try {
+      const r = await fetch('api/photo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg' }, body: await smaller(f) });
+      if (r.ok) sent++; else { wrong = (await r.json()).error; break; }
+    } catch { wrong = 'یکی از عکس‌ها نرفت'; }
+  }
+  $('photoFiles').value = '';
+  toast(wrong || 'همه فرستاده شد');
+  photos = (await ask('photos')).photos; drawPhotos();
+};
+
+/* ---------- another city ---------- */
+function drawAway() {
+  const w = state.away;
+  $('awayText').textContent = !w.url ? 'با یک رله روی سرور خودت، این صفحه از هر جایی کار می‌کند. راهنما در README است.' : w.up ? 'رله وصل است.' : 'رله جواب نمی‌دهد، باکس دوباره امتحان می‌کند.';
+  $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || AWAY; $('linkMaker').hidden = !w.url;
+  $('anywhere').hidden = !w.url || AWAY;
+  $('anywhereLink').href = w.url + '#k=' + token;
+}
+$('awayForm').onsubmit = async (e) => { e.preventDefault(); if (await tell('away', { url: $('awayUrl').value.trim(), key: $('awayKey').value.trim() }, 'رله وصل شد', 25)) refresh(); };
+$('awayOff').onclick = async () => { if (confirm('رله قطع شود؟ لینک‌ها و نشانی بیرون از خانه از کار می‌افتند.') && await tell('away', { url: '' })) refresh(); };
+
+const HINTS = { link: 'https://…', message: 'متن پیام' };
+$('makeKind').onchange = () => {
+  const k = $('makeKind').value;
+  $('makeValue').hidden = !HINTS[k]; $('makeValue').placeholder = HINTS[k] || ''; $('makeApp').hidden = k !== 'app'; $('makeVpnRow').hidden = !['link', 'app'].includes(k);
+  $('makeApp').replaceChildren(...apps.map((a) => el('option', { value: a.pkg, textContent: a.label })));
+};
+$('makeForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const kind = $('makeKind').value, [days, once] = $('makeFor').value.split(',');
+  const steps = [{ kind, value: kind === 'app' ? $('makeApp').value : HINTS[kind] ? $('makeValue').value : '' }];
+  if (!$('makeVpnRow').hidden && $('makeVpn').checked) steps.unshift({ kind: 'vpn' });
+  try {
+    const { code } = await ask('links', { label: $('makeLabel').value, steps, days: Number(days), once: !!once });
+    $('makeLabel').value = ''; $('makeValue').value = '';
+    drawLinks((await ask('links')).links); share(code);
+  } catch (err) { toast(err instanceof Refused ? err.message : 'تلویزیون جواب نمی‌دهد'); }
+};
+function drawLinks(links) {
+  $('links').replaceChildren(...links.map((l) => el('li', {}, el('span', { textContent: l.label }),
+    el('span', { className: 'hint', textContent: (l.once ? 'یک بار، ' : '') + 'تا ' + new Date(l.until).toLocaleDateString('fa-IR', { day: 'numeric', month: 'long' }) }),
+    el('button', { className: 'small', textContent: 'بفرست', onclick: () => share(l.code, l.label) }),
+    el('button', { className: 'small', textContent: 'بردار', onclick: async () => { if (await tell('links/remove', { code: l.code })) drawLinks((await ask('links')).links); } }))));
+}
+async function share(code) {
+  const url = state.away.url + 'l#' + code;
+  if (navigator.share) { try { return await navigator.share({ url }); } catch (e) { if (e.name === 'AbortError') return; } }
+  // the page of the home network is plain http, where the clipboard is not given
+  const box = el('textarea', { value: url }); document.body.append(box); box.select();
+  const done = document.execCommand('copy'); box.remove();
+  toast(done ? 'لینک کپی شد. برایش بفرست.' : url);
 }
 
 $('vpnScreen').onclick = () => tell('setup', { what: 'vpn' }, 'روی تلویزیون باز شد');
@@ -198,7 +323,7 @@ async function refresh() {
     $('status').textContent = trouble();
   } catch (e) {
     if (e instanceof Refused || ++misses < 2) return;
-    $('status').textContent = 'به تلویزیون وصل نیستم. گوشی باید به وای‌فای خانه وصل باشد. اگر وصل است، دوباره QR تلویزیون را اسکن کن.';
+    $('status').textContent = AWAY ? 'به تلویزیون نمی‌رسم. شاید باکس خاموش است یا اینترنت ندارد.' : 'به تلویزیون وصل نیستم. گوشی باید به وای‌فای خانه وصل باشد. اگر وصل است، دوباره QR تلویزیون را اسکن کن.';
   }
   $('status').hidden = !$('status').textContent;
 }

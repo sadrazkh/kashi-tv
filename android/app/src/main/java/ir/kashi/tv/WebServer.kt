@@ -2,10 +2,11 @@ package ir.kashi.tv
 
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.InetAddress
 
-/** The phone's page and its requests, on the home network only. */
+/** The phone's page and its requests, on the home network only. The relay's come by Away instead. */
 class WebServer(port: Int, private val api: Api, private val asset: (String) -> InputStream?) : NanoHTTPD(port) {
     override fun serve(s: IHTTPSession): Response {
         if (!isHome(s.remoteIpAddress)) return text(403, "home network only")
@@ -17,18 +18,37 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
     }
 
     private fun serveApi(s: IHTTPSession): Response {
-        val body = if (s.method == Method.POST) readBody(s) ?: return text(413, "too large") else ""
-        val query = s.parameters.mapValues { it.value.firstOrNull() ?: "" }
         val token = s.headers["authorization"]?.removePrefix("Bearer ")
-        val r = api.handle(s.method.name, s.uri, query, token, body)
+        if (s.uri == "/api/install/file") {
+            if (s.method != Method.POST) return text(404, "not found")
+            val file = Part(s.inputStream, s.headers["content-length"]?.toLongOrNull() ?: 0)
+            val r = api.installFile(token, file, file.left)
+            // refused before its end, the file is still taken in: a phone busy sending does not hear the answer
+            val b = ByteArray(1 shl 16)
+            while (file.read(b) > 0) { }
+            return reply(r)
+        }
+        val body = if (s.method == Method.POST) readBody(s) ?: return text(413, "too large").apply { addHeader("Connection", "close") } else ByteArray(0)
+        val query = s.parameters.mapValues { it.value.firstOrNull() ?: "" }
+        return reply(api.handle(s.method.name, s.uri, query, token, body))
+    }
+
+    /** The next [left] bytes of a stream that goes on after them. */
+    private class Part(from: InputStream, var left: Long) : FilterInputStream(from) {
+        override fun read(): Int = if (left <= 0) -1 else super.read().also { if (it >= 0) left-- }
+        override fun read(b: ByteArray, off: Int, len: Int): Int =
+            if (left <= 0) -1 else super.read(b, off, minOf(len.toLong(), left).toInt()).also { if (it > 0) left -= it }
+    }
+
+    private fun reply(r: Api.Reply): Response {
         return newFixedLengthResponse(status(r.status), r.type, ByteArrayInputStream(r.body), r.body.size.toLong())
             .apply { addHeader("Cache-Control", "no-store") }
     }
 
     /** Read here rather than by parseBody, which takes a JSON body without a charset for ASCII and loses Persian. */
-    private fun readBody(s: IHTTPSession): String? {
+    private fun readBody(s: IHTTPSession): ByteArray? {
         val size = s.headers["content-length"]?.toIntOrNull() ?: 0
-        if (size < 0 || size > MAX_BODY) return null
+        if (size < 0 || size > (if (s.uri == "/api/photo") MAX_PHOTO else MAX_BODY)) return null
         val b = ByteArray(size)
         var at = 0
         while (at < size) {
@@ -36,11 +56,11 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
             if (n < 0) break
             at += n
         }
-        return String(b, 0, at, Charsets.UTF_8)
+        return if (at == size) b else b.copyOf(at)
     }
 
     private fun serveFile(uri: String): Response {
-        val name = uri.trimStart('/').ifEmpty { "index.html" }
+        val name = when (uri) { "/" -> "index.html"; "/l" -> "link.html"; else -> uri.trimStart('/') }
         if (!Regex("[a-z0-9_-]+(\\.[a-z0-9]+)+").matches(name)) return text(404, "not found")
         val bytes = asset(name)?.use { it.readBytes() } ?: return text(404, "not found")
         val type = when (name.substringAfterLast('.')) {
@@ -68,6 +88,7 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
 
     companion object {
         private const val MAX_BODY = 64 * 1024
+        private const val MAX_PHOTO = 3 * 1024 * 1024
 
         /** A home address: private ranges, link-local and this box itself. */
         fun isHome(ip: String?): Boolean = try {

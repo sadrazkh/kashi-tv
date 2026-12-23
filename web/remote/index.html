@@ -8,6 +8,8 @@
 <meta name="apple-mobile-web-app-title" content="تلویزیون">
 <meta name="theme-color" content="#0f2a2b">
 <title>کنترل تلویزیون</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -31,6 +33,7 @@
       <input id="yt" placeholder="اسم فیلم یا آهنگ" enterkeyhint="search">
       <button>پیدا کن</button>
     </form>
+    <p id="anywhere" class="need" hidden>این صفحه نشانی همیشگی هم دارد، در خانه و بیرون از خانه: <a id="anywhereLink">بازش کن</a> و به صفحه‌ی اصلی گوشی اضافه کن.</p>
   </main>
 
   <main id="keys" class="screen" hidden>
@@ -74,15 +77,72 @@
         <button>بفرست</button>
       </form>
     </section>
-    <section>
-      <h2>برنامه‌ها</h2>
+    <details>
+      <summary>برنامه‌ها و کاشی‌ها</summary>
       <p class="hint">«روی صفحه» کاشی بزرگ می‌سازد، حداکثر ۵ تا. «بدون فیلترشکن» برای برنامه‌های ایرانی است.</p>
       <ul id="apps"></ul>
-    </section>
-    <section>
-      <h2>گوشی‌های وصل‌شده</h2>
+    </details>
+    <details>
+      <summary>نصب برنامه</summary>
+      <p id="installSaid" class="need" role="status" hidden></p>
+      <div id="fromPhone">
+        <label for="apk">فایل APK از همین گوشی</label>
+        <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive">
+      </div>
+      <form id="installForm" class="line">
+        <label for="apkUrl">یا نشانی مستقیم فایل APK</label>
+        <input id="apkUrl" type="url" dir="ltr" placeholder="https://….apk">
+        <button>نصب کن</button>
+      </form>
+      <p class="hint">روی تلویزیون یک بار «نصب» را می‌پرسد.</p>
+      <div class="row"><span id="version"></span><button id="update" class="small">به‌روزرسانی کاشی</button></div>
+    </details>
+    <details>
+      <summary>یادآور هر روز</summary>
+      <p class="hint">سر ساعت، با صدا و روی کل صفحه می‌آید و تا «دیدم» زده نشود می‌ماند.</p>
+      <ul id="reminders"></ul>
+      <form id="remindForm" class="line three">
+        <label for="remindText">یادآور تازه</label>
+        <input id="remindText" maxlength="120" placeholder="مثلاً قرص فشار" required>
+        <input id="remindTime" type="time" aria-label="ساعت" required>
+        <button>بگذار</button>
+      </form>
+    </details>
+    <details>
+      <summary>عکس‌های خانواده</summary>
+      <div class="row"><button id="photosTile" class="small">روی صفحه</button><button id="photosShow" class="small">نشان بده</button></div>
+      <label for="photoFiles">فرستادن عکس از این گوشی</label>
+      <input id="photoFiles" type="file" accept="image/*" multiple>
+      <div id="photos"></div>
+    </details>
+    <details>
+      <summary>از شهر دیگر</summary>
+      <p id="awayText" class="hint"></p>
+      <form id="awayForm">
+        <label>نشانی رله<input id="awayUrl" dir="ltr" autocomplete="off" placeholder="https://…"></label>
+        <label>کلید رله<input id="awayKey" dir="ltr" autocomplete="off"></label>
+        <button class="small">وصل کن</button>
+      </form>
+      <button id="awayOff" class="small" hidden>قطع کردن رله</button>
+      <div id="linkMaker" hidden>
+        <h2>لینک یک‌ضربه‌ای</h2>
+        <p class="hint">برای کسی بفرست. با زدن یک دکمه، همین کار روی تلویزیون انجام می‌شود و نه چیز دیگر.</p>
+        <form id="makeForm">
+          <label>چه کاری؟<select id="makeKind"><option value="link">باز کردن لینک یا ویدیو</option><option value="app">باز کردن برنامه</option><option value="message">نشان دادن پیام</option><option value="photos">نشان دادن عکس‌ها</option><option value="vpn">روشن کردن فیلترشکن</option></select></label>
+          <input id="makeValue" dir="auto" placeholder="https://…" aria-label="لینک یا متن">
+          <select id="makeApp" aria-label="برنامه" hidden></select>
+          <label id="makeVpnRow" class="tick"><input id="makeVpn" type="checkbox" checked> اول فیلترشکن را روشن کن</label>
+          <label>نوشته‌ی روی دکمه<input id="makeLabel" maxlength="60" placeholder="مثلاً دیدن سریال" required></label>
+          <label>تا کی کار کند؟<select id="makeFor"><option value="7">یک هفته</option><option value="1,once">فقط یک بار، تا فردا</option><option value="366">یک سال</option></select></label>
+          <button class="small">لینک بساز</button>
+        </form>
+        <ul id="links"></ul>
+      </div>
+    </details>
+    <details>
+      <summary>گوشی‌های وصل‌شده</summary>
       <ul id="devices"></ul>
-    </section>
+    </details>
   </main>
 
   <div id="strip">

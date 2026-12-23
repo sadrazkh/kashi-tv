@@ -81,6 +81,7 @@ android {
 dependencies {
     implementation(project(":irnetfree"))
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    implementation("dev.mobile:dadb:1.2.10")       // ShellKeys
     // The Xray core, fetched by vpn/android/scripts/fetch-libs.sh. Without it the app builds and the VPN cannot start.
     val libv2ray = vpnApp.resolve("libs/libv2ray.aar")
     if (libv2ray.exists()) implementation(files(libv2ray))

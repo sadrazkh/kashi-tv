@@ -3,13 +3,14 @@ package ir.kashi.tv
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One tile of the TV's home: an installed app, or a link. [color] is an index into the tile palette. */
+/** One tile of the TV's home: an installed app, a link, or the family's photos. [color] is an index into the tile palette. */
 data class Tile(val kind: String, val label: String, val target: String, val color: Int) {
     fun toJson(): JSONObject = JSONObject().put("kind", kind).put("label", label).put("target", target).put("color", color)
 
     companion object {
         const val APP = "app"
         const val LINK = "link"
+        const val PHOTOS = "photos"
         const val COLORS = 6
         /** With the phone's own tile that is two rows of three: what fits at a size read from the sofa. */
         const val MAX = 5
@@ -24,7 +25,7 @@ data class Tile(val kind: String, val label: String, val target: String, val col
                 val t = Tile(o.optString("kind"), o.optString("label").trim().take(24), o.optString("target").trim(), Math.floorMod(o.optInt("color"), COLORS))
                 if (t.label.isEmpty() || t.target.isEmpty()) return null
                 if (t.kind == LINK && !Links.allowed(t.target)) return null
-                if (t.kind != LINK && t.kind != APP) return null
+                if (t.kind != LINK && t.kind != APP && t.kind != PHOTOS) return null
                 t
             }
         }
