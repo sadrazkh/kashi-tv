@@ -36,9 +36,11 @@ async function ask(p, body, base = BOX, as = token, seconds = 20) {
 const state = () => ask('state');
 /** The screen as text. It takes the accessibility services away while it runs, so their return is waited for. */
 async function screen() {
+  // the reader and an app's accessibility service push each other aside, and then it often finds no window: the service steps back first
   const had = token && (await state().catch(() => ({}))).keys;
+  if (had) await keyService(false);
   const x = quiet(() => adb('exec-out', 'uiautomator dump /dev/tty'));
-  if (had) await until(async () => (await state()).keys, 15);
+  if (had) await keyService(true);
   const nodes = [...x.matchAll(/<node ([^>]*)>/g)].map((m) => Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]])));
   return { nodes, text: nodes.map((d) => d.text || d['content-desc']).filter(Boolean).join(' | ') };
 }
@@ -50,16 +52,24 @@ async function tap(re) {
   const [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number);
   sh(`input tap ${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`); return true;
 }
-/** An app still filling its list keeps the focus on the list itself, and a person presses again: so does this. But every press must be taken. */
-async function goesDown(what) {
-  const at = async () => { const f = (await screen()).nodes.find((d) => d.focused === 'true'); return f && `${f.class} ${f.bounds}`; };
-  const from = await until(at, 10), said = []; let to = from;
-  for (let i = 0; i < 4 && (!to || to === from); i++) {
-    for (let j = 0; j < 2; j++) said.push((await ask('key', { key: 'down' })).status);
-    await sleep(1000); to = await at();
-  }
-  if (said.length > 2) note(`${what}: at press ${said.length}, from ${from}`);
-  check(what, from && to && from !== to && said.every((s) => s === 200), `${from} → ${to}, answers ${said}`);
+const keyService = async (on) => {
+  sh('settings put secure enabled_accessibility_services ' + (on ? KEYS : 'null')); if (on) sh('settings put secure accessibility_enabled 1');
+  return until(async () => (await state()).keys === on, 15);
+};
+/** Where the focus is, by the app's own list of its views: reading the screen would push the key service aside. */
+function focused(pkg) {
+  const own = quiet(() => sh('dumpsys activity top')).split(/^\s*ACTIVITY /m).find((x) => x.startsWith(pkg)) || '';
+  const m = own.match(/([\w.$]+)\{\w+ [A-Z.]+ .F\S* (-?\d+,-?\d+--?\d+,-?\d+)/);
+  return m && `${m[1].split('.').pop()} ${m[2]}`;
+}
+/** After a touch nothing has the focus until a first key; and an app still filling its list keeps it on the list itself. A person presses again: so does this. But every press must be taken. */
+async function goesDown(what, pkg) {
+  const said = [], down = async () => { said.push((await ask('key', { key: 'down' })).status); await sleep(700); };
+  let from = focused(pkg), to = null;
+  for (let i = 0; i < 3 && !from; i++) { await down(); from = focused(pkg); }
+  for (let i = 0; i < 6 && from && (!to || to === from); i++) { await down(); to = focused(pkg); }
+  note(`${what}: ${from} → ${to} with ${said.length}`);
+  check(what, from && to && from !== to && said.every((s) => s === 200), `${from} → ${to}, answers ${said}, top ${top()}`);
 }
 const forward = () => { adb('forward', 'tcp:18765', 'tcp:8765'); quiet(() => adb('emu', 'redir', 'add', 'tcp:18766:8765')); };
 
@@ -117,6 +127,13 @@ const socks = net.createServer((c) => {
   check('OK on a tile opens its app', await until(() => top().startsWith(app.pkg)), top());
 
   // ---- keys inside another app
+  // a box with no ADB to turn on: below Android 13 the accessibility service moves the focus by itself
+  if (sdk < 33) {
+    await keyService(true); await sleep(1000);
+    await goesDown('the key service alone moves the focus in another app', app.pkg);
+    check('and its OK presses what has the focus', (await ask('key', { key: 'ok' })).status === 200, String(focused(app.pkg)));
+    await keyService(false);
+  }
   // the quick way: the box's own ADB, one "Allow" on the TV, and Kashi gives itself every other permission
   // An emulator's adbd answers at its own port 5555 from Android 14 on; before, only at this runner's, so that one is lent to it
   quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward();
@@ -141,15 +158,14 @@ const socks = net.createServer((c) => {
   }
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
   if (sdk < 33 && quick.status === 200) {
-    sh('settings put secure enabled_accessibility_services null'); await until(async () => !(await state()).keys);
+    await keyService(false);
     await ask('open', { pkg: app.pkg }); sh(`am start -n ${PKG}/.HomeActivity`); await until(() => top().startsWith(PKG));
     await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg)); await sleep(1500);
-    await goesDown('ADB keys alone move the focus in another app');
+    await goesDown('ADB keys alone move the focus in another app', app.pkg);
   }
-  sh(`settings put secure enabled_accessibility_services ${KEYS}`); sh('settings put secure accessibility_enabled 1');
-  check('the key service starts', await until(async () => (await state()).keys));
+  check('the key service starts', await keyService(true));
   await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
-  await goesDown('down moves the focus in another app');
+  await goesDown('down moves the focus in another app', app.pkg);
   shot('in-app');
   check('back leaves the app', (await ask('key', { key: 'back' })).status === 200 && await until(() => !top().startsWith(app.pkg)), top());
   await ask('open', { pkg: app.pkg });
