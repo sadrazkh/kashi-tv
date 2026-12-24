@@ -83,30 +83,34 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
 
     /** Takes the whole file; the answer installs it. */
     private fun take(from: InputStream, size: Long, doing: String, quiet: Boolean): () -> Unit {
-        val apk = if (shell.known) ctx.externalCacheDir?.let { File(it, "install.apk") } else null
-        if (apk == null) return write(from, size, doing, quiet)
+        if (!shell.known) return write(from, size, doing, quiet)
+        val apk = File(ctx.cacheDir, "install.apk")
         try { apk.outputStream().use { copy(from, it, size, doing) } } catch (e: Exception) { apk.delete(); throw e }
         said.value = "دارد نصب می‌شود"
-        return { byShell(apk) }
+        return {
+            try {
+                val there = "/data/local/tmp/kashi-install.apk"
+                // a box may shut its ADB with each start: then Android's own way, with its question
+                if (runCatching { shell.push(apk, there) }.onFailure { Log.w("Installer", "push", it) }.getOrDefault(false)) byShell(there)
+                else apk.inputStream().use { write(it, apk.length(), doing, quiet) }.invoke()
+            } finally { apk.delete() }
+        }
     }
 
     /** Through the box's own ADB, which asks nothing on the TV. */
-    private fun byShell(apk: File) {
-        try {
-            val there = "/data/local/tmp/kashi-install.apk"
-            // the dots: a line that says nothing for some seconds is taken for a dead one
-            val s = shell.run("(cp '${apk.path}' $there && pm install -r $there; rm -f $there) 2>&1 & while kill -0 $! 2>/dev/null; do echo .; sleep 2; done")
-                ?: throw java.io.IOException("no line")
-            val out = s.use { it.readAll().output }
-            Log.i("Installer", out)
-            said.value = when {
-                "Success" in out -> "نصب شد"
-                "UPDATE_INCOMPATIBLE" in out -> CONFLICT
-                "NO_MATCHING_ABIS" in out || "OLDER_SDK" in out -> WRONG_BOX
-                "INSUFFICIENT_STORAGE" in out || "No space" in out -> NO_ROOM
-                else -> "نصب نشد (${out.replace(Regex("[.\\s]+"), " ").trim().take(120)})"
-            }
-        } finally { apk.delete() }
+    private fun byShell(apk: String) {
+        // the dots: a line that says nothing for some seconds is taken for a dead one
+        val s = shell.run("(pm install -r $apk; rm -f $apk) 2>&1 & while kill -0 $! 2>/dev/null; do echo .; sleep 2; done")
+            ?: throw java.io.IOException("no line")
+        val out = s.use { it.readAll().output }
+        Log.i("Installer", out)
+        said.value = when {
+            "Success" in out -> "نصب شد"
+            "UPDATE_INCOMPATIBLE" in out -> CONFLICT
+            "NO_MATCHING_ABIS" in out || "OLDER_SDK" in out -> WRONG_BOX
+            "INSUFFICIENT_STORAGE" in out || "No space" in out -> NO_ROOM
+            else -> "نصب نشد (${out.replace(Regex("[.\\s]+"), " ").trim().take(120)})"
+        }
     }
 
     private fun copy(from: InputStream, out: OutputStream, size: Long, doing: String) {
