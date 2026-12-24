@@ -47,6 +47,8 @@ async function screen() {
   const nodes = [...x.matchAll(/<node ([^>]*)>/g)].map((m) => Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]])));
   return { nodes, text: nodes.map((d) => d.text || d['content-desc']).filter(Boolean).join(' | ') };
 }
+/** One thing on the screen. The reader may come back with nothing: then it looks again. */
+const seek = (is) => until(async () => (await screen()).nodes.find(is), 25);
 const top = () => (sh('dumpsys activity activities').match(/(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:].*? ([\w.]+\/[\w.$]+)/) || [])[1] || '';
 const latin = (s) => s.replace(/[۰-۹]/g, (d) => d.charCodeAt(0) & 15);
 async function tap(re) {
@@ -240,8 +242,9 @@ const socks = net.createServer((c) => {
     note(`picture ${size && size.join('x')}, ${Math.round(jpeg.length / 1024)} KB; after a key it came in ${times.join(', ')} ms`);
     check('a key is seen on it', times.length >= 2 && Math.max(...times) < 5000, times.join());
   }
-  const tile = (await screen()).nodes.find((d) => /تنظیمات تلویزیون/.test(d.text)); await until(async () => (await state()).keys, 15);
-  check('a finger on a tile opens it', tile && (await touch(tile)).status === 200 && await until(() => top().startsWith(app.pkg)), top());
+  const tile = await seek((d) => /تنظیمات تلویزیون/.test(d.text)); await until(async () => (await state()).keys, 15);
+  const touched = tile ? (await touch(tile)).status : 'the tile was not found';
+  check('a finger on a tile opens it', touched === 200 && await until(() => top().startsWith(app.pkg)), `${touched} ${top()}`);
   check('nobody writes where there is no place for it', (await ask('text', { text: 'x' })).status === 409 && (await look()).field === null);
   check('a finger beside the TV is refused', (await ask('tap', { x: 1.2, y: 0.5 })).status === 400);
   await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
@@ -309,9 +312,9 @@ const socks = net.createServer((c) => {
   check('and asks on the TV', await tap(/^(افزودن|Add)$/), (await screen()).text);
   check('the config is there', await until(async () => (await state()).vpn.config), JSON.stringify((await state()).vpn));
   // ---- writing: IRNetFree's own list has a place to search in
-  const list = (await screen()).nodes.find((d) => d.text === 'سرورها'); await until(async () => (await state()).keys, 15);
+  const list = await seek((d) => d.text === 'سرورها'); await until(async () => (await state()).keys, 15);
   check('a finger works in an app too', list && (await touch(list)).status === 200); await sleep(2500);
-  const search = (await screen()).nodes.find((d) => /EditText/.test(d.class)); await until(async () => (await state()).keys, 15);
+  const search = await seek((d) => /EditText/.test(d.class)); await until(async () => (await state()).keys, 15);
   if (check('there is a place to write in', search, (await screen()).text)) {
     await touch(search);
     let f = await until(async () => { const r = await look(0, 0); return r.field && r; }, 15);
