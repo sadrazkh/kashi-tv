@@ -9,10 +9,11 @@ const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || 8765;
 const WEB = path.join(__dirname, '..', 'web', 'remote');
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', ttf: 'font/ttf', txt: 'text/plain', png: 'image/png' };
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', ttf: 'font/ttf', txt: 'text/plain', png: 'image/png', webp: 'image/webp' };
 
 const app = (pkg, label, bypass = false) => ({ pkg, label, bypass });
 const box = {
+  theme: 9,
   apps: [app('yt', 'YouTube'), app('filimo', 'فیلیمو', true), app('telewebion', 'تلوبیون', true), app('chrome', 'Chrome'), app('namava', 'نماوا', true), app('vlc', 'VLC')],
   tiles: [{ kind: 'app', label: 'یوتیوب', target: 'yt', color: 0 }, { kind: 'app', label: 'فیلیمو', target: 'filimo', color: 1 }, { kind: 'app', label: 'تلویزیون زنده', target: 'telewebion', color: 2 }, { kind: 'photos', label: 'عکس‌های خانواده', target: 'photos', color: 3 }],
   photos: [], reminders: [{ id: 'r1', text: 'قرص فشار', time: '09:00', shown: true, seen: new Date().setHours(9, 4) }], links: [], install: '', relay: null, relayUp: false, setup: process.env.FRESH !== '1',
@@ -83,10 +84,10 @@ async function api(method, url, token, o, body) {
   }
   const me = box.phones.find((p) => p.token === token);
   if (!me) return refuse(401, 'این گوشی هنوز وصل نشده');
-  const ownerOnly = ['tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
+  const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (!me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: 'شبیه‌ساز', android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, version: '0.2.0', install: box.install, away: { url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: me.owner, tiles: box.tiles } };
+    case 'GET /api/state': return { status: 200, out: { name: 'شبیه‌ساز', android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, version: '0.2.0', install: box.install, away: { url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: me.owner, tiles: box.tiles, theme: box.theme } };
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
     case 'POST /api/text': return box.showing ? (box.last = 'نوشت: ' + o.text, OK) : refuse(409, 'اول روی تلویزیون برو روی جای نوشتن');
@@ -99,7 +100,15 @@ async function api(method, url, token, o, body) {
       return OK;
     case 'POST /api/vpn/import': return /^(\w+:\/\/)\S+$/.test(o.text) ? OK : refuse(409, 'این لینک کانفیگ نیست');
     case 'POST /api/vpn/bypass': { const a = box.apps.find((x) => x.pkg === o.pkg); if (a) a.bypass = !!o.bypass; return OK; }
-    case 'POST /api/tiles': if (!Array.isArray(o.tiles) || o.tiles.length > 5) return refuse(400, 'حداکثر 5 کاشی، هر کدام با نام'); box.tiles = o.tiles; return OK;
+    case 'POST /api/theme':
+      if (!Number.isInteger(o?.theme) || o.theme < 1 || o.theme > 9) return refuse(400, 'شماره‌ی تم باید عددی صحیح بین ۱ و ۹ باشد');
+      box.theme = o.theme;
+      return OK;
+    case 'POST /api/tiles':
+      if (!Array.isArray(o.tiles) || o.tiles.length > 5) return refuse(400, 'حداکثر 5 کاشی، هر کدام با نام');
+      box.tiles = o.tiles;
+      box.focus = Math.min(box.focus, box.tiles.length);
+      return OK;
     case 'POST /api/setup': if (o.what === 'auto') { box.keys = box.home = box.setup = true; return OK; } box.showing = 'تنظیمات'; if (o.what === 'keys' || o.what === 'home') box[o.what] = true; return OK;
     case 'GET /api/devices': return { status: 200, out: { devices: box.phones.map(({ id, name, owner }) => ({ id, name, owner, me: id === me.id })) } };
     case 'POST /api/devices/remove': { const n = box.phones.length; box.phones = box.phones.filter((p) => p.id !== o.id || p.id === me.id); return n > box.phones.length ? OK : refuse(409, 'این گوشی را نمی‌شود حذف کرد'); }
@@ -133,19 +142,35 @@ async function api(method, url, token, o, body) {
   }
 }
 
+/** Respect the TV's RTL layout. In a grid the pairing tile has its own row unless there are five apps. */
+function move(k) {
+  const pair = box.tiles.length;
+  const items = Array.from({ length: pair + 1 }, (_, i) => i);
+  const rows = [];
+  if ([2, 5, 7].includes(box.theme)) rows.push(items);
+  else if ([3, 4, 8].includes(box.theme)) rows.push(...items.map((i) => [i]));
+  else {
+    if (pair < 5) items.pop();
+    while (items.length) rows.push(items.splice(0, 2));
+    if (pair < 5) rows.push([pair]);
+  }
+  const y = rows.findIndex((row) => row.includes(box.focus)), x = rows[y].indexOf(box.focus);
+  if (k === 'left' || k === 'right') box.focus = rows[y][x + (k === 'left' ? 1 : -1)] ?? box.focus;
+  else {
+    const row = rows[y + (k === 'down' ? 1 : -1)];
+    if (row) box.focus = row[x] ?? row[0];
+  }
+}
+
 function key(k) {
-  const n = box.tiles.length + 1;
   if (k === 'volup') box.volume = Math.min(15, box.volume + 1);
   else if (k === 'voldown') box.volume = Math.max(0, box.volume - 1);
   else if (k === 'home') { box.showing = null; box.message = null; }
   else if (k === 'back') { if (box.message) seen(); else if (box.code) box.code = null; else box.showing = null; }
   else if (box.showing) { if (!box.keys) return refuse(409, 'تلویزیون هنوز اجازه‌ی این دکمه را نداده'); }
   else if (k === 'ok') press();
-  else if (k === 'left') box.focus = Math.min(n - 1, box.focus + 1);
-  else if (k === 'right') box.focus = Math.max(0, box.focus - 1);
-  else if (k === 'down' && box.focus + 3 < n) box.focus += 3;
-  else if (k === 'up' && box.focus >= 3) box.focus -= 3;
-  else if (!['up', 'down', 'play', 'mute'].includes(k)) return refuse(400, 'این دکمه را نمی‌شناسم');
+  else if (['up', 'down', 'left', 'right'].includes(k)) move(k);
+  else if (!['play', 'mute'].includes(k)) return refuse(400, 'این دکمه را نمی‌شناسم');
   box.last = k;
   return OK;
 }
@@ -165,9 +190,9 @@ const server = http.createServer((req, res) => {
     const body = Buffer.concat(parts);
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (o.focus != null) { box.focus = o.focus; press(); } if ('network' in o) box.network = o.network; if (o.ownerNext) box.ownerNext = true; }
-      const { code, ownerNext, showing, message, focus, tiles, vpn, volume, network } = box;
-      return send(200, 'application/json', JSON.stringify({ code, ownerNext, showing, message, focus, tiles, vpn, volume, network }));
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= box.tiles.length) { box.focus = o.focus; press(); } if ('network' in o) box.network = o.network; if (o.ownerNext) box.ownerNext = true; }
+      const { code, ownerNext, showing, message, focus, tiles, vpn, volume, network, theme } = box;
+      return send(200, 'application/json', JSON.stringify({ code, ownerNext, showing, message, focus, tiles, vpn, volume, network, theme }));
     }
     if (url.pathname.startsWith('/api/')) {
       const r = await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body);

@@ -108,6 +108,7 @@ class TileTest {
 class ApiTest {
     private val asked = ArrayList<String>()
     val box = object : Box {
+        override var theme = Api.DEFAULT_THEME
         override fun state() = JSONObject()
         override fun key(k: Key) = true.also { asked += "key $k" }
         override fun type(text: String) = true
@@ -158,6 +159,26 @@ class ApiTest {
         for (p in listOf("/api/tiles", "/api/vpn/import", "/api/vpn/bypass", "/api/setup", "/api/devices/remove", "/api/install", "/api/away", "/api/links", "/api/reminders", "/api/photo")) assertEquals(p, 403, post(p, family))
         assertEquals(403, api.installFile(family, ByteArrayInputStream(ByteArray(3)), 3).status)
         assertEquals(listOf("vpn true", "vpn false"), asked)
+    }
+
+    @Test fun theThemeIsSharedAndOnlyTheOwnerCanChangeIt() {
+        val owner = phone("صدرا"); val family = phone("خانواده")
+        fun active(): Int {
+            val response = api.handle("GET", "/api/state", emptyMap(), family, ByteArray(0))
+            return JSONObject(String(response.body)).getInt("theme")
+        }
+        assertEquals(9, active())
+        for (id in 9 downTo 1) {
+            assertEquals(200, post("/api/theme", owner, "theme" to id))
+            assertEquals(id, active())
+        }
+        assertEquals(401, post("/api/theme", null, "theme" to 4))
+        assertEquals(403, post("/api/theme", family, "theme" to 4))
+        assertEquals(400, post("/api/theme", owner))
+        for (bad in listOf(0, -1, 10, 2.5, 4294967298L, "4", true, JSONObject.NULL)) {
+            assertEquals(400, post("/api/theme", owner, "theme" to bad))
+        }
+        assertEquals(1, active())
     }
 
     @Test fun aOneTapLinkNeedsNoPhoneAndDoesOnlyItsOwn() {

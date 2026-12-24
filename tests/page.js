@@ -94,6 +94,17 @@ const kids = []; let relay;
   await I.js(`go('more')`);
   check('the phones are listed', await I.sees(`document.querySelectorAll('#devices li').length === 3`));
   await I.shot('phone-settings.png');
+  check('night gathering is the default', (await tv()).theme === 9 && await I.js("document.documentElement.dataset.theme === '9'"));
+  check('only a manager can set the theme', (await post('/api/theme', { theme: 5 }, family)).status === 403);
+  check('invalid theme is refused', (await post('/api/theme', { theme: 10 }, token)).status === 400);
+  await I.press('#themePicker summary');
+  check('all nine previews are available', await I.js("document.querySelectorAll('#themes button').length === 9"));
+  for (let id = 1; id <= 9; id++) {
+    await I.press('#themes button[data-theme="' + id + '"]');
+    check('theme ' + id + ' reaches the TV and phone', await I.sees("document.querySelector('#themes [aria-pressed=true]').dataset.theme === '" + id + "'") &&
+      await T.sees("document.getElementById('tv').dataset.theme === '" + id + "'"));
+  }
+  await I.press('#themePicker summary');
   await I.js(`[...document.querySelectorAll('#devices li')].find((l) => l.innerText.includes('(مدیر)') || l.textContent.includes('(مدیر)')).querySelector('button').click()`);
   check('an old entry goes, the phone in the hand cannot', await I.sees(`document.querySelectorAll('#devices li').length === 2 && document.querySelectorAll('#devices button').length === 1`));
 
@@ -131,6 +142,8 @@ const kids = []; let relay;
 
   const O = await page(390, 844, 2, true, outside);
   check('the remote works from another city', await O.sees(`document.querySelectorAll('.tile').length === 4 && document.getElementById('status').hidden`, 12));
+  check('a remote theme change syncs with the phone at home', await O.js("chooseTheme(6).then(() => state.theme === 6)") && await I.sees("state.theme === 6", 12));
+  await O.js("chooseTheme(9)");
   await O.press('.tile'); check('a tile opens its app from there', await until(async () => (await tv()).showing === 'YouTube'));
   await O.js(`go('more')`); await O.sees(`document.querySelectorAll('#devices li').length === 2`);
   check('its photos show there', await O.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; }); document.getElementById('photos').scrollIntoView(); 1`) && await O.sees(`document.querySelectorAll('#photos img').length === 1`));

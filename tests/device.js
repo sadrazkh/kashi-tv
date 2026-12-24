@@ -113,6 +113,8 @@ const socks = net.createServer((c) => {
   token = (await ask('pair', { code, name: 'صدرا' })).token;
   const s = await state();
   check('the first phone is the manager', s.owner === true, JSON.stringify(s));
+  check('the initial theme is night gathering', s.theme === 9);
+  check('the themed page has its assets', (await Promise.all(['themes.css', 'header-9.webp', 'previews.webp', 'theme-9.webp'].map((f) => fetch(BOX + '/' + f)))).every((r) => r.ok));
   check('the TV went back to its home screen', await until(async () => (await screen()).text.includes('کنترل با گوشی')));
 
   // ---- the home screen and its keys
@@ -254,10 +256,12 @@ const socks = net.createServer((c) => {
   fs.writeFileSync(path.join(shots, `${sdk}-log-1.txt`), quiet(() => adb('logcat', '-d', '-t', '6000', '*:I')));
 
   // ---- a power cut
+  check('the manager can switch themes', (await ask('theme', { theme: 8 })).status === 200);
   adb('reboot'); await sleep(5000);
   adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240);
   forward();
   check('after a restart the box answers by itself', await until(async () => (await state()).status === 200, 90));
+  check('the chosen theme survived the restart', (await state()).theme === 8);
   check('its home screen is Kashi', await until(() => top().startsWith(PKG), 40), top());
   check('the keys work', await until(async () => (await state()).keys, 40));
   check('the VPN comes back by itself', await until(async () => (await state()).vpn.state === 'connected', 120), JSON.stringify((await state()).vpn));

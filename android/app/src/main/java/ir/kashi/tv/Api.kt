@@ -22,6 +22,7 @@ interface Box {
     fun vpnBypass(pkg: String, bypass: Boolean)
     fun tiles(): List<Tile>
     fun saveTiles(tiles: List<Tile>)
+    var theme: Int
     fun message(from: String, text: String)
     fun setup(what: String): String?
     /** These two begin it; how it goes is in state().install. */
@@ -64,7 +65,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         val me = pairing.device(token) ?: return error(401, "این گوشی هنوز وصل نشده")
 
         return when (what) {
-            "GET /api/state" -> json(box.state().put("owner", me.owner).put("tiles", Tile.listJson(box.tiles())))
+            "GET /api/state" -> json(box.state().put("owner", me.owner).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())))
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, "آیکون پیدا نشد")
             "POST /api/key" -> {
@@ -94,6 +95,11 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
     private fun owner(what: String, query: Map<String, String>, o: JSONObject, body: ByteArray, me: Pairing.Device): Reply = when (what) {
         "POST /api/vpn/import" -> done(box.vpnImport(o.optString("text").trim()), "این لینک کانفیگ نیست")
         "POST /api/vpn/bypass" -> { box.vpnBypass(o.optString("pkg"), o.optBoolean("bypass")); ok() }
+        "POST /api/theme" -> {
+            val n = o.opt("theme") as? Number
+            if (n == null || n.toInt() !in THEMES || n.toDouble() != n.toInt().toDouble()) error(400, "شماره‌ی تم باید عددی صحیح بین ۱ و ۹ باشد")
+            else { box.theme = n.toInt(); ok() }
+        }
         "POST /api/tiles" -> {
             val t = Tile.parseList(o.optJSONArray("tiles"))
             if (t == null) error(400, "حداکثر ${Tile.MAX} کاشی، هر کدام با نام") else { box.saveTiles(t); ok() }
@@ -155,9 +161,11 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
     private fun done(worked: Boolean, otherwise: String) = if (worked) ok() else error(409, otherwise)
 
     companion object {
+        const val DEFAULT_THEME = 9
+        val THEMES = 1..9
         private const val GONE = "این لینک دیگر کار نمی‌کند"
         /** Said to a family phone as not theirs, rather than as not there. */
-        private val OWNERS = setOf("vpn/import", "vpn/bypass", "tiles", "setup", "install", "update", "photo", "photos/remove", "reminders", "links", "links/remove", "away", "devices/remove")
+        private val OWNERS = setOf("vpn/import", "vpn/bypass", "tiles", "theme", "setup", "install", "update", "photo", "photos/remove", "reminders", "links", "links/remove", "away", "devices/remove")
             .map { "POST /api/$it" }.toSet() + listOf("photos", "photo", "reminders", "links", "devices").map { "GET /api/$it" }
 
         fun json(o: JSONObject, status: Int = 200) = Reply(status, "application/json; charset=utf-8", o.toString().toByteArray())

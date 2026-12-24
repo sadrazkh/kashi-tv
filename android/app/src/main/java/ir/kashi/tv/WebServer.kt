@@ -69,6 +69,7 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
             "css" -> "text/css; charset=utf-8"
             "json" -> "application/manifest+json"
             "png" -> "image/png"
+            "webp" -> "image/webp"
             "ttf" -> "font/ttf"
             else -> "text/plain; charset=utf-8"
         }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import java.io.File
 import java.security.SecureRandom
@@ -38,6 +39,17 @@ object Kashi {
 
     class Parts(ctx: Context) {
         private val prefs = ctx.getSharedPreferences("kashi", Context.MODE_PRIVATE)
+        private val activeTheme = MutableStateFlow(
+            prefs.getInt("theme", Api.DEFAULT_THEME).takeIf { it in Api.THEMES } ?: Api.DEFAULT_THEME
+        )
+        val theme = activeTheme.asStateFlow()
+
+        /** Keep the saved and visible choices in step even when two owners change them at once. */
+        @Synchronized fun saveTheme(id: Int) {
+            require(id in Api.THEMES)
+            prefs.edit().putInt("theme", id).apply()
+            activeTheme.value = id
+        }
 
         /** The owner wants the VPN up — kept, so it comes back by itself after a power cut. */
         var vpnWanted: Boolean

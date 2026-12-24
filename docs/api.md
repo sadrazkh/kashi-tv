@@ -9,7 +9,8 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | `POST /api/pair` | `code`, `name` → `token` | تا وقتی تلویزیون کد را نشان می‌دهد، فقط در خانه |
 | `GET /api/go?c=` | `label` لینک یک‌ضربه‌ای؛ کاری نمی‌کند | هر کس لینک را دارد |
 | `POST /api/go` | `c`: کار لینک را انجام می‌دهد | هر کس لینک را دارد |
-| `GET /api/state` | وضعیت، کاشی‌ها، صدا، VPN | همه |
+| `GET /api/state` | وضعیت، کاشی‌ها، صدا، VPN و شمارهٔ تم فعال در `theme` | همه |
+| `POST /api/theme` | فیلد `theme` با عدد صحیح ۱ تا ۹ برای تلویزیون و همهٔ گوشی‌ها (پیش‌فرض ۹) | مدیر |
 | `POST /api/key` | `key`: `up down left right ok back home play volup voldown mute` | همه |
 | `POST /api/text` | `text` | همه |
 | `GET /api/apps`، `GET /api/icon?pkg=` | | همه |

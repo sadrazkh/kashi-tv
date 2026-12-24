@@ -203,6 +203,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override fun tiles(): List<Tile> = Kashi.tiles.value
     override fun saveTiles(tiles: List<Tile>) = parts.saveTiles(tiles)
+    override var theme: Int
+        get() = parts.theme.value
+        set(value) { parts.saveTheme(value) }
 
     override fun message(from: String, text: String) = say(from, text, null)
 

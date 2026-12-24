@@ -10,7 +10,7 @@
 // The box itself checks every phone's token. Nothing is stored and no request is logged.
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', ttf: 'font/ttf', png: 'image/png' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', ttf: 'font/ttf', png: 'image/png', webp: 'image/webp' };
 const HOLD = 25000, ANSWER = 60000, WAITING = 30, PHONE_BODY = 3 << 20, BOX_BODY = 12 << 20;
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
 

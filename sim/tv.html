@@ -4,35 +4,134 @@
 @font-face { font-family: Vazir; font-weight: 500; src: url(/vazirmatn_500.ttf); }
 @font-face { font-family: Vazir; font-weight: 800; src: url(/vazirmatn_800.ttf); }
 * { box-sizing: border-box; } html, body { margin: 0; height: 100%; background: #000; }
-/* 960 × 540: a TV's size in dp, so the numbers are HomeActivity's */
-#tv { width: 960px; height: 540px; zoom: var(--z, 1); background: #0f2a2b; color: #fff4df; font: 500 22px/1.5 Vazir, sans-serif; padding: 27px 48px; display: flex; flex-direction: column; }
-header { height: 76px; display: flex; align-items: center; gap: 18px; margin-bottom: 14px; } header b { font-size: 44px; } header span:last-child { margin-inline-start: auto; }
+/* The TV home, scaled to the browser window. Only the active background is requested. */
+#tv { position: relative; width: 1440px; height: 810px; zoom: var(--z, 1); background: var(--base, #0f2a2b) center/cover; color: var(--ink, #fff4df); font: 500 30px/1.4 Vazir, sans-serif; padding: 48px 76px; display: flex; flex-direction: column; overflow: hidden; }
+header, .brand, .clock { display: flex; align-items: center; }
+header { height: 84px; justify-content: space-between; }
+.brand { gap: 12px; font-size: 45px; }
+.brand img { width: 88px; margin: -15px; clip-path: polygon(50% 19%, 59% 28%, 72% 28%, 72% 41%, 81% 50%, 72% 59%, 72% 72%, 59% 72%, 50% 81%, 41% 72%, 28% 72%, 28% 59%, 19% 50%, 28% 41%, 28% 28%, 41% 28%); }
+.clock { gap: 20px; } .clock b { font-size: 59px; line-height: 1.1; }
+.notice { position: absolute; z-index: 1; top: 48px; left: 76px; padding: 12px 22px; border-radius: 20px; background: #112339; color: white; font-size: 26px; }
+.notice:empty { display: none; }
 b { font-weight: 800; }
-#grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 20px; }
-#grid button { border: 7px solid transparent; border-radius: 18px; padding: 15px; font: 800 30px/1.5 Vazir; text-align: start; display: flex; align-items: end; cursor: pointer; }
-#grid .on { border-color: #fff4df; transform: scale(1.05); }
-#owner { font: 800 22px/1.5 Vazir; padding: 8px 28px; border: 0; border-radius: 18px; background: #21484a; color: #fff4df; }
-.full { margin: auto; text-align: center; } .full b { display: block; font-size: 52px; line-height: 1.5; overflow-wrap: anywhere; }
+#grid { position: absolute; right: 76px; bottom: 64px; display: grid; gap: 22px; }
+button { border: none; color: inherit; font: 800 32px/1.35 Vazir, sans-serif; cursor: pointer; }
+#grid button { min-width: 0; min-height: 0; position: relative; padding: 8px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; border-radius: 30px; background: var(--tile); box-shadow: inset 0 0 0 2px #ffffff23, 0 5px 10px #14253316; }
+button img { width: 72px; height: 72px; object-fit: contain; }
+button span { max-width: 100%; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#grid .on { background: var(--active); color: var(--text); outline: 5px solid var(--ring, var(--active)); outline-offset: 4px; z-index: 1; }
+#owner { font-size: 32px; padding: 12px 40px; border-radius: 24px; background: #21484a; color: #fff4df; }
+.full { margin: auto; text-align: center; } .full b { display: block; font-size: 78px; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* One horizontal row, including pairing. */
+.row #grid { left: 76px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 182px; }
+.row #grid button { font-size: 30px; gap: 10px; }
+.row #grid.count6 button { font-size: 26px; }
+.row #grid .on { transform: translateY(-8px); }
+.t2 { --base: #0b1021; --tile: #22283feb; --active: #fff8f0; --text: #191b35; --ring: #ffbe92; }
+.t2 header { flex-direction: row-reverse; align-items: start; }
+.t2 .clock, .t4 .clock, .t5 .clock { flex-direction: column; align-items: end; gap: 2px; }
+.t2 .clock { align-items: start; } .t2 .clock b { font-size: 107px; }
+.t4 .clock b, .t5 .clock b { font-size: 83px; }
+.t5 { --base: #1b1226; --active: #ffce83; --text: #ffce83; }
+.t5 #grid { height: 214px; }
+.t5 #grid button { background: none; box-shadow: none; outline: none; gap: 21px; justify-content: start; }
+.t5 #grid img { width: 126px; height: 126px; padding: 29px; border-radius: 50%; background: #47283e; border: 2px solid #ffe6a63b; }
+.t5 #grid .on img { background: #fff3c9; outline: 5px solid #ffce83; outline-offset: 6px; }
+.t7 { --base: #fff8e6; --ink: #153958; --tile: #fffdf2; --active: #bc391c; --text: white; --ring: #fff9d9; }
+:is(.t3,.t6,.t7,.t8) #grid button:not(.on) img:not(.youtube) { filter: brightness(.58); }
+:is(.t1,.t6,.t7,.t8) #grid .on img:not(.youtube), .t1 #grid button:not(.dark) img:not(.youtube) { filter: brightness(0) invert(1); }
+:is(.t1,.t7) #grid button .youtube { filter: grayscale(1) invert(1) contrast(2); }
+.t1 #grid button.dark img { filter: brightness(.32); }
+
+/* One list alongside the illustration. */
+.list #grid { width: 550px; top: 163px; gap: 17px; grid-auto-rows: minmax(0, 1fr); }
+.list #grid button { flex-direction: row; justify-content: start; text-align: start; padding: 0 28px; gap: 24px; font-size: 37px; }
+.list #grid button::after { content: ''; flex: none; width: 14px; height: 14px; border: solid currentColor; border-width: 0 0 4px 4px; transform: rotate(45deg); margin-inline-start: auto; }
+.list #grid img { width: 58px; height: 58px; }
+.list #grid .long { font-size: 28px; }
+.list #grid.count6 .long { font-size: 24px; }
+.t3 { --base: #fcf7ea; --ink: #153f37; --tile: #fffefa; --active: #155544; --text: #fffbed; }
+.t3 #grid { width: 614px; }
+.t3 #grid button { border: 2px solid #dedbcc; border-radius: 25px; }
+.t4 { --base: #081d31; --tile: #102c43e6; --active: #aef7e8; --text: #0b2a3b; }
+.t4 header, .t5 header { align-items: start; }
+.t8 { --base: #34365e; --tile: #ffffffa6; --active: #353765; --text: white; }
+.t8 #grid { top: 148px; width: 578px; padding: 25px; gap: 9px; background: #faf6f6ec; border-radius: 45px; color: #233154; box-shadow: 0 18px 40px #14224c42; }
+.t8 #grid button { border-radius: 25px; }
+.t8 #grid .on { outline: none; }
+
+/* The pairing strip becomes the sixth cell for a five-app home. */
+.cards #grid { top: 178px; width: 620px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.cards #grid:not(.count6) { grid-template-rows: 1fr 1fr 76px; }
+.cards #grid:not(.count6) button:last-child { grid-column: 1/-1; grid-row: 3; flex-direction: row; border-radius: 22px; font-size: 29px; }
+.cards #grid:not(.count6) button:last-child img { width: 41px; height: 41px; }
+.cards #grid.count6 button { gap: 8px; font-size: 30px; }
+.cards #grid.count6 img { width: 64px; height: 64px; }
+.cards #grid.count6 .long { font-size: 26px; }
+.cards:not(.t1) header { width: 620px; flex-direction: row-reverse; }
+.cards:not(.t1) .clock b { font-size: 50px; }
+.cards:not(.t1) .clock { font-size: 26px; }
+.t1 { --base: #092f33; --tile: #204c4d; --ring: #fff7e6; }
+.t1 #grid { left: 76px; width: auto; top: 168px; gap: 28px; }
+.t1 #grid button:not(:last-child) { padding-inline: 38px; align-items: start; font-size: 44px; overflow: hidden; }
+.t1 #grid button:not(:last-child)::before { content: ''; position: absolute; inset: 0; opacity: .16; background: repeating-conic-gradient(at 13% 100%, currentColor 0 12deg, transparent 12deg 22.5deg); mask-image: radial-gradient(circle at 13% 100%, transparent 22px, black 22px 80px, transparent 80px 91px, black 91px 165px, transparent 165px); }
+.t1 #grid.count6 button:not(:last-child) { font-size: 36px; }
+.t6 { --base: #fff9e9; --ink: #15443a; --tile: #ebf2dc; --active: #145944; --text: #fffbee; }
+.t6 #grid button { border: 2px solid #35431d13; box-shadow: 0 4px 0 #e6dcc7; }
+.t6 #grid button:not(:last-child,:focus,.on) { background: var(--pastel); }
+.t9 { --base: #251c35; --tile: linear-gradient(145deg,#553149,#392944); --active: #ffbf66; --text: #291d33; }
+.t9 #grid .on img { filter: brightness(.45); }
+.row #grid.count1, .row #grid.count2 { margin-inline: auto; width: 56%; }
+.list #grid.count1, .list #grid.count2 { align-content: center; grid-auto-rows: 145px; }
+.cards #grid.count1 button:last-child { grid-row: 1/-1; align-self: center; height: 150px; }
 </style></head><body><div id="tv"></div>
 <script>
-const G = [['#b8324f','#fff4df'],['#167c80','#fff4df'],['#f0b23e','#15201f'],['#2f5fb8','#fff4df'],['#8fb65a','#15201f'],['#d9693a','#15201f']];
+const G = [['#cb3445','#fff4df'],['#087c76','#fff4df'],['#ffba41','#15201f'],['#355bbe','#fff4df'],['#8fb65a','#15201f'],['#d9693a','#15201f']];
+const PASTEL = ['#ffe0d5', '#ffe8ac', '#cbecda', '#dce7f3', '#e8ebc2', '#ffe2ce'];
 const tv = document.getElementById('tv'), h = (t, p, ...c) => { const n = Object.assign(document.createElement(t), p); n.append(...c); return n; };
-const fit = () => tv.style.setProperty('--z', Math.min(innerWidth / 960, innerHeight / 540)); addEventListener('resize', fit); fit();
+const fit = () => tv.style.setProperty('--z', Math.min(innerWidth / 1440, innerHeight / 810)); addEventListener('resize', fit); fit();
 const send = (o) => fetch('/sim/tv', o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json()).then(draw);
+function symbol(tile) {
+  if (!tile) return 4;
+  if (tile.kind === 'photos') return 3;
+  if (tile.kind === 'link') return 5;
+  return ({ yt: 0, filimo: 1, telewebion: 2 })[tile.target] ?? 6;
+}
+function tileButton(tile, i, theme, focus) {
+  const label = tile ? tile.label : 'کنترل با گوشی';
+  const id = symbol(tile);
+  const b = h('button', { onclick: () => send({ focus: i }) },
+    h('img', { src: '/symbol-' + id + '.png', alt: '', className: id === 0 ? 'youtube' : '' }), h('span', { textContent: label }));
+  b.classList.toggle('on', focus === i);
+  b.classList.toggle('long', label.length > 16);
+  if (tile && theme === 1) {
+    [b.style.background, b.style.color] = G[tile.color] || G[0];
+    b.classList.toggle('dark', tile.color === 2 || tile.color === 4);
+  }
+  if (tile && theme === 6) b.style.setProperty('--pastel', PASTEL[tile.color] || PASTEL[0]);
+  return b;
+}
 let last = '';
 function draw(s) {
   const time = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
   const now = JSON.stringify(s) + time; if (now === last) return; last = now;
+  const theme = s.theme ?? 9;
+  const layout = [1, 6, 9].includes(theme) ? 'cards' : [3, 4, 8].includes(theme) ? 'list' : 'row';
+  tv.dataset.theme = theme;
+  tv.className = s.message || s.code || s.showing ? '' : 't' + theme + ' ' + layout;
+  tv.style.backgroundImage = tv.className && theme > 1 ? 'url(/theme-' + theme + '.webp)' : 'none';
   if (s.message) return tv.replaceChildren(h('div', { className: 'full' }, (s.message.reminder ? '' : 'پیام از ') + s.message.from, h('b', { textContent: s.message.text }), 'دیدم'));
   if (s.code) return tv.replaceChildren(h('div', { className: 'full' }, 'با گوشی این را اسکن کن', h('b', { id: 'code', textContent: s.code }), location.origin + '/#' + s.code, h('p', {}, h('button', { id: 'owner', textContent: s.ownerNext ? 'مدیر می‌شود ✓' : 'این گوشی مدیر باشد', onclick: () => send({ ownerNext: true }) }))));
   if (s.showing) return tv.replaceChildren(h('div', { className: 'full' }, 'روی صفحه:', h('b', { textContent: s.showing })));
   const line = !s.network ? 'منتظر اینترنتم، یکی دو دقیقه صبر کن' : s.vpn.state === 'connecting' ? 'دارم اینترنت را آماده می‌کنم' : '';
   const day = new Date().toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long' });
-  tv.replaceChildren(h('header', {}, h('b', { textContent: time }), h('span', { textContent: day }), h('span', { textContent: line })),
-    h('div', { id: 'grid' }, ...[...s.tiles, null].map((t, i) => {
-      const b = h('button', { textContent: t ? t.label : 'کنترل با گوشی', className: i === s.focus ? 'on' : '', onclick: () => send({ focus: i }) });
-      [b.style.background, b.style.color] = t ? G[t.color] : ['#21484a', '#fff4df']; return b;
-    })));
+  tv.replaceChildren(h('header', {},
+    h('b', { className: 'brand' }, h('img', { src: '/icon.png', alt: '' }), 'کاشی'),
+    h('div', { className: 'clock' }, h('b', { dir: 'ltr', textContent: time }), h('span', { textContent: day }))),
+    h('span', { className: 'notice', textContent: line }),
+    h('div', { id: 'grid', className: 'count' + (s.tiles.length + 1) },
+      ...[...s.tiles, null].map((t, i) => tileButton(t, i, theme, s.focus))));
 }
 const K = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back' };
 addEventListener('keydown', (e) => { if (K[e.key]) { e.preventDefault(); send({ key: K[e.key] }); } });

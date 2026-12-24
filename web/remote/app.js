@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const GLAZE = [['#b8324f', '#fff4df'], ['#167c80', '#fff4df'], ['#f0b23e', '#15201f'], ['#2f5fb8', '#fff4df'], ['#8fb65a', '#15201f'], ['#d9693a', '#15201f']];
+const THEMES = ['لعاب', 'غروب', 'صبح', 'مهتاب', 'کویر', 'ایوان', 'سفر', 'کلبه', 'شب‌نشینی'];
 const MAX_TILES = 5;
 let token = localStorage.getItem('token');
 let state = null;
@@ -90,7 +90,18 @@ function form(id, input, send) {
   };
 }
 form('ytForm', 'yt', (v) => tell('link', { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(v) }, 'روی تلویزیون باز شد'));
-form('textForm', 'text', (v) => tell('text', { text: v }));
+function writing(open) {
+  $('textForm').hidden = !open;
+  $('write').setAttribute('aria-expanded', String(open));
+  $('pad').hidden = open;
+  if (open) $('text').focus();
+}
+$('write').onclick = () => writing($('textForm').hidden);
+form('textForm', 'text', async (v) => {
+  if (!await tell('text', { text: v })) return false;
+  writing(false);
+  return true;
+});
 form('linkForm', 'link', (v) => tell('link', { url: v }, 'روی تلویزیون باز شد'));
 form('msgForm', 'msg', (v) => tell('message', { text: v }, 'پیام روی تلویزیون است'));
 form('importForm', 'config', (v) => tell('vpn/import', { text: v }, 'روی تلویزیون تأییدش کن'));
@@ -105,6 +116,55 @@ function picture(path) {
 const icon = (pkg) => picture('icon?pkg=' + encodeURIComponent(pkg));
 
 /* ---------- drawing ---------- */
+let savingTheme = false, themeRevision = 0;
+function drawTheme() {
+  const available = Number.isInteger(state.theme) && state.theme >= 1 && state.theme <= THEMES.length;
+  const theme = available ? state.theme : 9;
+  $('themePicker').hidden = !state.owner || !available;
+  const root = document.documentElement;
+  if (root.dataset.theme !== String(theme)) {
+    root.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue('--night').trim();
+  }
+  if ($('themePicker').hidden) return;
+  if (!$('themes').childElementCount) {
+    THEMES.forEach((name, i) => {
+      const id = i + 1;
+      const button = el('button', { textContent: digits(String(id)) + '٫ ' + name, onclick: () => chooseTheme(id) });
+      button.dataset.theme = id;
+      $('themes').append(button);
+    });
+  }
+  $('themeName').textContent = THEMES[theme - 1];
+  for (const b of $('themes').children) b.setAttribute('aria-pressed', String(+b.dataset.theme === theme));
+}
+
+async function chooseTheme(theme) {
+  if (!state?.owner || savingTheme || state.theme === theme) return;
+  savingTheme = true;
+  $('themes').setAttribute('aria-busy', 'true');
+  try {
+    if (await tell('theme', { theme })) {
+      // A poll already on its way may still have the previous theme.
+      themeRevision++;
+      state.theme = theme;
+      drawTheme();
+    }
+  } finally {
+    savingTheme = false;
+    $('themes').removeAttribute('aria-busy');
+  }
+}
+
+function symbol(t) {
+  if (t.kind === 'photos') return 3;
+  if (t.kind === 'link') return 5;
+  if (t.target === 'yt' || /youtube|smarttube/i.test(t.target)) return 0;
+  if (/filimo/i.test(t.target)) return 1;
+  if (/telewebion/i.test(t.target)) return 2;
+  return 6;
+}
+
 let drawnTiles = '';
 function drawTiles() {
   const now = JSON.stringify(state.tiles);
@@ -112,8 +172,13 @@ function drawTiles() {
   drawnTiles = now;
   $('tiles').replaceChildren(...state.tiles.map((t) => {
     const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : tell('open', { pkg: t.target })) }, el('span', { textContent: t.label }));
-    [b.style.background, b.style.color] = GLAZE[t.color];
-    if (t.kind === 'app') icon(t.target).then((src) => src && b.prepend(el('img', { src, alt: '' })));
+    b.dataset.color = t.color;
+    const id = symbol(t);
+    const img = el('img', { src: 'symbol-' + id + '.png', alt: '' });
+    b.prepend(img);
+    if (id === 6) icon(t.target).then((src) => {
+      if (src) { img.className = 'installed'; img.src = src; }
+    });
     return b;
   }));
 }
@@ -306,7 +371,10 @@ $('vpnSwitch').onclick = async () => { await tell('vpn', { on: !state.vpn.wanted
 /* ---------- screens ---------- */
 let tab = 'home';
 function go(name) {
+  if (name === 'more' && !state?.owner) return;
+  if (name !== 'keys') writing(false);
   tab = name;
+  $('masthead').hidden = !state || tab === 'more' || misses >= 2;
   for (const t of ['home', 'keys', 'more']) $(t).hidden = t !== name;
   for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === name);
   if (name === 'more') loadMore();
@@ -316,17 +384,22 @@ document.querySelector('nav').onclick = (e) => { const b = e.target.closest('[da
 let misses = 0;
 async function refresh() {
   if (!token || document.hidden) return;
+  const revision = themeRevision;
   try {
-    state = await ask('state');
+    const next = await ask('state');
+    if (revision !== themeRevision) next.theme = state.theme;
+    state = next;
     misses = 0;
-    drawTiles(); drawMore();
+    drawTheme(); drawTiles(); drawMore();
     $('moreTab').hidden = !state.owner;
+    if (!state.owner && tab === 'more') go('home');
     $('status').textContent = trouble();
   } catch (e) {
     if (e instanceof Refused || ++misses < 2) return;
     $('status').textContent = AWAY ? 'به تلویزیون نمی‌رسم. شاید باکس خاموش است یا اینترنت ندارد.' : 'به تلویزیون وصل نیستم. گوشی باید به وای‌فای خانه وصل باشد. اگر وصل است، دوباره QR تلویزیون را اسکن کن.';
   }
   $('status').hidden = !$('status').textContent;
+  $('masthead').hidden = tab === 'more' || misses >= 2;
 }
 
 function show() {

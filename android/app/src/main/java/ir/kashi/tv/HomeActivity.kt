@@ -2,6 +2,7 @@ package ir.kashi.tv
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.icu.text.DateFormat
 import android.icu.text.SimpleDateFormat
 import android.icu.util.TimeZone
@@ -16,58 +17,65 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.google.zxing.BarcodeFormat
@@ -75,13 +83,13 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.irnetfree.vpn.vpn.ConnState
 import com.irnetfree.vpn.vpn.VpnState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.time.ZoneOffset
 import java.util.Date
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The TV's home screen: what the box shows after every start, and where the Home key leads. */
 class HomeActivity : ComponentActivity() {
@@ -195,67 +203,213 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
     }
 }
 
-@Composable private fun TilesScreen(parts: Kashi.Parts, tiles: List<Tile>, trouble: String?, onOpen: (Tile) -> Unit) {
-    val first = remember { FocusRequester() }
-    // 48 and 27 dp: the edge many TVs cut off
-    Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp)) {
-        Row(Modifier.fillMaxWidth().height(76.dp), verticalAlignment = Alignment.CenterVertically) {
-            Clock()
-            Spacer(Modifier.weight(1f))
-            Say(trouble ?: statusLine(parts), 22, lines = 1)
+/** Grid, single row and list share one focusable control. IDs are also used by the phone. */
+private enum class ArrangementKind { GRID, ROW, LIST }
+
+private data class Look(
+    val layout: ArrangementKind, val base: Color, val text: Color, val surface: Color,
+    val selected: Color, val selectedText: Color, val header: Color = text
+)
+
+private val looks = mapOf(
+    1 to Look(ArrangementKind.GRID, Color(0xff092f33), CREAM, Color(0xff204c4d), CREAM, INK),
+    2 to Look(ArrangementKind.ROW, Color(0xff10152c), Color.White, Color(0xee22263e), CREAM, Color(0xff191b35)),
+    3 to Look(ArrangementKind.LIST, Color(0xfffcf7ea), Color(0xff153f37), Color(0xfffffefa), Color(0xff155544), CREAM),
+    4 to Look(ArrangementKind.LIST, Color(0xff081d31), Color.White, Color(0xe6133049), Color(0xffaaf6e5), Color(0xff082639)),
+    5 to Look(ArrangementKind.ROW, Color(0xff1b1226), CREAM, Color(0xff40263e), Color(0xffffce83), Color(0xff44202e)),
+    6 to Look(ArrangementKind.GRID, Color(0xfffff9e9), Color(0xff15443a), Color(0xffebf2dc), Color(0xff145944), CREAM),
+    7 to Look(ArrangementKind.ROW, Color(0xffa5dced), Color(0xff153958), Color(0xfffffdf2), Color(0xffbc391c), Color.White),
+    8 to Look(ArrangementKind.LIST, Color(0xff342e59), Color(0xff233154), Color(0xfffffaf9), Color(0xff353765), Color.White, Color.White),
+    9 to Look(ArrangementKind.GRID, Color(0xff251c35), Color(0xfffff1d7), Color(0xff452e47), Color(0xffffbf66), Color(0xff291d33))
+)
+private val gardenTiles = listOf(0xffffe0d5, 0xffffe8ac, 0xffcbecda, 0xffdce7f3, 0xffffefcd, 0xffeedcea).map { Color(it) }
+
+/** Art is shared with the remote assets. No bitmap list or per-theme cache on low-memory boxes. */
+@Composable private fun assetBitmap(file: String, background: Boolean = false): Bitmap? {
+    val assets = LocalContext.current.assets
+    return key(file) {
+        val bitmap by produceState<Bitmap?>(null, file) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    assets.open("remote/$file").use { input ->
+                        BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
+                            if (background) inPreferredConfig = Bitmap.Config.RGB_565
+                        })
+                    }
+                } catch (_: java.io.IOException) { null }
+            }
         }
-        Spacer(Modifier.height(14.dp))
-        val all: List<Tile?> = tiles + null           // null: the phone's own tile, always last
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            all.chunked(3).forEachIndexed { r, row ->
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    row.forEachIndexed { i, t ->
-                        val m = Modifier.weight(1f).fillMaxHeight().let { if (r == 0 && i == 0) it.focusRequester(first) else it }
-                        if (t == null) TileBox("کنترل با گوشی", null, PLAIN, CREAM, m) { parts.pairing.open() }
-                        else {
-                            val (glaze, ink) = GLAZE[t.color]
-                            val icon by produceState<Bitmap?>(null, t.target) {
-                                value = if (t.kind == Tile.APP) withContext(Dispatchers.IO) { parts.box.iconBitmap(t.target) } else null
+        bitmap
+    }
+}
+
+@Composable private fun TilesScreen(parts: Kashi.Parts, tiles: List<Tile>, trouble: String?, onOpen: (Tile) -> Unit) {
+    val id by parts.theme.collectAsState()
+    val look = looks.getValue(id)
+    val first = remember { FocusRequester() }
+    val info = trouble ?: statusLine(parts)
+    val compact = id == 6 || id == 9
+    // Keep the same 16:9 art and safe margins in 720p, 1080p and 4K.
+    BoxWithConstraints(Modifier.fillMaxSize().background(look.base), contentAlignment = Alignment.Center) {
+        val scale = minOf(maxWidth.value / 960f, maxHeight.value / 540f)
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.15f))) {
+            Box(Modifier.size(960.dp, 540.dp)) {
+                if (id != 1) assetBitmap("theme-$id.webp", true)?.let {
+                    Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                }
+                Row(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 27.dp, end = 48.dp)
+                    .width(if (compact) 414.dp else 864.dp).height(if (id == 2 || id == 4 || id == 5) 98.dp else 64.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (info.isNotEmpty()) {
+                        Box(Modifier.fillMaxWidth().clip(TV_SHAPE).background(Color(0xee162135)).padding(9.dp)) {
+                            Say(info, 19, Modifier.fillMaxWidth(), color = CREAM, center = true, lines = 2)
+                        }
+                    } else {
+                        if (id == 2 || compact) Clock(look.header, id)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(painterResource(R.drawable.ic_kashi), null, Modifier.size(if (compact) 34.dp else 43.dp))
+                            Say("کاشی", if (compact) 25 else 29, color = look.header, bold = true)
+                        }
+                        if (id != 2 && !compact) Clock(look.header, id)
+                    }
+                }
+                val isRow = look.layout == ArrangementKind.ROW
+                val isList = look.layout == ArrangementKind.LIST
+                val panelWidth = when {
+                    compact || id == 3 -> 414
+                    id == 4 -> 364
+                    id == 8 -> 390
+                    else -> 864
+                }
+                val panel = Modifier.align(if (isRow) Alignment.BottomCenter else Alignment.TopStart)
+                    .padding(start = if (isRow) 0.dp else 48.dp, top = if (isRow) 0.dp else 108.dp, bottom = 36.dp)
+                    .size(panelWidth.dp, (if (isRow) 147 else 396).dp)
+                val gap = if (id == 8) 7.dp else 13.dp
+                val all: List<Tile?> = tiles + null
+                val pairRow = look.layout == ArrangementKind.GRID && tiles.size < Tile.MAX
+                val rows = when {
+                    isList -> all.chunked(1)
+                    isRow -> listOf(all)
+                    pairRow -> tiles.chunked(2) + listOf(listOf(null))
+                    else -> all.chunked(2)
+                }
+                val glass = if (id == 8) Modifier.clip(RoundedCornerShape(30.dp)).background(Color(0xece8e6f4)).padding(15.dp) else Modifier
+                Column(panel.then(glass), verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
+                    rows.forEachIndexed { y, row ->
+                        val connect = pairRow && y == rows.lastIndex
+                        val height = when {
+                            connect -> Modifier.height(58.dp)
+                            isList -> Modifier.height(if (all.size > 5) 54.dp else 66.dp)
+                            else -> Modifier.weight(1f)
+                        }
+                        Row(Modifier.fillMaxWidth().then(height), horizontalArrangement = Arrangement.spacedBy(13.dp, Alignment.CenterHorizontally)) {
+                            row.forEachIndexed { x, tile ->
+                                val m = Modifier.weight(1f).fillMaxHeight()
+                                    .then(if (x == 0 && y == 0) Modifier.focusRequester(first) else Modifier)
+                                HomeButton(parts.box, tile, id, look, connect, all.size, m) {
+                                    if (tile == null) parts.pairing.open() else onOpen(tile)
+                                }
                             }
-                            TileBox(t.label, icon, glaze, ink, m) { onOpen(t) }
                         }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
     }
-    LaunchedEffect(tiles) { runCatching { first.requestFocus() } }
+    LaunchedEffect(tiles, id) { runCatching { first.requestFocus() } }
 }
 
-@Composable private fun TileBox(label: String, icon: Bitmap?, glaze: Color, ink: Color, modifier: Modifier, onClick: () -> Unit) {
+@Composable private fun HomeButton(box: AndroidBox, tile: Tile?, id: Int, look: Look, connect: Boolean,
+                                   count: Int, modifier: Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "focus")
-    Column(
-        modifier.always().zIndex(if (focused) 1f else 0f).scale(scale)
-            .onFocusChanged { focused = it.isFocused }
-            .clip(TV_SHAPE).background(glaze)
-            .border(if (focused) 7.dp else 1.dp, if (focused) CREAM else Color.Transparent, TV_SHAPE)
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .padding(22.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        if (icon != null) Image(icon.asImageBitmap(), null, Modifier.size(68.dp).clip(RoundedCornerShape(14.dp))) else Spacer(Modifier.size(1.dp))
-        Say(label, 30, color = ink, bold = true, lines = 2)
+    val scale by animateFloatAsState(if (focused) 1.025f else 1f, label = "focus")
+    val circle = id == 5
+    val horizontal = connect || look.layout == ArrangementKind.LIST
+    val glaze = if (id == 1 && tile != null) GLAZE[tile.color] else null
+    val bg = when {
+        glaze != null -> glaze.first
+        focused -> look.selected
+        id == 6 && tile != null -> gardenTiles[tile.color]
+        else -> look.surface
+    }
+    val fg = glaze?.second ?: if (focused) look.selectedText else look.text
+    val line = when {
+        !focused -> look.text.copy(alpha = .14f)
+        id == 7 || id == 1 -> CREAM
+        else -> look.selected
+    }
+    val label = tile?.label ?: "کنترل با گوشی"
+    val shape = RoundedCornerShape(if (horizontal) 16.dp else 21.dp)
+    val outer = modifier.always().zIndex(if (focused) 1f else 0f).scale(scale)
+        .onFocusChanged { focused = it.isFocused }
+        .clip(shape).clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+    val surface = if (circle) outer else outer.background(bg).border(if (focused) 4.dp else 1.dp, line, shape)
+    val dense = count == 6
+    if (horizontal) {
+        Row(surface.padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp, if (connect) Alignment.CenterHorizontally else Alignment.Start)) {
+            HomeIcon(box, tile, if (connect || dense) 32 else 39, fg)
+            Say(label, if (connect || dense || label.length > 19) 20 else 24, Modifier.weight(1f, fill = false), fg, true, 1)
+        }
+    } else {
+        val strip = look.layout == ArrangementKind.ROW
+        val size = if (strip && dense) 18 else if (strip || dense) 20 else if (id == 1) 28 else 21
+        Box(surface, contentAlignment = Alignment.Center) {
+            if (glaze != null) assetBitmap("motif.png")?.let {
+                Image(it.asImageBitmap(), null, Modifier.align(Alignment.BottomEnd).fillMaxHeight(), alpha = .18f)
+            }
+            Column(Modifier.padding(horizontal = if (id == 1) 17.dp else 6.dp).fillMaxWidth(),
+                horizontalAlignment = if (id == 1) Alignment.Start else Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                if (circle) {
+                    Box(Modifier.size(76.dp).clip(CircleShape).background(bg)
+                        .border(if (focused) 5.dp else 1.dp, line, CircleShape), contentAlignment = Alignment.Center) {
+                        HomeIcon(box, tile, 43, fg)
+                    }
+                } else HomeIcon(box, tile, if (dense) 40 else 52, fg)
+                Say(label, size, color = if (circle) (if (focused) look.selected else look.text) else fg,
+                    bold = true, lines = 2, center = id != 1)
+            }
+        }
     }
 }
 
-@Composable private fun Clock() {
+@Composable private fun HomeIcon(box: AndroidBox, tile: Tile?, size: Int, tint: Color) {
+    val app by produceState<Bitmap?>(null, tile) {
+        value = if (tile?.kind == Tile.APP) withContext(Dispatchers.IO) { box.iconBitmap(tile.target) } else null
+    }
+    val fallback = when {
+        tile == null -> 4
+        tile.kind == Tile.PHOTOS -> 3
+        tile.kind == Tile.LINK -> 5
+        else -> 6
+    }
+    val loaded = app
+    val icon = loaded ?: assetBitmap("symbol-$fallback.png")
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        icon?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)),
+            colorFilter = if (loaded == null) ColorFilter.tint(tint) else null) }
+    }
+}
+
+@Composable private fun Clock(color: Color, id: Int) {
     val now by produceState(Date()) { while (true) { value = Date(); delay(10_000) } }
     val (time, day) = remember {
         val fa = ULocale("fa_IR@calendar=persian")
         listOf(DateFormat.getPatternInstance("Hm", fa), SimpleDateFormat("EEEE d MMMM", fa)).onEach { it.timeZone = zone() }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Say(fa(time.format(now)), 44, bold = true)
-        Spacer(Modifier.width(18.dp))
-        // before the build date the clock has not been set since the power came back: no day is better than a wrong one
-        if (now.time >= BuildConfig.BUILT_AT) Say(fa(day.format(now)), 22)
+    val dayText = if (now.time >= BuildConfig.BUILT_AT) fa(day.format(now)) else ""
+    if (id == 2 || id == 4 || id == 5) {
+        Column(horizontalAlignment = if (id == 2) Alignment.Start else Alignment.End) {
+            Say(fa(time.format(now)), 41, color = color, bold = true)
+            if (dayText.isNotEmpty()) Say(dayText, 19, color = color)
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Say(fa(time.format(now)), 34, color = color, bold = true)
+            if (dayText.isNotEmpty()) Say(dayText, 18, color = color)
+        }
     }
 }
 

@@ -1,16 +1,17 @@
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-theme="9">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="تلویزیون">
-<meta name="theme-color" content="#0f2a2b">
+<meta name="theme-color" content="#251c35">
 <title>کنترل تلویزیون</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
 </head>
 <body>
 <main id="pair" class="screen" hidden>
@@ -25,13 +26,16 @@
 
 <div id="app" hidden>
   <p id="status" role="status" hidden></p>
+  <header id="masthead" hidden>
+    <b><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#ffb936" d="M8 8h32v32H8z"/><path fill="#10a497" d="M24 1L47 24L24 47L1 24Z"/><path fill="#fff" d="M19 14L34 24L19 34Z"/></svg>کاشی</b>
+    <span>متصل به تلویزیون</span>
+  </header>
 
   <main id="home" class="screen">
     <div id="tiles"></div>
     <form id="ytForm" class="line">
-      <label for="yt">پیدا کردن در یوتیوب</label>
-      <input id="yt" placeholder="اسم فیلم یا آهنگ" enterkeyhint="search">
-      <button>پیدا کن</button>
+      <input id="yt" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search">
+      <button aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17l5 5M18.5 10.5a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/></svg></button>
     </form>
     <p id="anywhere" class="need" hidden>این صفحه نشانی همیشگی هم دارد، در خانه و بیرون از خانه: <a id="anywhereLink">بازش کن</a> و به صفحه‌ی اصلی گوشی اضافه کن.</p>
   </main>
@@ -44,8 +48,11 @@
       <button data-key="right" data-repeat aria-label="راست"></button>
       <button data-key="down" data-repeat aria-label="پایین"></button>
     </div>
-    <button id="back" data-key="back">برگشت</button>
-    <form id="textForm" class="line">
+    <div id="actions">
+      <button id="back" data-key="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8H9a6 6 0 1 0 0 12h4M15 3l6 5-6 5"/></svg>برگشت</button>
+      <button id="write" aria-controls="textForm" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 15.5h8M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1"/></svg>نوشتن</button>
+    </div>
+    <form id="textForm" class="line" hidden>
       <label for="text">اول روی تلویزیون برو روی جای نوشتن، بعد اینجا بنویس</label>
       <input id="text" placeholder="مثلاً اسم فیلم" enterkeyhint="send">
       <button>بنویس</button>
@@ -53,6 +60,11 @@
   </main>
 
   <main id="more" class="screen" hidden>
+    <details id="themePicker" hidden>
+      <summary>تم تلویزیون و گوشی <span id="themeName"></span></summary>
+      <p class="hint">تم را انتخاب کن تا روی تلویزیون و همهٔ گوشی‌های متصل عوض شود.</p>
+      <div id="themes" role="group" aria-label="انتخاب تم"></div>
+    </details>
     <section id="setup"></section>
     <section>
       <h2>فیلترشکن</h2>
@@ -146,15 +158,18 @@
   </main>
 
   <div id="strip">
-    <button data-key="voldown" data-repeat aria-label="صدا کم"><b>−</b>صدا</button>
-    <button data-key="volup" data-repeat aria-label="صدا زیاد"><b>+</b>صدا</button>
-    <button data-key="play"><b>⏯&#xFE0E;</b>پخش</button>
-    <button data-key="home" class="go"><b>⌂</b>خانه</button>
+    <div id="volume" dir="ltr">
+      <button data-key="voldown" data-repeat aria-label="صدا کم">−</button>
+      <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19.2 5q7 7 0 14"/></svg>صدا</span>
+      <button data-key="volup" data-repeat aria-label="صدا زیاد">+</button>
+    </div>
+    <button data-key="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 8-11 8zM18 4v16h1V4z" fill="currentColor"/></svg>پخش</button>
+    <button data-key="home" class="go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 10.5 11 3q1-1 2 0l8.5 7.5M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9"/></svg>خانه</button>
   </div>
   <nav>
-    <button data-tab="home">برنامه‌ها</button>
-    <button data-tab="keys">کنترل</button>
-    <button data-tab="more" id="moreTab" hidden>تنظیمات</button>
+    <button data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>برنامه‌ها</button>
+    <button data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M10 15h4M10 18h1"/></svg>کنترل</button>
+    <button data-tab="more" id="moreTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7H3M21 7h-9M3 17h9M19 17h2"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>تنظیمات</button>
   </nav>
 </div>
 <div id="toast" role="alert" hidden></div>
