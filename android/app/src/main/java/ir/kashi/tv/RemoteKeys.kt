@@ -1,14 +1,22 @@
 package ir.kashi.tv
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import org.json.JSONObject
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * The remote's keys inside other apps. Android gives an app no other way to press a key elsewhere;
@@ -65,6 +73,52 @@ class RemoteKeys : AccessibilityService() {
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
+    /** The place on the TV one is writing in now, as {text, hint, password}; null: there is none. */
+    fun field(): JSONObject? {
+        val f = runCatching { rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.takeIf { it.isEditable } ?: return null
+        val hint = f.hintText?.toString() ?: ""
+        val text = if (f.isPassword || f.isShowingHintText) "" else f.text?.toString() ?: ""
+        return JSONObject().put("text", text.take(500)).put("hint", hint.take(80)).put("password", f.isPassword)
+    }
+
+    /** What a keyboard's last key does: search, go, send. */
+    fun enter(): Boolean = Build.VERSION.SDK_INT >= 30 &&
+        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true
+
+    /**
+     * A finger on the phone's picture of the TV. What takes clicks there is clicked; a touch itself is
+     * for the apps that draw their whole screen alone, as it takes the focus away from the arrows.
+     */
+    fun tap(x: Int, y: Int): Boolean {
+        rootInActiveWindow?.let { clickableAt(it, x, y) }?.let { n ->
+            if (n.isFocusable) n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        }
+        val stroke = GestureDescription.StrokeDescription(Path().apply { moveTo(x.toFloat(), y.toFloat()) }, 0, 60)
+        return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
+    /** The innermost, and of two over each other the upper one. */
+    private fun clickableAt(n: AccessibilityNodeInfo, x: Int, y: Int): AccessibilityNodeInfo? {
+        if (!n.isVisibleToUser || !Rect().also(n::getBoundsInScreen).contains(x, y)) return null
+        for (i in n.childCount - 1 downTo 0) n.getChild(i)?.let { c -> clickableAt(c, x, y) }?.let { return it }
+        return n.takeIf { it.isClickable && it.isEnabled }
+    }
+
+    /** The screen as it is now, from Android 11 on. */
+    fun look(): Bitmap? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val got = SynchronousQueue<Any>()
+        takeScreenshot(Display.DEFAULT_DISPLAY, { it.run() }, object : TakeScreenshotCallback {
+            override fun onSuccess(r: ScreenshotResult) {
+                val b = r.hardwareBuffer.use { h -> Bitmap.wrapHardwareBuffer(h, r.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false) }
+                got.offer(b ?: Unit, 2, TimeUnit.SECONDS)
+            }
+            override fun onFailure(code: Int) { got.offer(Unit, 2, TimeUnit.SECONDS) }
+        })
+        return got.poll(5, TimeUnit.SECONDS) as? Bitmap
+    }
+
     private fun arrow(action: Int, direction: Int): Boolean = if (REAL_KEYS) performGlobalAction(action) else moveFocus(direction)
 
     private fun moveFocus(direction: Int): Boolean {
@@ -91,6 +145,8 @@ class RemoteKeys : AccessibilityService() {
 
     companion object {
         private val SETTINGS = setOf("com.android.settings", "com.android.tv.settings")
+        /** Whether the running service may see the screen. */
+        val canLook get() = Build.VERSION.SDK_INT >= 30 && live != null
         val REAL_KEYS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         /** The running service; null until the permission is given. */
         @Volatile var live: RemoteKeys? = null

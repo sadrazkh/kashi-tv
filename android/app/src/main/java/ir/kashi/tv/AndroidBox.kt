@@ -10,7 +10,9 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
+import android.util.Base64
 import android.view.KeyEvent
 import androidx.core.graphics.drawable.toBitmap
 import com.irnetfree.vpn.core.DeepLink
@@ -28,7 +30,7 @@ import java.io.InputStream
 class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box {
     private val pm = ctx.packageManager
     private val audio = ctx.getSystemService(AudioManager::class.java)
-    val installer = Installer(ctx) { start(it) }
+    val installer = Installer(ctx, parts.shell) { start(it) }
 
     override fun state(): JSONObject {
         val stream = AudioManager.STREAM_MUSIC
@@ -39,6 +41,10 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("keys", RemoteKeys.live != null)
             .put("realKeys", RemoteKeys.REAL_KEYS || parts.shell.up)
             .put("version", BuildConfig.VERSION_NAME)
+            .put("autoUpdate", parts.autoUpdate)
+            .put("screen", parts.screen.can)
+            // the phones' app: its page, and what it needs to know this box
+            .put("app", JSONObject().put("url", if (parts.link.site) Link.SITE else "").put("here", parts.link.here() ?: ""))
             .put("install", installer.said.value)
             .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up))
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
@@ -68,6 +74,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             parts.pairing.close()
             return goHome() || parts.shell.press(KeyEvent.KEYCODE_HOME)
         }
+        if (k == Key.ENTER) return parts.shell.press(KeyEvent.KEYCODE_ENTER) || RemoteKeys.live?.enter() ?: false
         // our own screen takes keys with no permission at all
         HomeActivity.live?.let { it.press(k); return true }
         if (!RemoteKeys.REAL_KEYS) CODES[k]?.let { if (parts.shell.press(it)) return true }
@@ -80,6 +87,27 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     override fun type(text: String): Boolean = RemoteKeys.live?.type(text) ?: false
+
+    override fun tap(x: Double, y: Double): Boolean {
+        val s = parts.screen.size
+        val px = (x * s.x).toInt().coerceIn(0, s.x - 1); val py = (y * s.y).toInt().coerceIn(0, s.y - 1)
+        HomeActivity.live?.let { it.touch(px, py); return true }
+        return RemoteKeys.live?.tap(px, py) ?: parts.shell.tap(px, py)
+    }
+
+    override fun screen(after: Long, field: Int, ms: Long): JSONObject {
+        val end = SystemClock.uptimeMillis() + ms
+        while (true) {
+            // where one writes is looked for between two pictures: Android says nothing by itself when it changes
+            val f = RemoteKeys.live?.takeIf { HomeActivity.live == null }?.field()
+            val id = f?.toString().hashCode()               // 0: nowhere
+            val shot = parts.screen.next(after, if (id != field) 0 else 400)
+            if (shot != null || id != field || SystemClock.uptimeMillis() >= end) return JSONObject()
+                .put("n", shot?.n ?: after).put("field", f ?: JSONObject.NULL).put("fieldId", id)
+                .put("dark", shot != null && shot.jpeg == null)
+                .put("jpeg", shot?.jpeg?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: "")
+        }
+    }
 
     // ---- apps and links
 
@@ -221,6 +249,14 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         parts.reminders.due(day, minute)?.let { say("یادآور", it.text, it.id) }
     }
 
+    /** Called every few minutes: once a night, with nothing playing, a new version is looked for. */
+    fun nightly() {
+        val now = Kashi.now()
+        if (System.currentTimeMillis() < BuildConfig.BUILT_AT || now.hour !in 3..5 || audio.isMusicActive) return
+        val day = now.toLocalDate().toEpochDay()
+        if (parts.lookedForNew != day && installer.updateQuietly()) parts.lookedForNew = day
+    }
+
     override fun clock(): Pair<Long, Int> = Kashi.now().let { it.toLocalDate().toEpochDay() to it.hour * 60 + it.minute }
 
     override fun setup(what: String): String? = when (what) {
@@ -234,6 +270,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun install(url: String): String? = installer.url(url)
     override fun installFile(apk: InputStream, size: Long): String? = installer.file(apk, size)
     override fun update(): String? = installer.update()
+    override fun autoUpdate(on: Boolean) { parts.autoUpdate = on }
 
     override fun photos(): List<String> = parts.photos.list()
     override fun photo(name: String, small: Boolean): ByteArray? = parts.photos.bytes(name, small)

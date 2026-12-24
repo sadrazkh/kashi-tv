@@ -56,11 +56,23 @@ object Kashi {
             get() = prefs.getBoolean("vpnWanted", false)
             set(v) { prefs.edit().putBoolean("vpnWanted", v).apply() }
 
+        /** New versions are fetched and put on at night, with nobody asked where Android allows that. */
+        var autoUpdate: Boolean
+            get() = prefs.getBoolean("autoUpdate", true)
+            set(v) { prefs.edit().putBoolean("autoUpdate", v).apply() }
+
+        /** The day a new version was last looked for. */
+        var lookedForNew: Long
+            get() = prefs.getLong("lookedForNew", 0)
+            set(v) { prefs.edit().putLong("lookedForNew", v).apply() }
+
         val pairing = Pairing(prefs.getString("devices", null), { prefs.edit().putString("devices", it).apply() })
         val reminders = Reminders(prefs.getString("reminders", null)) { prefs.edit().putString("reminders", it).apply() }
         private val links = QuickLinks(prefs.getString("links", null), { prefs.edit().putString("links", it).apply() })
         val photos = Photos(File(ctx.filesDir, "photos"))
         val shell = ShellKeys(ctx.filesDir, ctx.applicationInfo.sourceDir, ctx.packageName)
+        val screen = Screen(ctx, shell)
+        val link = Link(ctx)
         val box = AndroidBox(ctx, this)
         val api = Api(box, pairing, reminders, links)
 

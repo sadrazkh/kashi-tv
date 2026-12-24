@@ -19,7 +19,7 @@ class Away(private val api: Api, private val secret: String) {
 
     /** Whether the last word with the relay went well. */
     @Volatile var up = false
-    private val hands = Executors.newFixedThreadPool(4)
+    private val hands = Executors.newFixedThreadPool(8)
 
     /** The address the phones open. */
     fun address(p: Place) = "${p.url}/b/${idOf(secret)}/"
@@ -40,7 +40,7 @@ class Away(private val api: Api, private val secret: String) {
 
     private fun answer(p: Place, a: JSONObject) {
         val path = a.getString("path")
-        val query = a.getJSONObject("query").let { q -> q.keys().asSequence().associateWith { q.getString(it) } }
+        val query = a.getJSONObject("query").let { q -> q.keys().asSequence().associateWith { q.getString(it) } } + ("far" to "1")
         val r = if (path == "/api/pair") Api.error(403, "وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود")
         else try { api.handle(a.getString("method"), path, query, a.optString("token"), Base64.getDecoder().decode(a.getString("body"))) }
         catch (e: Exception) { Api.error(500, "نشد") }

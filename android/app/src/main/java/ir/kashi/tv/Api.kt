@@ -4,13 +4,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
 
-enum class Key { UP, DOWN, LEFT, RIGHT, OK, BACK, HOME, PLAY, VOLUP, VOLDOWN, MUTE }
+enum class Key { UP, DOWN, LEFT, RIGHT, OK, BACK, HOME, PLAY, VOLUP, VOLDOWN, MUTE, ENTER }
 
 /** What a phone can ask of the box. AndroidBox is the real one; the tests have their own. A String? is null when done, else what is in the way, said to the user. */
 interface Box {
     fun state(): JSONObject
     fun key(k: Key): Boolean
+    /** All that is to stand in the place one writes in on the TV. */
     fun type(text: String): Boolean
+    /** A finger on the TV's picture, at this part of its width and height. */
+    fun tap(x: Double, y: Double): Boolean
+    /** Waits up to [ms] for a picture of the TV after number [after], or for another place to write in than [field] is the number of. */
+    fun screen(after: Long, field: Int, ms: Long): JSONObject
     fun apps(): JSONArray
     fun icon(pkg: String): ByteArray?
     fun openApp(pkg: String): String?
@@ -28,6 +33,8 @@ interface Box {
     /** These two begin it; how it goes is in state().install. */
     fun install(url: String): String?
     fun update(): String?
+    /** Kashi brings its new versions itself, at night. */
+    fun autoUpdate(on: Boolean)
     fun installFile(apk: InputStream, size: Long): String?
     fun photos(): List<String>
     fun photo(name: String, small: Boolean): ByteArray?
@@ -72,6 +79,12 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 val k = Key.values().firstOrNull { it.name.equals(o.optString("key"), ignoreCase = true) } ?: return error(400, "این دکمه را نمی‌شناسم")
                 done(box.key(k), "تلویزیون هنوز اجازه‌ی این دکمه را نداده")
             }
+            // through the relay its own way is longer than the wait, and its line is somebody's server
+            "GET /api/screen" -> json(box.screen(query["after"]?.toLongOrNull() ?: 0, query["field"]?.toIntOrNull() ?: 0, if (query["far"] == "1") 8_000 else 20_000))
+            "POST /api/tap" -> {
+                val x = o.optDouble("x"); val y = o.optDouble("y")
+                if (x !in 0.0..1.0 || y !in 0.0..1.0) error(400, "درخواست خوانا نبود") else done(box.tap(x, y), "تلویزیون هنوز اجازه‌ی این کار را نداده")
+            }
             "POST /api/text" -> done(box.type(o.optString("text").take(500)), "اول روی تلویزیون برو روی جای نوشتن")
             "POST /api/open" -> unless(box.openApp(o.optString("pkg")))
             "POST /api/link" -> {
@@ -110,6 +123,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             if (!Links.allowed(url)) error(400, "این نشانی فایل نیست") else unless(box.install(url))
         }
         "POST /api/update" -> unless(box.update())
+        "POST /api/update/auto" -> { box.autoUpdate(o.optBoolean("on")); ok() }
         "GET /api/photos" -> json(JSONObject().put("photos", JSONArray(box.photos())))
         "GET /api/photo" -> box.photo(query["name"] ?: "", query["small"] == "1")?.let { Reply(200, "image/jpeg", it) } ?: error(404, "عکس پیدا نشد")
         "POST /api/photo" -> unless(box.addPhoto(body))
@@ -165,7 +179,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         val THEMES = 1..9
         private const val GONE = "این لینک دیگر کار نمی‌کند"
         /** Said to a family phone as not theirs, rather than as not there. */
-        private val OWNERS = setOf("vpn/import", "vpn/bypass", "tiles", "theme", "setup", "install", "update", "photo", "photos/remove", "reminders", "links", "links/remove", "away", "devices/remove")
+        private val OWNERS = setOf("vpn/import", "vpn/bypass", "tiles", "theme", "setup", "install", "update", "update/auto", "photo", "photos/remove", "reminders", "links", "links/remove", "away", "devices/remove")
             .map { "POST /api/$it" }.toSet() + listOf("photos", "photo", "reminders", "links", "devices").map { "GET /api/$it" }
 
         fun json(o: JSONObject, status: Int = 200) = Reply(status, "application/json; charset=utf-8", o.toString().toByteArray())

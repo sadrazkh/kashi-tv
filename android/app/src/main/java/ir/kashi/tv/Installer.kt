@@ -9,27 +9,30 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /** Puts an app on the box: a file from a phone at home, or a download. Android itself asks for the last word on the TV. */
-class Installer(private val ctx: Context, private val show: (Intent) -> String?) {
+class Installer(private val ctx: Context, private val shell: ShellKeys, private val show: (Intent) -> String?) {
     /** How it goes, for the phone to show; empty: nothing was asked for yet. */
     val said = MutableStateFlow("")
     private val busy = AtomicBoolean()
 
     fun file(apk: InputStream, size: Long): String? {
         begin()?.let { return it }
-        return try { write(apk, size, "از گوشی می‌رسد"); null }
+        return try { put(apk, size, "از گوشی می‌رسد", false); null }
         catch (e: Exception) { "فایل کامل نرسید".also { said.value = it } }
         finally { busy.set(false) }
     }
 
-    fun url(url: String): String? {
+    fun url(url: String, quiet: Boolean = false): String? {
         begin()?.let { return it }
         said.value = "دانلود شروع شد"
         thread(name = "install") {
@@ -37,7 +40,7 @@ class Installer(private val ctx: Context, private val show: (Intent) -> String?)
                 val c = follow(url)
                 if (c.responseCode != 200) said.value = "دانلود نشد: ${c.responseCode}"
                 else if ((c.contentType ?: "").startsWith("text/")) said.value = "این نشانی خود فایل نیست، یک صفحه است"
-                else c.inputStream.use { write(it, c.contentLengthLong, "دانلود می‌شود") }
+                else c.inputStream.use { put(it, c.contentLengthLong, "دانلود می‌شود", quiet) }
             } catch (e: Exception) { said.value = "دانلود نشد. اینترنت باکس یا نشانی را نگاه کن." }
             finally { busy.set(false) }
         }
@@ -46,21 +49,73 @@ class Installer(private val ctx: Context, private val show: (Intent) -> String?)
 
     /** The newest release of Kashi, when it is newer than this one. */
     fun update(): String? = try {
-        val c = (URL("$RELEASES/latest").openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false; connectTimeout = 10_000; readTimeout = 10_000 }
-        val tag = c.getHeaderField("Location").orEmpty().substringAfter("/tag/", "").removePrefix("v")
-        val abi = if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
-        if (tag.isEmpty()) "هنوز نسخه‌ی نهایی منتشر نشده" else if (tag == BuildConfig.VERSION_NAME || codeOf(tag) < BuildConfig.VERSION_CODE) "تازه‌ترین نسخه را داری" else url("$RELEASES/download/v$tag/kashi-tv-$abi.apk")
+        val tag = newest()
+        if (tag.isEmpty()) "هنوز نسخه‌ی نهایی منتشر نشده" else if (!isNewer(tag, BuildConfig.VERSION_NAME)) "تازه‌ترین نسخه را داری" else url(apkOf(tag))
     } catch (e: Exception) { "به گیت‌هاب نرسیدم" }
 
+    /** The same with nobody there to answer a question: where Android would ask one, the phones are told. False: not known yet. */
+    fun updateQuietly(): Boolean {
+        val tag = try { newest() } catch (e: Exception) { return false }
+        if (tag.isEmpty() || !isNewer(tag, BuildConfig.VERSION_NAME)) return true
+        if (shell.known || (Build.VERSION.SDK_INT >= 31 && ctx.packageManager.canRequestPackageInstalls())) return url(apkOf(tag), quiet = true) == null
+        said.value = NEWER
+        return true
+    }
+
+    /** The last final release's version; empty: there is none. */
+    private fun newest(): String {
+        val c = (URL("$RELEASES/latest").openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false; connectTimeout = 10_000; readTimeout = 10_000 }
+        return c.getHeaderField("Location").orEmpty().substringAfter("/tag/", "").removePrefix("v")
+    }
+
+    private fun apkOf(tag: String) = "$RELEASES/download/v$tag/kashi-tv-${if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"}.apk"
+
     private fun begin(): String? {
-        if (!ctx.packageManager.canRequestPackageInstalls()) {
+        if (!shell.known && !ctx.packageManager.canRequestPackageInstalls()) {
             show(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
             return "روی تلویزیون اجازه‌ی نصب را برای «کاشی» روشن کن و دوباره بفرست"
         }
         return if (busy.compareAndSet(false, true)) null else "یک نصب دیگر در راه است"
     }
 
-    private fun write(from: InputStream, size: Long, doing: String) {
+    private fun put(from: InputStream, size: Long, doing: String, quiet: Boolean) {
+        if (shell.known) ctx.externalCacheDir?.let { return byShell(from, size, doing, File(it, "install.apk")) }
+        write(from, size, doing, quiet)
+    }
+
+    /** Through the box's own ADB, which asks nothing on the TV. For Kashi itself this process ends on the way. */
+    private fun byShell(from: InputStream, size: Long, doing: String, apk: File) {
+        try {
+            apk.outputStream().use { copy(from, it, size, doing) }
+            said.value = "دارد نصب می‌شود"
+            val there = "/data/local/tmp/kashi-install.apk"
+            // the dots: a line that says nothing for some seconds is taken for a dead one
+            val s = shell.run("(cp '${apk.path}' $there && pm install -r $there; rm -f $there) 2>&1 & while kill -0 $! 2>/dev/null; do echo .; sleep 2; done")
+                ?: throw java.io.IOException("no line")
+            val out = s.use { it.readAll().output }
+            Log.i("Installer", out)
+            said.value = when {
+                "Success" in out -> "نصب شد"
+                "UPDATE_INCOMPATIBLE" in out -> CONFLICT
+                "NO_MATCHING_ABIS" in out || "OLDER_SDK" in out -> WRONG_BOX
+                "INSUFFICIENT_STORAGE" in out || "No space" in out -> NO_ROOM
+                else -> "نصب نشد (${out.replace(Regex("[.\\s]+"), " ").trim().take(120)})"
+            }
+        } finally { apk.delete() }
+    }
+
+    private fun copy(from: InputStream, out: OutputStream, size: Long, doing: String) {
+        val b = ByteArray(1 shl 16); var done = 0L
+        while (size <= 0 || done < size) {
+            val n = from.read(b, 0, if (size > 0) minOf(b.size.toLong(), size - done).toInt() else b.size)
+            if (n < 0) break
+            out.write(b, 0, n); done += n
+            said.value = if (size > 0) "$doing: ${done * 100 / size}٪" else "$doing: ${done / 1_000_000} مگابایت"
+        }
+        if (size > 0 && done < size) throw java.io.EOFException()
+    }
+
+    private fun write(from: InputStream, size: Long, doing: String, quiet: Boolean) {
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         if (size > 0) params.setSize(size)
@@ -69,20 +124,13 @@ class Installer(private val ctx: Context, private val show: (Intent) -> String?)
         installer.openSession(id).use { s ->
             try {
                 s.openWrite("app", 0, if (size > 0) size else -1).use { out ->
-                    val b = ByteArray(1 shl 16); var done = 0L
-                    while (size <= 0 || done < size) {
-                        val n = from.read(b, 0, if (size > 0) minOf(b.size.toLong(), size - done).toInt() else b.size)
-                        if (n < 0) break
-                        out.write(b, 0, n); done += n
-                        said.value = if (size > 0) "$doing: ${done * 100 / size}٪" else "$doing: ${done / 1_000_000} مگابایت"
-                    }
-                    if (size > 0 && done < size) throw java.io.EOFException()
+                    copy(from, out, size, doing)
                     s.fsync(out)
                 }
             } catch (e: Exception) { s.abandon(); throw e }
             said.value = "دارد نصب می‌شود"
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            s.commit(PendingIntent.getBroadcast(ctx, id, Intent(ctx, InstallReceiver::class.java), flags).intentSender)
+            s.commit(PendingIntent.getBroadcast(ctx, id, Intent(ctx, InstallReceiver::class.java).putExtra(QUIET, quiet), flags).intentSender)
         }
     }
 
@@ -90,13 +138,14 @@ class Installer(private val ctx: Context, private val show: (Intent) -> String?)
         said.value = when (val status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION") val ask = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                if (ask == null) "نصب نشد" else show(ask) ?: "روی تلویزیون «نصب» را بزن"
+                if (i.getBooleanExtra(QUIET, false)) NEWER.also { ctx.packageManager.packageInstaller.runCatching { abandonSession(i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0)) } }
+                else if (ask == null) "نصب نشد" else show(ask) ?: "روی تلویزیون «نصب» را بزن"
             }
             PackageInstaller.STATUS_SUCCESS -> "نصب شد"
             PackageInstaller.STATUS_FAILURE_ABORTED -> "روی تلویزیون لغو شد"
-            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "این فایل برای این باکس نیست"
-            PackageInstaller.STATUS_FAILURE_CONFLICT -> "نسخه‌ی نصب‌شده امضای دیگری دارد. اول باید حذف شود."
-            PackageInstaller.STATUS_FAILURE_STORAGE -> "حافظه‌ی باکس جا ندارد"
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> WRONG_BOX
+            PackageInstaller.STATUS_FAILURE_CONFLICT -> CONFLICT
+            PackageInstaller.STATUS_FAILURE_STORAGE -> NO_ROOM
             else -> "نصب نشد (${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: status})"
         }
     }
@@ -113,6 +162,15 @@ class Installer(private val ctx: Context, private val show: (Intent) -> String?)
     }
 
     companion object {
+        private const val QUIET = "quiet"
+        private const val NEWER = "نسخه‌ی تازه‌ی کاشی آمده. «به‌روزرسانی کاشی» را بزن."
+        private const val WRONG_BOX = "این فایل برای این باکس نیست"
+        private const val CONFLICT = "نسخه‌ی نصب‌شده امضای دیگری دارد. اول باید حذف شود."
+        private const val NO_ROOM = "حافظه‌ی باکس جا ندارد"
+
+        /** A beta gives way to its own final release, whose code is the same. */
+        fun isNewer(tag: String, mine: String): Boolean = codeOf(tag) > codeOf(mine) || (codeOf(tag) == codeOf(mine) && '-' in mine && '-' !in tag)
+
         private const val RELEASES = "https://github.com/sadrazkh/kashi-tv/releases"
 
         /** As build.gradle.kts makes it of a version's name. */

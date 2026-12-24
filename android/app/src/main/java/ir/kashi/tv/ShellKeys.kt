@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyEvent
+import android.view.MotionEvent
 import dadb.AdbKeyPair
 import dadb.AdbShellPacket
 import dadb.AdbShellStream
@@ -39,7 +40,8 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             val adb = Dadb.create("127.0.0.1", 5555, AdbKeyPair.read(key, pub), connectTimeout = 3_000, socketTimeout = if (setUp) 50_000 else 8_000)
             this.adb = adb
             if (setUp) for (c in permissions()) adb.shell(c).let { if (it.exitCode != 0) Log.w(TAG, "$c: ${it.allOutput}") }
-            if (RemoteKeys.REAL_KEYS) { close(); return null }
+            // the line is kept for run()
+            if (RemoteKeys.REAL_KEYS) { adb.shell("true"); refused = 0; allowed.createNewFile(); return null }
             val s = adb.openShell("CLASSPATH=$apk exec app_process / ${KeyShell::class.java.name}")
             val first = s.read()
             if (first !is AdbShellPacket.StdOut) {
@@ -61,12 +63,23 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
         }
     }
 
+    /** Something else as the shell user, on the same line: a second one could be asked about on the TV. Null: there is no line. */
+    fun run(command: String): AdbShellStream? {
+        val a = synchronized(this) { if (adb == null && known) connect(setUp = false); adb } ?: return null
+        return try { a.openShell(command) } catch (e: Exception) { close(); throw e }
+    }
+
+    /** A finger at this point of the TV. */
+    fun tap(x: Int, y: Int): Boolean = send("$x $y")
+
     /** Whether the key was sent. While a line is being made there is none, and nobody waits for it here. */
-    fun press(code: Int): Boolean = stream != null && synchronized(this) {
+    fun press(code: Int): Boolean = send("$code")
+
+    private fun send(line: String): Boolean = stream != null && synchronized(this) {
         try {
             // adbd says "got it" to each press and nobody reads that: a new line before they fill the old one
             if (++pressed >= 2000 && stream != null) connect(setUp = false)
-            stream?.let { it.write("$code\n"); true } ?: false
+            stream?.let { it.write("$line\n"); true } ?: false
         } catch (e: Exception) { close(); false }
     }
 
@@ -90,7 +103,7 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
 
 /**
  * Not part of the app: `app_process` runs it as the shell user, who may press keys in any app. It
- * reads key codes, one on a line, and ends with the line it came by.
+ * reads key codes, one on a line, or the two numbers of a point to touch, and ends with the line it came by.
  */
 object KeyShell {
     @JvmStatic fun main(args: Array<String>) {
@@ -98,7 +111,18 @@ object KeyShell {
         val inject = InputManager::class.java.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
         println("ready")
         while (true) {
-            val code = (readLine() ?: return).trim().toIntOrNull() ?: continue
+            val n = (readLine() ?: return).trim().split(' ').map { it.toIntOrNull() ?: 0 }
+            if (n.size == 2) {
+                val down = SystemClock.uptimeMillis()
+                for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, n[0].toFloat(), n[1].toFloat(), 0)
+                    e.source = InputDevice.SOURCE_TOUCHSCREEN
+                    inject.invoke(input, e, 0)
+                    if (action == MotionEvent.ACTION_DOWN) Thread.sleep(60)
+                }
+                continue
+            }
+            val code = n[0]
             for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
                 val now = SystemClock.uptimeMillis()
                 inject.invoke(input, KeyEvent(now, now, action, code, 0, 0, -1, 0, 0, InputDevice.SOURCE_KEYBOARD), 0)

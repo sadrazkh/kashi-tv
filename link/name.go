@@ -50,13 +50,13 @@ func name(host string, addr *atomic.Pointer[netip.Addr]) {
 			time.Sleep(20 * time.Second)
 			continue
 		}
-		answer(udp, host, addr, *at)
+		tell(udp, host, addr, *at)
 		_ = udp.Close()
 	}
 }
 
-// answer goes on until the box's address is another one.
-func answer(udp *net.UDPConn, host string, addr *atomic.Pointer[netip.Addr], at netip.Addr) {
+// tell goes on until the box's address is another one.
+func tell(udp *net.UDPConn, host string, addr *atomic.Pointer[netip.Addr], at netip.Addr) {
 	b := make([]byte, 9000)
 	for {
 		if now := addr.Load(); now == nil || *now != at {

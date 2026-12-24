@@ -29,7 +29,7 @@ jobs:
         run: |
           t="$(tail -c 6000 "$RUNNER_TEMP/go.log" || true)"; t="${t//'%'/%25}"; echo "::error title=Go::${t//$'\n'/%0A}"
   iphone:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

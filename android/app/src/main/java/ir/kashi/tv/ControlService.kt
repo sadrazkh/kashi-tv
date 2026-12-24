@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -22,9 +23,11 @@ import com.irnetfree.vpn.vpn.VpnState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 
 /** Always on: the phones' web server, the relay's line, the reminders, and the VPN brought back after a power cut (VpnKeeper). */
 class ControlService : Service() {
@@ -41,6 +44,9 @@ class ControlService : Service() {
         scope.launch { keepVpn() }
         scope.launch(Dispatchers.IO) { keepAway() }
         scope.launch(Dispatchers.IO) { keepKeys() }
+        scope.launch(Dispatchers.IO) { keepLink() }
+        scope.launch(Dispatchers.IO) { keepSite() }
+        scope.launch(Dispatchers.IO) { keepNew() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -120,6 +126,34 @@ class ControlService : Service() {
             runCatching { parts.box.remind() }.onFailure { Log.w(TAG, "remind", it) }
             if (turn++ % 4 == 0 && !RemoteKeys.REAL_KEYS && parts.shell.known && !parts.shell.up) parts.shell.connect(setUp = false)
             delay(5_000)
+        }
+    }
+
+    /** The straight line for the phones' app, for as long as this service is there. */
+    private suspend fun keepLink() {
+        val link = Kashi.of(this).link
+        // on Wi-Fi Android keeps what is sent to all from an app that did not ask for it, and by that a phone asks for the box's name
+        runCatching { applicationContext.getSystemService(WifiManager::class.java).createMulticastLock("kashi").apply { setReferenceCounted(false); acquire() } }
+        while (true) {
+            runCatching { runInterruptible { link.run() } }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "link", it) }
+            delay(3_000)
+        }
+    }
+
+    /** Whether a phone here can open the app's page: the QR code leads there or to this box's own. */
+    private suspend fun keepSite() {
+        val link = Kashi.of(this).link
+        while (true) {
+            if (AndroidBox.hasNetwork(this)) link.lookForSite()
+            delay(if (link.site) 1_800_000 else 30_000)
+        }
+    }
+
+    private suspend fun keepNew() {
+        val parts = Kashi.of(this)
+        while (true) {
+            delay(600_000)
+            runCatching { if (parts.autoUpdate) parts.box.nightly() }.onFailure { Log.w(TAG, "nightly", it) }
         }
     }
 

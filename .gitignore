@@ -9,3 +9,4 @@ node_modules/
 .idea/
 *.p12
 ANDROID_*.txt
+android/app/src/main/jniLibs/

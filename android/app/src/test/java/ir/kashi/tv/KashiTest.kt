@@ -112,6 +112,9 @@ class ApiTest {
         override fun state() = JSONObject()
         override fun key(k: Key) = true.also { asked += "key $k" }
         override fun type(text: String) = true
+        override fun tap(x: Double, y: Double) = true.also { asked += "tap $x $y" }
+        override fun screen(after: Long, field: Int, ms: Long) = JSONObject().put("n", after + 1).put("ms", ms)
+        override fun autoUpdate(on: Boolean) { asked += "auto $on" }
         override fun apps() = JSONArray()
         override fun icon(pkg: String): ByteArray? = null
         override fun openApp(pkg: String): String? = null
@@ -179,6 +182,25 @@ class ApiTest {
             assertEquals(400, post("/api/theme", owner, "theme" to bad))
         }
         assertEquals(1, active())
+    }
+
+    @Test fun aFingerOnThePictureAndTheWaitForTheNextOne() {
+        val family = phone("مامان‌بزرگ").let { phone("b") }
+        assertEquals(200, post("/api/tap", family, "x" to 0.5, "y" to 1))
+        assertEquals(listOf("tap 0.5 1.0"), asked.toList())
+        assertEquals(400, post("/api/tap", family, "x" to 1.5, "y" to 0))
+        assertEquals(400, post("/api/tap", family, "x" to 0.5))
+        fun look(vararg q: Pair<String, String>) = api.handle("GET", "/api/screen", mapOf(*q), family, ByteArray(0)).let { JSONObject(String(it.body)) }
+        assertEquals(8, look("after" to "7").getInt("n"))
+        assertTrue(look("far" to "1").getLong("ms") < look().getLong("ms"))
+        assertEquals(403, post("/api/update/auto", family, "on" to false))
+    }
+
+    @Test fun whatIsANewerVersion() {
+        assertTrue(Installer.isNewer("0.3.0", "0.2.9"))
+        assertTrue(Installer.isNewer("0.3.0", "0.3.0-beta.1"))
+        assertFalse(Installer.isNewer("0.3.0", "0.3.0"))
+        assertFalse(Installer.isNewer("0.2.9", "0.3.0-beta.1"))
     }
 
     @Test fun aOneTapLinkNeedsNoPhoneAndDoesOnlyItsOwn() {

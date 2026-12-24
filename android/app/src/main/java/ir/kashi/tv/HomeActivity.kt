@@ -11,7 +11,9 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.VpnService
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -39,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -84,8 +87,6 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.irnetfree.vpn.vpn.ConnState
 import com.irnetfree.vpn.vpn.VpnState
-import java.net.Inet4Address
-import java.net.NetworkInterface
 import java.time.ZoneOffset
 import java.util.Date
 import kotlinx.coroutines.delay
@@ -141,6 +142,12 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
+    /** A finger on the phone's picture of this screen. */
+    fun touch(x: Int, y: Int) = runOnUiThread {
+        val t = SystemClock.uptimeMillis()
+        for (a in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) MotionEvent.obtain(t, t + a * 50, a, x.toFloat(), y.toFloat(), 0).let { dispatchTouchEvent(it); it.recycle() }
+    }
+
     companion object {
         const val ASK_VPN = "askVpn"
         /** The screen while it is the one showing. */
@@ -149,10 +156,8 @@ class HomeActivity : ComponentActivity() {
     }
 }
 
-private val NIGHT = Color(0xFF0F2A2B)
 private val CREAM = Color(0xFFFFF4DF)
 private val INK = Color(0xFF15201F)
-private val PLAIN = Color(0xFF21484A)
 /** Glazes of Persian tilework; the ink that reads on each. */
 private val GLAZE = listOf(
     Color(0xFFB8324F) to CREAM, Color(0xFF167C80) to CREAM, Color(0xFFF0B23E) to INK,
@@ -169,7 +174,7 @@ private fun Modifier.always() = focusProperties { canFocus = true }
 
 private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
 
-@Composable private fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = CREAM, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) =
+@Composable private fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalLook.current.header, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) =
     Text(text, modifier, color = color, fontSize = size.sp, maxLines = lines, overflow = TextOverflow.Ellipsis,
         style = TextStyle(fontFamily = VAZIR, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Medium,
             lineHeight = (size * 1.5f).sp, textAlign = if (center) TextAlign.Center else TextAlign.Start))
@@ -188,13 +193,14 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
         if (m.over && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Box(Modifier.fillMaxSize().background(NIGHT)) {
+    val theme by parts.theme.collectAsState()
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, LocalLook provides looks.getValue(theme)) {
+        Box(Modifier.fillMaxSize().background(LocalLook.current.base)) {
             val m = message
             val c = code
             when {
                 m != null -> MessageScreen(m, ::seen)
-                c != null -> PairScreen(parts.pairing, c)
+                c != null -> PairScreen(parts, c)
                 slides -> PhotosScreen(parts.photos)
                 else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
             }
@@ -224,6 +230,8 @@ private val looks = mapOf(
     9 to Look(ArrangementKind.GRID, Color(0xff251c35), Color(0xfffff1d7), Color(0xff452e47), Color(0xffffbf66), Color(0xff291d33))
 )
 private val gardenTiles = listOf(0xffffe0d5, 0xffffe8ac, 0xffcbecda, 0xffdce7f3, 0xffffefcd, 0xffeedcea).map { Color(it) }
+
+private val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
 
 /** Art is shared with the remote assets. No bitmap list or per-theme cache on low-memory boxes. */
 @Composable private fun assetBitmap(file: String, background: Boolean = false): Bitmap? {
@@ -432,10 +440,13 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
     }
 }
 
-@Composable private fun PairScreen(pairing: Pairing, code: String) {
+@Composable private fun PairScreen(parts: Kashi.Parts, code: String) {
+    val pairing = parts.pairing
     val owner by pairing.ownerNext.collectAsState()
-    val address by produceState<String?>(null) { while (true) { value = homeAddress(); delay(3_000) } }
+    val address by produceState<String?>(null) { while (true) { value = withContext(Dispatchers.IO) { Link.homeAddress() }; delay(3_000) } }
     val url = address?.let { "http://$it:${Kashi.PORT}/" }
+    // the app, which opens on any network from then on; the box's own page where this home's internet does not reach it
+    val here by produceState<String?>(null) { while (true) { value = withContext(Dispatchers.IO) { if (parts.link.site) parts.link.here() else null }; delay(1_000) } }
     Row(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Say("با گوشی این را اسکن کن", 38, bold = true)
@@ -454,7 +465,7 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
             }
         }
         Spacer(Modifier.width(40.dp))
-        val qr = remember(url, code) { url?.let { qr("$it#$code") } }
+        val qr = remember(url, code, here) { url?.let { qr(if (here != null) "${Link.SITE}#$code-$here" else "$it#$code") } }
         if (qr != null) Image(qr.asImageBitmap(), "QR", Modifier.size(340.dp).clip(TV_SHAPE).background(Color.White).padding(10.dp), filterQuality = FilterQuality.None)
     }
 }
@@ -496,23 +507,13 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
 
 /** Light while it is the one OK presses. [first]: it is that one when the screen opens. */
 @Composable private fun BigButton(label: String, first: Boolean = true, onClick: () -> Unit) {
+    val look = LocalLook.current
     val me = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    Box(Modifier.focusRequester(me).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) CREAM else PLAIN)
+    Box(Modifier.focusRequester(me).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) look.selected else look.surface)
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-        .padding(horizontal = 32.dp, vertical = 10.dp)) { Say(label, 28, color = if (focused) INK else CREAM, bold = true) }
+        .padding(horizontal = 32.dp, vertical = 10.dp)) { Say(label, 28, color = if (focused) look.selectedText else look.text, bold = true) }
     if (first) LaunchedEffect(Unit) { runCatching { me.requestFocus() } }
-}
-
-/** The address the phones reach this box at: its Wi-Fi's or cable's, never the VPN's own. */
-private suspend fun homeAddress(): String? = withContext(Dispatchers.IO) {
-    runCatching {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback && !it.isPointToPoint && !it.name.startsWith("tun") }
-            .sortedBy { if (it.name.startsWith("eth")) 0 else if (it.name.startsWith("wlan")) 1 else 2 }
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
-    }.getOrNull()
 }
 
 private fun qr(text: String): Bitmap? = runCatching {
