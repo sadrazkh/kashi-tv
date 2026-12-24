@@ -14,6 +14,7 @@ import android.view.Display
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import org.json.JSONObject
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.TimeUnit
@@ -57,6 +58,13 @@ class RemoteKeys : AccessibilityService() {
     }
     override fun onInterrupt() {}
 
+    /**
+     * What is in front. Android knows it from what the windows say, and one that was open before this service came says nothing:
+     * for that the service asks for the list of all windows (its flag), which does not depend on them.
+     */
+    private val front: AccessibilityNodeInfo? get() = rootInActiveWindow
+        ?: runCatching { windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root }.getOrNull()
+
     fun press(k: Key): Boolean = when (k) {
         Key.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
         Key.UP -> arrow(GLOBAL_ACTION_DPAD_UP, View.FOCUS_UP)
@@ -71,13 +79,14 @@ class RemoteKeys : AccessibilityService() {
      * What has the focus. An app made with Compose names it only once that part of it was looked at
      * (Android 14 does so by itself), and until then nothing, or the one before: then it is searched for.
      */
-    private fun focused(root: AccessibilityNodeInfo? = rootInActiveWindow): AccessibilityNodeInfo? {
+    private fun focused(root: AccessibilityNodeInfo? = front): AccessibilityNodeInfo? {
         val named = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (root == null || named?.isFocused == true) return named
         val next = ArrayDeque(listOf(root))
         var left = 400                                  // a long page is not worth a slow answer
         while (left-- > 0) {
             val n = next.removeFirstOrNull() ?: break
+            if (n.isEditable && !n.isFocused) n.refresh()             // what is remembered of it may be from before the touch
             if (n.isFocused) return n
             for (i in 0 until n.childCount) n.getChild(i)?.takeIf { it.isVisibleToUser }?.let(next::add)
         }
@@ -107,7 +116,7 @@ class RemoteKeys : AccessibilityService() {
      * for the apps that draw their whole screen alone, as it takes the focus away from the arrows.
      */
     fun tap(x: Int, y: Int): Boolean {
-        rootInActiveWindow?.let { clickableAt(it, x, y) }?.let { n ->
+        front?.let { clickableAt(it, x, y) }?.let { n ->
             if (n.isFocusable) n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
         }
@@ -139,7 +148,7 @@ class RemoteKeys : AccessibilityService() {
     private fun arrow(action: Int, direction: Int): Boolean = if (REAL_KEYS) performGlobalAction(action) else moveFocus(direction)
 
     private fun moveFocus(direction: Int): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = front ?: return false
         val from = focused(root)
         // a whole list has the focus until a key goes into it (a row of it, which takes clicks, may hold more to focus: not that)
         val inside = if (from == null || from.isClickable) null else (0 until from.childCount).firstNotNullOfOrNull { i -> from.getChild(i)?.let(::firstFocusable) }

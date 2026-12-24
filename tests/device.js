@@ -42,9 +42,14 @@ async function screen() {
   // the reader and an app's accessibility service push each other aside, and then it often finds no window: the service steps back first
   const had = token && (await state().catch(() => ({}))).keys;
   if (had) await keyService(false);
-  const x = quiet(() => adb('exec-out', 'uiautomator dump /dev/tty'));
+  let nodes = [];
+  // the reader comes back with nothing now and then, mostly on Android 9; there is no such screen
+  for (let i = 0; i < 4 && !nodes.length; i++) {
+    if (i) await sleep(700);
+    const x = quiet(() => adb('exec-out', 'uiautomator dump /dev/tty'));
+    nodes = [...x.matchAll(/<node ([^>]*)>/g)].map((m) => Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]])));
+  }
   if (had) await keyService(true);
-  const nodes = [...x.matchAll(/<node ([^>]*)>/g)].map((m) => Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]])));
   return { nodes, text: nodes.map((d) => d.text || d['content-desc']).filter(Boolean).join(' | ') };
 }
 /** One thing on the screen. The reader may come back with nothing: then it looks again. */
@@ -277,7 +282,8 @@ const socks = net.createServer((c) => {
   const [h, m] = sh('date +%H:%M').split(':').map(Number), next = (h * 60 + m + 1) % 1440;
   const time = [next / 60 | 0, next % 60].map((x) => String(x).padStart(2, '0')).join(':');
   check('a reminder is kept', (await ask('reminders', { reminders: [{ text: 'قرص فشار', time }] })).status === 200);
-  check('it comes at its time', await until(() => top().startsWith(PKG), 80) && (await screen()).text.includes('قرص فشار'), top());
+  const came = await until(() => top().startsWith(PKG), 80); let shows = '';
+  check('it comes at its time', came && await until(async () => (shows = (await screen()).text).includes('قرص فشار'), 5), `${top()} read: ${shows}`);
   shot('reminder');
   await ask('key', { key: 'ok' });
   check('and the manager sees that it was seen', await until(async () => (await ask('reminders')).reminders[0].seen > 0, 10));
@@ -318,7 +324,8 @@ const socks = net.createServer((c) => {
   if (check('there is a place to write in', search, (await screen()).text)) {
     await touch(search);
     let f = await until(async () => { const r = await look(0, 0); return r.field && r; }, 15);
-    check('the phone is told of it', f, JSON.stringify(f)); shot('field');
+    if (!check('the phone is told of it', f, JSON.stringify(f))) note(quiet(() => sh('dumpsys accessibility')).slice(0, 2500));
+    shot('field');
     check('what the phone writes is there', (await ask('text', { text: 'سلام دنیا' })).status === 200 && await until(async () => (f = await look(0, 0)).field?.text === 'سلام دنیا', 10), JSON.stringify(f?.field)); shot('written');
     const enter = await ask('key', { key: 'enter' }); check('its last key is pressed', enter.status === 200, JSON.stringify(enter));
     await ask('text', { text: '' });
