@@ -127,7 +127,7 @@ const kids = []; let relay, chrome;
   await finger(0, 60); check('a stroke is an arrow', await until(async () => (await tv()).last === 'down'));
   const set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) });
   // ---- the picture on the whole phone, held upright and turned
-  for (const [w, h] of [[390, 844], [375, 667], [844, 390], [667, 375]]) {
+  for (const [w, h] of [[390, 844], [375, 667], [375, 549], [844, 390], [667, 375], [549, 375]]) {
     await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
     await I.press('#grow'); await sleep(250); const side = h > w;
     const r = await I.js(`(() => { const l = document.getElementById('live'), r = l.getBoundingClientRect(), long = ${side} ? r.height : r.width, short = ${side} ? r.width : r.height;
