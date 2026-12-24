@@ -184,6 +184,8 @@ const kids = []; let relay, chrome;
   check('a remote theme change syncs with the phone at home', await O.js("chooseTheme(6).then(() => state.theme === 6)") && await I.sees("state.theme === 6", 12));
   await O.js("chooseTheme(9)");
   await O.press('.tile'); check('a tile opens its app from there', await until(async () => (await tv()).showing === 'YouTube'));
+  check('every app is listed there too', await O.sees(`document.querySelectorAll('#allApps button').length > 3`));
+  await O.js(`go('keys')`); check('the TV\'s picture goes that far', await O.sees(`!document.getElementById('live').hidden && document.getElementById('live').dataset.drawn > 0`, 12));
   await O.js(`go('more')`); await O.sees(`document.querySelectorAll('#devices li').length === 2`);
   check('its photos show there', await O.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; }); document.getElementById('photos').scrollIntoView(); 1`) && await O.sees(`document.querySelectorAll('#photos img').length === 1`));
   check('sending a file is not offered there', await O.js(`document.getElementById('fromPhone').hidden`));
