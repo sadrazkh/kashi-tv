@@ -58,6 +58,7 @@ $('pairForm').onsubmit = async (e) => {
   e.preventDefault();
   try {
     keepToken((await ask('pair', { code: latin($('code').value), name: $('phoneName').value })).token);
+    $('code').value = '';
     show();
   } catch (err) { toast(err instanceof Refused ? err.message : 'تلویزیون جواب نمی‌دهد'); }
 };
@@ -349,7 +350,7 @@ $('apk').onchange = async () => {
   x.open('POST', 'api/install/file'); x.setRequestHeader('Authorization', 'Bearer ' + token);
   x.onloadend = () => {
     let out = {}; try { out = JSON.parse(x.responseText); } catch { /* the line was cut */ }
-    toast(x.status === 200 ? 'روی تلویزیون «نصب» را بزن' : out.error || 'فایل نرسید'); $('apk').value = ''; refresh();
+    toast(x.status === 200 ? 'فایل رسید. اگر تلویزیون پرسید، «نصب» را بزن' : out.error || 'فایل نرسید'); $('apk').value = ''; refresh();
   };
   toast('فایل دارد می‌رود. این صفحه را نبند.'); x.send(file);
 };
@@ -506,10 +507,11 @@ async function refresh() {
 }
 
 function show() {
-  if (APP && !way.box) return way.find();
+  if (navigator.standalone === false) history.replaceState(null, '', location.pathname + (APP ? way.address(token) : token ? '#k=' + token : ''));
+  // without a code of the TV's there is nothing to pair with: it is looked for again
+  if (APP && !token && !(way.box && $('code').value)) return way.find();
   $('pair').hidden = !!token;
   $('app').hidden = !token;
-  if (navigator.standalone === false) history.replaceState(null, '', location.pathname + (APP ? way.address(token) : token ? '#k=' + token : ''));
   if (token) { go('home'); refresh(); }
 }
 

@@ -75,6 +75,8 @@ function serve() {
   await P.js(`go('home')`); await P.press('[data-key=home]');
 
   // ---- it opens with no internet at all
+  const icons = await P.js(`fetch('manifest.json').then((r) => r.json()).then((m) => Promise.all(m.icons.map((i) => fetch(i.src).then((r) => r.blob()).then(createImageBitmap).then((b) => b.width + 'x' + b.height === i.sizes)))).then((a) => a.every(Boolean), String)`);
+  check('its icons are there, so that it can be installed', icons === true, icons);
   check('all of it is kept on the phone', await P.js(`navigator.serviceWorker.ready.then(async () => { const c = await caches.open((await caches.keys())[0]); return (await c.keys()).length; })`) > 20);
   web.closeAllConnections(); await new Promise((r) => web.close(r));
   await P.js(`location.reload()`); await sleep(500);
@@ -111,6 +113,8 @@ function serve() {
   const S = await page(390, 844, 2, true, APP, `Object.defineProperty(navigator, 'standalone', { value: false }); localStorage.setItem('kashi-token', '${token}'); localStorage.setItem('kashi-box', '${JSON.stringify({ ip: home, print })}');`);
   check('Safari carries it in the address', (await S.js('location.hash')) === `#k=${token}-${home}-${print}`);
   check('and says how to keep the app', await S.sees(`!document.getElementById('install').hidden && !document.getElementById('installIos').hidden && !document.querySelector('link[rel=manifest]')`)); await S.shot('app-iphone.png');
+
+  await S.js(`forget()`); check('a phone the manager removed looks for the TV again', await S.sees(`!document.getElementById('scan').hidden && document.getElementById('pair').hidden && location.hash === ''`));
 
   // ---- the box's own page leads a phone that was paired there to the app
   const B = await page(390, 844, 2, true, `http://localhost:${SIM}/#k=${token}`);
