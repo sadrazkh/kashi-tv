@@ -53,7 +53,12 @@ function serve() {
   const { page } = chrome;
 
   // ---- the first time: the TV is found by the camera, and only a name is asked for
-  const P = await page(390, 844, 2, true, APP);
+  // what became of each line, for a failure to tell
+  const P = await page(390, 844, 2, true, APP, `window.pcs = []; { const R = RTCPeerConnection; window.RTCPeerConnection = class extends R { constructor(...a) { super(...a); pcs.push(this); } }; }`);
+  const lines = () => P.js(`(async () => { const out = [document.getElementById('toast')?.textContent, JSON.stringify(way.box), document.getElementById('code').value];
+    for (const p of pcs) { const s = [...(await p.getStats()).values()], c = Object.fromEntries(s.map((x) => [x.id, x])); out.push([p.connectionState, p.iceConnectionState, p.sctp?.transport?.state, p.sctp?.state,
+      ...s.filter((x) => x.type === 'candidate-pair').map((x) => { const l = c[x.localCandidateId] || {}, r = c[x.remoteCandidateId] || {}; return [l.address, l.port, l.networkType, '>', r.address, r.port, x.state, x.nominated, x.requestsSent, x.responsesReceived, x.bytesSent, x.bytesReceived].join(' '); })].join(' | ')); }
+    return out.join(' // '); })()`).catch(String);
   check('it opens and asks for the TV', await P.sees(`!document.getElementById('scan').hidden && document.getElementById('app').hidden && document.getElementById('pair').hidden`)); await P.shot('app-scan.png');
   await tv({ focus: 4 }); const { code } = await tv(), square = `https://sadrazkh.github.io/kashi-tv/#${code}-${home}-${print}`;
   if (jsqr) {
@@ -63,7 +68,7 @@ function serve() {
   } else await P.js(`take(way.read(${JSON.stringify(square)}))`);
   check('the TV is found', await P.sees(`!document.getElementById('pair').hidden && document.getElementById('scan').hidden && document.getElementById('code').closest('label').hidden`, 15)); await P.shot('app-name.png');
   await P.fill({ phoneName: 'مامان‌بزرگ' }); await P.press('#pairForm button');
-  check('it is paired, and the remote shows', await P.sees(`document.querySelectorAll('.tile').length === 4 && !document.getElementById('app').hidden && !state.vpn.error`));
+  check('it is paired, and the remote shows', await P.sees(`document.querySelectorAll('.tile').length === 4 && !document.getElementById('app').hidden && !state.vpn.error`), await lines());
   const token = await P.js(`localStorage.getItem('kashi-token')`);
   await P.press('.tile'); check('a tile opens its app', await until(async () => (await tv()).showing === 'YouTube'));
   await P.js(`go('keys')`); check('the TV shows on it', await P.sees(`!document.getElementById('live').hidden`)); await P.shot('app-live.png');

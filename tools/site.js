@@ -11,6 +11,7 @@ function site(out, jsqr) {
   for (const f of fs.readdirSync(remote)) if (!/^(link\.|index\.html)/.test(f)) fs.copyFileSync(path.join(remote, f), path.join(out, f));
   for (const f of fs.readdirSync(app)) if (!/\.html$|^sw\.js$/.test(f)) fs.copyFileSync(path.join(app, f), path.join(out, f));
   fs.copyFileSync(jsqr, path.join(out, 'jsqr.js'));
+  const terms = path.join(path.dirname(jsqr), '..', 'LICENSE'); if (fs.existsSync(terms)) fs.copyFileSync(terms, path.join(out, 'jsqr-license.txt'));
 
   let html = fs.readFileSync(path.join(remote, 'index.html'), 'utf8');
   const put = (before, what) => { if (html.split(before).length !== 2) throw new Error('index.html has no single ' + before); html = html.replace(before, () => what + before); };
@@ -24,7 +25,7 @@ function site(out, jsqr) {
 
   const files = fs.readdirSync(out).filter((f) => f !== 'sw.js' && f !== 'index.html').sort();
   const all = crypto.createHash('sha256'); for (const f of [...files, 'index.html']) all.update(f).update(fs.readFileSync(path.join(out, f)));
-  // pictures of the themes are many, and one is used: it is kept when it is first shown… by being here too, 1.5 MB in all
+  // all nine themes too, not a megabyte in all: one may be chosen while the phone has no internet
   fs.writeFileSync(path.join(out, 'sw.js'), own('sw.js').replace('kashi-VERSION', 'kashi-' + all.digest('hex').slice(0, 12)).replace('FILES = []', 'FILES = ' + JSON.stringify(['./', ...files])));
   return files;
 }

@@ -63,7 +63,7 @@ way.find = () => { $('pair').hidden = $('app').hidden = $('lost').hidden = true;
 
 /* ---------- no way to the TV ---------- */
 way.lost = (lost) => {
-  if (lost) $('lostWhy').textContent = way.away ? 'شاید باکس خاموش است یا اینترنت ندارد.' : 'وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد. اگر هست، شاید باکس خاموش است.';
+  if (lost) $('lostWhy').textContent = state?.install === 'دارد نصب می‌شود' ? 'تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.' : way.away ? 'شاید باکس خاموش است یا اینترنت ندارد.' : 'وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد. اگر هست، شاید باکس خاموش است.';
   if (lost === !$('lost').hidden || !token || !$('scan').hidden) return;
   $('lost').hidden = !lost; $('app').hidden = lost;
 };

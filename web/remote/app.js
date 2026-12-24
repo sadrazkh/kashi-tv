@@ -99,7 +99,7 @@ form('importForm', 'config', (v) => tell('vpn/import', { text: v }, 'روی تل
 
 /* ---------- the TV's picture: a finger on it is one on the TV, a stroke is the arrows ---------- */
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
-let looking = false, shot = 0, fieldId = 0;
+let looking = false, shot = 0, fieldId = 0, seen = false;
 async function look() {
   if (looking) return;
   looking = true;
@@ -115,7 +115,7 @@ async function look() {
   }
   looking = false; shot = 0; showLive(false);
 }
-function showLive(on) { $('live').hidden = !on; $('masthead').classList.toggle('live', on); }
+function showLive(on = seen) { seen = on; on &&= tab === 'keys'; $('live').hidden = !on; $('app').classList.toggle('live', on); }
 
 /** Where on the TV this is, from 0 to 1; null: beside the picture. */
 function onTv(e) {
@@ -341,7 +341,7 @@ $('apk').onchange = async () => {
   const file = $('apk').files[0]; if (!file) return;
   if (APP) {
     toast('فایل دارد می‌رود. این صفحه را نبند.');
-    try { const r = await way.request('install/file', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: file }); toast(r.ok ? 'روی تلویزیون «نصب» را بزن' : (await r.json()).error); }
+    try { const r = await way.request('install/file', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: file }); toast(r.ok ? 'فایل رسید. اگر تلویزیون پرسید، «نصب» را بزن' : (await r.json()).error); }
     catch { toast('فایل نرسید'); }
     $('apk').value = ''; return refresh();
   }
@@ -472,6 +472,7 @@ function go(name) {
   for (const t of ['home', 'keys', 'more']) $(t).hidden = t !== name;
   for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === name);
   if (name === 'more') loadMore();
+  showLive();
   if (name === 'keys') look();
 }
 document.querySelector('nav').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };

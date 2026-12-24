@@ -27,9 +27,12 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
 
     fun file(apk: InputStream, size: Long): String? {
         begin()?.let { return it }
-        return try { put(apk, size, "از گوشی می‌رسد", false); null }
-        catch (e: Exception) { "فایل کامل نرسید".also { said.value = it } }
-        finally { busy.set(false) }
+        val install = try { take(apk, size, "از گوشی می‌رسد", false) } catch (e: Exception) { busy.set(false); return "فایل کامل نرسید".also { said.value = it } }
+        thread(name = "install") {
+            // the phone gets its answer first: with Kashi's own file this process ends on the way
+            try { Thread.sleep(1_000); install() } catch (e: Exception) { Log.w("Installer", e); said.value = "نصب نشد" } finally { busy.set(false) }
+        }
+        return null
     }
 
     fun url(url: String, quiet: Boolean = false): String? {
@@ -40,7 +43,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
                 val c = follow(url)
                 if (c.responseCode != 200) said.value = "دانلود نشد: ${c.responseCode}"
                 else if ((c.contentType ?: "").startsWith("text/")) said.value = "این نشانی خود فایل نیست، یک صفحه است"
-                else c.inputStream.use { put(it, c.contentLengthLong, "دانلود می‌شود", quiet) }
+                else c.inputStream.use { take(it, c.contentLengthLong, "دانلود می‌شود", quiet) }.invoke()
             } catch (e: Exception) { said.value = "دانلود نشد. اینترنت باکس یا نشانی را نگاه کن." }
             finally { busy.set(false) }
         }
@@ -78,16 +81,18 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
         return if (busy.compareAndSet(false, true)) null else "یک نصب دیگر در راه است"
     }
 
-    private fun put(from: InputStream, size: Long, doing: String, quiet: Boolean) {
-        if (shell.known) ctx.externalCacheDir?.let { return byShell(from, size, doing, File(it, "install.apk")) }
-        write(from, size, doing, quiet)
+    /** Takes the whole file; the answer installs it. */
+    private fun take(from: InputStream, size: Long, doing: String, quiet: Boolean): () -> Unit {
+        val apk = if (shell.known) ctx.externalCacheDir?.let { File(it, "install.apk") } else null
+        if (apk == null) return write(from, size, doing, quiet)
+        try { apk.outputStream().use { copy(from, it, size, doing) } } catch (e: Exception) { apk.delete(); throw e }
+        said.value = "دارد نصب می‌شود"
+        return { byShell(apk) }
     }
 
-    /** Through the box's own ADB, which asks nothing on the TV. For Kashi itself this process ends on the way. */
-    private fun byShell(from: InputStream, size: Long, doing: String, apk: File) {
+    /** Through the box's own ADB, which asks nothing on the TV. */
+    private fun byShell(apk: File) {
         try {
-            apk.outputStream().use { copy(from, it, size, doing) }
-            said.value = "دارد نصب می‌شود"
             val there = "/data/local/tmp/kashi-install.apk"
             // the dots: a line that says nothing for some seconds is taken for a dead one
             val s = shell.run("(cp '${apk.path}' $there && pm install -r $there; rm -f $there) 2>&1 & while kill -0 $! 2>/dev/null; do echo .; sleep 2; done")
@@ -115,7 +120,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
         if (size > 0 && done < size) throw java.io.EOFException()
     }
 
-    private fun write(from: InputStream, size: Long, doing: String, quiet: Boolean) {
+    private fun write(from: InputStream, size: Long, doing: String, quiet: Boolean): () -> Unit {
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         if (size > 0) params.setSize(size)
@@ -128,9 +133,12 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
                     s.fsync(out)
                 }
             } catch (e: Exception) { s.abandon(); throw e }
-            said.value = "دارد نصب می‌شود"
+        }
+        said.value = "دارد نصب می‌شود"
+        return {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            s.commit(PendingIntent.getBroadcast(ctx, id, Intent(ctx, InstallReceiver::class.java).putExtra(QUIET, quiet), flags).intentSender)
+            val then = PendingIntent.getBroadcast(ctx, id, Intent(ctx, InstallReceiver::class.java).putExtra(QUIET, quiet), flags)
+            installer.openSession(id).use { it.commit(then.intentSender) }
         }
     }
 

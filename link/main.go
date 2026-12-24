@@ -190,6 +190,9 @@ func (s *server) read() error {
 		case b[0] >= 20 && b[0] <= 63: // DTLS
 			s.mu.Lock()
 			l := s.byAddr[from]
+			if l != nil {
+				l.to = from // a phone with two networks asks on both; it is answered on the one it speaks on
+			}
 			s.mu.Unlock()
 			if l != nil {
 				_, _ = l.in.Write(b, nil)

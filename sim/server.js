@@ -156,7 +156,7 @@ async function picture(q) {
     const now = look(); if (now !== box.seen) { box.seen = now; box.changed++; }
     const id = box.field ? box.field.id || 1 : 0;
     if (box.changed !== Number(q.get('after')) || id !== Number(q.get('field'))) return { status: 200, out: { n: box.changed, field: box.field, fieldId: id, dark: !!box.dark,
-      jpeg: box.dark ? '' : fs.readFileSync(path.join(WEB, `theme-${box.theme === 1 ? 9 : box.theme}.webp`)).toString('base64') } };
+      jpeg: box.dark ? '' : fs.readFileSync(box.theme === 9 ? path.join(__dirname, '../docs/images/tv-home.png') : path.join(WEB, `theme-${box.theme === 1 ? 9 : box.theme}.webp`)).toString('base64') } };
     await new Promise((r) => setTimeout(r, 100));
   }
   return { status: 200, out: { n: box.changed, field: box.field, fieldId: box.field ? box.field.id || 1 : 0, dark: !!box.dark, jpeg: '' } };

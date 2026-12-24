@@ -32,7 +32,7 @@ const kids = []; let relay, chrome;
   const old = await P.js(`localStorage.getItem('token')`);
   check('the QR address pairs', /^[0-9a-f]{64}$/.test(old), old);
   await P.sees(`document.querySelectorAll('.tile').length === 4`); await P.shot('phone-apps.png');
-  await P.js(`go('keys')`); await P.shot('phone-keys.png');
+  await P.js(`go('keys')`); check('without the picture there are the arrows', await P.js(`document.getElementById('pad').getBoundingClientRect().width > 200`));
   await T.js(`send({ focus: 4 })`); await until(async () => (await tv()).code);
   check('a later pairing does not', !(await tv()).ownerNext);
   await T.sees(`document.getElementById('owner')`); await T.press('#owner'); await until(async () => (await tv()).ownerNext);
@@ -97,7 +97,17 @@ const kids = []; let relay, chrome;
   // ---- the TV's picture on the phone, a finger on it, and writing
   await I.js(`go('keys')`);
   check('the TV shows on the phone', await I.sees(`!document.getElementById('live').hidden && document.getElementById('live').naturalWidth > 900`));
-  await I.shot('phone-live.png');
+  await I.js(`document.getElementById('toast').hidden = true`); await I.shot('phone-live.png');
+  // everything one steers with is there at once: on a small iPhone in its browser, an older one's app, and any of them turned sideways
+  for (const [w, h] of [[375, 548], [320, 568], [375, 667], [390, 664], [844, 390], [667, 331]]) {
+    await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150);
+    const out = await I.js(`(() => { const at = (q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return r.width < 40 || r.top < -1 || r.bottom > innerHeight + 1 || r.left < -1 || r.right > innerWidth + 1 || !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) ? q + ' ' + [r.left, r.top, r.right, r.bottom].map(Math.round) : ''; };
+      return ['#live', '#back', '#write', '#strip [data-key=home]', '#strip [data-key=volup]', 'nav [data-tab=home]', ...(innerWidth > innerHeight ? [] : ['#pad [data-key=up]', '#pad [data-key=ok]', '#pad [data-key=down]'])].map(at).filter(Boolean).join('; '); })()`);
+    check(`all of it is on a ${w}×${h} screen`, !out, out); await I.shot(`keys-${w}x${h}.png`, process.env.SHOTS);
+  }
+  await I.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await I.js(`go('home')`); check('the other pages are without it', await I.js(`document.getElementById('live').hidden`));
+  await I.js(`go('keys')`); check('and it is back at once', await I.js(`!document.getElementById('live').hidden`));
   const finger = (dx, dy) => I.js(`{ const l = document.getElementById('live'), r = l.getBoundingClientRect(), k = Math.min(r.width / l.naturalWidth, r.height / l.naturalHeight), x = r.left + r.width / 2 + l.naturalWidth * k / 4, y = r.top + r.height / 2;
     l.setPointerCapture = () => {}; const go = (t, a, b) => l.dispatchEvent(new PointerEvent(t, { clientX: a, clientY: b, pointerId: 1, bubbles: true })); go('pointerdown', x, y); go('pointermove', x + ${dx}, y + ${dy}); go('pointerup', x + ${dx}, y + ${dy}); }`);
   await finger(0, 0); const at = await until(async () => (await tv()).tapped);

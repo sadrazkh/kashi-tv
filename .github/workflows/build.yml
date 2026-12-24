@@ -5,6 +5,7 @@ name: build
 #   git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1    → a pre-release (the name has a "-")
 #   git tag v0.1.0        && git push origin v0.1.0           → a release
 # A release made by hand on GitHub's page makes its tag too, and gets its files the same way.
+# The phones' app (web/app) goes out with each version too: the branch gh-pages, which GitHub Pages serves.
 on:
   push:
     branches: ['**', '!ci-shots']
@@ -174,6 +175,61 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: kashi-relay, path: out, if-no-files-found: error }
 
+  # The phones' app and its straight line to the box, in Chrome; and the app's page as it goes out.
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.26', cache: false }
+      - name: Build the link
+        working-directory: link
+        run: |
+          set -o pipefail
+          { go vet . && go build -race -o ../kashilink . ; } 2>&1 | tee "$RUNNER_TEMP/go.log"
+      - name: The line
+        run: node tests/line.js ./kashilink
+      # reads a QR code where the phone's browser cannot
+      - name: Fetch jsQR
+        run: |
+          curl -fsSLo jsqr.tgz https://registry.npmjs.org/jsqr/-/jsqr-1.4.0.tgz
+          echo "$(printf %s 'dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==' | base64 -d | xxd -p -c 200)  jsqr.tgz" | sha512sum -c
+          mkdir -p jsqr && tar -xzf jsqr.tgz -C jsqr --strip-components=1
+      - name: The app
+        run: node tests/app.js jsqr/dist/jsQR.js ./kashilink
+      - name: Make its page
+        run: node tools/site.js site jsqr/dist/jsQR.js
+      - uses: actions/upload-artifact@v4
+        with: { name: site, path: site, if-no-files-found: error }
+      - name: Say what went wrong
+        if: failure()
+        run: |
+          t="$(tail -c 6000 "$RUNNER_TEMP/go.log" || true)"; t="${t//'%'/%25}"; echo "::error title=Go::${t//$'\n'/%0A}"
+
+  # The same line in an iPhone's own Safari. GitHub has few Macs and one may be waited for long: nothing waits for this.
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.26', cache: false }
+      - name: An iPhone
+        run: |
+          id="$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; a=[(k,x) for k in sorted(d) for x in d[k] if 'iOS' in k and x['name'].startswith('iPhone')]; k,x=a[-1]; print(x['udid'], k.split('.')[-1], x['name'])")"
+          echo "::notice title=iPhone::$id"; echo "PHONE=${id%% *}" >> "$GITHUB_ENV"
+          xcrun simctl boot "${id%% *}"
+      - name: Build the link
+        working-directory: link
+        run: go build -o ../kashilink .
+      - name: Wait for it
+        run: xcrun simctl bootstatus "$PHONE" -b
+      - name: Safari
+        run: node tests/line.js ./kashilink ios
+
   # The real app on Android TV: an old box's Android, a middle one, and one with real key presses.
   device:
     needs: android
@@ -224,7 +280,7 @@ jobs:
   # Runs no build tool and holds no key.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, device, page]
+    needs: [android, device, page, app]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -257,3 +313,21 @@ jobs:
           } > notes.md
           pre=(); case "$TAG" in *-*) pre=(--prerelease) ;; esac
           gh release create "$TAG" out/* --verify-tag --title "کاشی ${TAG#v}" --notes-file notes.md --generate-notes "${pre[@]}"
+
+  # The address on every TV's QR code. One page for all boxes: it goes by what each box says it can do.
+  site:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: site, path: site }
+      - name: Push it
+        run: |
+          cd site && touch .nojekyll && git init -q -b gh-pages
+          git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A && git commit -qm "$GITHUB_REF_NAME"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" gh-pages

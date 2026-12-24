@@ -4,8 +4,9 @@
 // adb must see exactly one device. The runner is 10.0.2.2 to an emulator: the VPN's far end (a small
 // SOCKS server) and the relay of another city run here.
 const { execFile, execFileSync } = require('child_process');
-const fs = require('fs'), net = require('net'), path = require('path');
+const fs = require('fs'), net = require('net'), path = require('path'), dgram = require('dgram'), http = require('http'), os = require('os');
 const { createRelay } = require('../relay/server.js');
+const { browser } = require('./chrome.js');
 const [apk, shots = 'shots'] = process.argv.slice(2);
 fs.mkdirSync(shots, { recursive: true });
 const PKG = 'ir.kashi.tv', KEYS = `${PKG}/${PKG}.RemoteKeys`;
@@ -71,7 +72,44 @@ async function goesDown(what, pkg) {
   note(`${what}: ${from} → ${to} with ${said.length}`);
   check(what, from && to && from !== to && said.every((s) => s === 200), `${from} → ${to}, answers ${said}, top ${top()}`);
 }
-const forward = () => { adb('forward', 'tcp:18765', 'tcp:8765'); quiet(() => adb('emu', 'redir', 'add', 'tcp:18766:8765')); };
+const forward = () => { adb('forward', 'tcp:18765', 'tcp:8765'); quiet(() => adb('emu', 'redir', 'add', 'tcp:18766:8765')); quiet(() => adb('emu', 'redir', 'add', 'udp:18767:8766')); };
+
+/** The phones' app in a real Chrome, with nothing but its line: the emulator lends its port to this machine alone, so it is passed on. */
+const LINE = 18768, PAGE = 18769, home = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
+let chrome = null, phone = null;
+async function openPhone() {
+  const ways = new Map(), here = dgram.createSocket('udp4');
+  here.on('message', (m, from) => {
+    const k = from.address + ' ' + from.port;
+    if (!ways.has(k)) { const w = dgram.createSocket('udp4'); w.on('error', () => {}); w.on('message', (a) => here.send(a, from.port, from.address)); ways.set(k, w); }
+    ways.get(k).send(m, 18767, '127.0.0.1');
+  });
+  here.bind(LINE);
+  http.createServer((q, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(`<!DOCTYPE html><script>${fs.readFileSync(path.join(__dirname, '../web/app/line.js'), 'utf8')}</script>`); }).listen(PAGE);
+  chrome = await browser(9401, shots); phone = await chrome.page(390, 844, 1, true, `http://localhost:${PAGE}/`);
+}
+/** Runs in that page; [line] there stays open between two of these. */
+const onPhone = (code) => phone.js(`(async () => { const ask = async (p) => { const r = await line.call('api/' + p, { headers: { Authorization: 'Bearer ${token}' } }); return r.json(); }; ${code} })().catch((e) => 'no: ' + e.message)`);
+const openLine = (print) => onPhone(`window.line?.close(); const t = performance.now(); window.line = await Line.open({ hosts: ['${home}'], port: ${LINE}, print: '${print}' }, 12); const s = await ask('state'); return s.tiles ? Math.round(performance.now() - t) : JSON.stringify(s);`);
+
+/** The width and height a JPEG says it has; null: it is none. */
+function jpegSize(b) {
+  if (b.readUInt16BE(0) !== 0xffd8) return null;
+  for (let i = 2; i < b.length - 9; i += 2 + b.readUInt16BE(i + 2)) if (b[i] === 0xff && b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+  return null;
+}
+const look = (after = 0, field = 0) => ask(`screen?after=${after}&field=${field}`, null, BOX, token, 40);
+/** The picture after the last one that moved by itself. */
+async function still() {
+  let r = await look();
+  for (let i = 0; i < 12; i++) { const next = look(r.n, r.fieldId), got = await Promise.race([next, sleep(1500)]); if (!got) return { r, next }; r = got; }
+  return { r, next: look(r.n, r.fieldId) };
+}
+/** A finger on the phone's picture, at the middle of what the TV has there. */
+async function touch(node) {
+  const [w, h] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number), [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number);
+  return ask('tap', { x: (x1 + x2) / 2 / w, y: (y1 + y2) / 2 / h });
+}
 
 /** The VPN's far end: SOCKS5 without a password; every address answers "hello from <host>". */
 const reached = [];
@@ -183,6 +221,43 @@ const socks = net.createServer((c) => {
   const v0 = (await state()).volume; await ask('key', { key: v0.level < v0.max ? 'volup' : 'voldown' });
   check('volume moves', v0.fixed || await until(async () => (await state()).volume.level !== v0.level, 5), JSON.stringify(v0));
 
+  // ---- the TV's picture on the phone, and a finger on it
+  await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
+  check('the box can show its screen', (await state()).screen === true);
+  {
+    let { r, next } = await still();
+    const jpeg = Buffer.from(r.jpeg || '', 'base64'), size = jpeg.length > 100 && jpegSize(jpeg);
+    check('the phone gets the TV\'s picture', size && Math.abs(size[0] / size[1] - 16 / 9) < 0.02, JSON.stringify({ ...r, jpeg: jpeg.length, size }));
+    if (size) fs.writeFileSync(path.join(shots, `${sdk}-phone.jpg`), jpeg);
+    const times = [];
+    for (const key of ['right', 'left', 'right', 'left']) {
+      const t = Date.now(); await ask('key', { key }); const moved = await next; if (moved.n !== r.n) times.push(Date.now() - t);
+      ({ r, next } = await still());
+    }
+    next.catch(() => {});
+    note(`picture ${size && size.join('x')}, ${Math.round(jpeg.length / 1024)} KB; after a key it came in ${times.join(', ')} ms`);
+    check('a key is seen on it', times.length === 4 && Math.min(...times) < 3000, times.join());
+  }
+  const tile = (await screen()).nodes.find((d) => /تنظیمات تلویزیون/.test(d.text)); await until(async () => (await state()).keys, 15);
+  check('a finger on a tile opens it', tile && (await touch(tile)).status === 200 && await until(() => top().startsWith(app.pkg)), top());
+  check('nobody writes where there is no place for it', (await ask('text', { text: 'x' })).status === 409 && (await look()).field === null);
+  check('a finger beside the TV is refused', (await ask('tap', { x: 1.2, y: 0.5 })).status === 400);
+  await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
+
+  // ---- the straight line, as the phones' app takes it
+  const me = (await until(async () => { const a = (await state()).app; return a?.here && a; }, 10)) || {}, print = (me.here || '').split('-')[1] || '';
+  check('the box tells its address and certificate', /^\d+\.\d+\.\d+\.\d+-[0-9a-f]{64}$/.test(me.here) && /^https:/.test(me.url), JSON.stringify(me));
+  const byLine = LAN !== BOX;
+  if (byLine) {
+    await openPhone();
+    const ms = await openLine(print); check('the app reaches the box by the straight line', typeof ms === 'number', ms); note(`the straight line opened in ${ms} ms`);
+    check('the picture comes on it', (await onPhone(`return (await ask('screen?after=0&field=0')).jpeg.length`)) > 2000);
+  }
+
+  // ---- the nightly update
+  check('it is on, and the manager may turn it off', (await state()).autoUpdate === true && (await ask('update/auto', { on: false })).status === 200 && (await state()).autoUpdate === false);
+  await ask('update/auto', { on: true });
+
   // ---- a message over another app
   await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
   await ask('message', { text: 'قرصت را خوردی؟' });
@@ -231,6 +306,16 @@ const socks = net.createServer((c) => {
   await sleep(2500); shot('import');
   check('and asks on the TV', await tap(/^(افزودن|Add)$/), (await screen()).text);
   check('the config is there', await until(async () => (await state()).vpn.config), JSON.stringify((await state()).vpn));
+  // ---- writing: IRNetFree's own list has a place to search in
+  const search = (await screen()).nodes.find((d) => /EditText/.test(d.class)); await until(async () => (await state()).keys, 15);
+  if (check('there is a place to write in', search, (await screen()).text)) {
+    await touch(search);
+    let f = await until(async () => { const r = await look(0, 0); return r.field && r; }, 15);
+    check('the phone is told of it', f, JSON.stringify(f)); shot('field');
+    check('what the phone writes is there', (await ask('text', { text: 'سلام دنیا' })).status === 200 && await until(async () => (f = await look(0, 0)).field?.text === 'سلام دنیا', 10), JSON.stringify(f?.field)); shot('written');
+    const enter = await ask('key', { key: 'enter' }); check('its last key is pressed', sdk < 30 ? enter.status === 409 : enter.status === 200, JSON.stringify(enter));
+    await ask('text', { text: '' });
+  }
   await ask('key', { key: 'home' });
   sh(`appops set ${PKG} ACTIVATE_VPN allow`);
   await ask('vpn', { on: true });
@@ -241,6 +326,11 @@ const socks = net.createServer((c) => {
     check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from kashi.test'), 15), reached.slice(-5).join());
     let ok = 0; for (let i = 0; i < 20; i++) if ((await ask('state', null, LAN).catch(() => ({}))).status === 200) ok++;
     check('the phone keeps its connection while the VPN is on', ok === 20, ok + ' of 20');
+    if (byLine) {
+      const same = await onPhone(`if (!line.up) return 'gone'; for (let i = 0; i < 20; i++) if ((await ask('state')).vpn.state !== 'connected') return 'no answer'; return 'ok'`);
+      check('the app\'s line outlives the VPN\'s start', same === 'ok', same);
+      const ms = await openLine(print); check('and a new one opens beside the VPN', typeof ms === 'number', ms);
+    }
     check('so does a phone in another city', (await ask('state', null, outside)).status === 200);
   }
 
@@ -248,9 +338,10 @@ const socks = net.createServer((c) => {
   const updated = () => (sh(`dumpsys package ${PKG}`).match(/lastUpdateTime=(.*)/) || [])[1], was = updated();
   const sent = await ask('install/file', fs.readFileSync(apk), LAN, token, 120);
   check('an APK is taken', sent.status === 200, JSON.stringify(sent));
-  // from Android 12 on an app may bring itself up to date without the question
-  if (sdk < 31) { const yes = await tap(/^(install|update)$/i); if (!yes) shot('install'); check('Android asks on the TV', yes, (await screen()).text); }
-  check('it is installed', await until(() => updated() !== was, 60), JSON.stringify((await state().catch(() => ({}))).install));
+  // by the box's own ADB nothing is asked on the TV; without it Android 11 and older ask
+  const alone = await until(() => updated() !== was, 90);
+  if (!alone) { shot('install'); note('it asks: ' + (await screen()).text.slice(0, 200)); await tap(/^(install|update)$/i); }
+  check('it is installed, and nothing is asked', alone, JSON.stringify((await state().catch(() => ({}))).install) + ' ' + quiet(() => sh('logcat -d -s Installer ShellKeys').slice(-400)));
   check('and Kashi is back by itself', await until(async () => (await state()).status === 200, 60));
   check('with its VPN', await until(async () => (await state()).vpn.state === 'connected', 60), JSON.stringify((await state()).vpn));
   fs.writeFileSync(path.join(shots, `${sdk}-log-1.txt`), quiet(() => adb('logcat', '-d', '-t', '6000', '*:I')));
@@ -266,10 +357,11 @@ const socks = net.createServer((c) => {
   check('the keys work', await until(async () => (await state()).keys, 40));
   check('the VPN comes back by itself', await until(async () => (await state()).vpn.state === 'connected', 120), JSON.stringify((await state()).vpn));
   check('the relay comes back by itself', await until(async () => (await ask('state', null, outside)).status === 200, 60));
+  if (byLine) { const ms = await until(async () => { const m = await openLine(print); return typeof m === 'number' && m; }, 20); check('the app finds it again, with the same certificate', ms); }
   await sleep(1500); shot('after-restart');
 })().catch((e) => { check('the run finished', false, e.stack); shot('stopped'); })
   .finally(() => {
     const crash = quiet(() => adb('logcat', '-b', 'crash', '-d')).split('\n').filter((l) => /AndroidRuntime|libc|DEBUG/.test(l)).join('\n');
     check('nothing of ours crashed', !crash.includes(PKG), crash.slice(crash.indexOf(PKG) - 200));
     fs.writeFileSync(path.join(shots, `${sdk}-result.txt`), results.join('\n') + '\n');
-    fs.writeFileSync(path.join(shots, `${sdk}-log.txt`), quiet(() => adb('logcat', '-d', '-t', '3000'))); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0); });
+    fs.writeFileSync(path.join(shots, `${sdk}-log.txt`), quiet(() => adb('logcat', '-d', '-t', '3000'))); chrome?.close(); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0); });
