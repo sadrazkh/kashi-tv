@@ -253,7 +253,9 @@ jobs:
           cd shots && git init -q -b ci-shots
           git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -A && git commit -qm "${{ github.sha }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-shots
+          # a branch's run and a tag's may come here at the same moment, and only one of them gets in
+          for i in 1 2 3 4; do git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-shots && exit 0; sleep $((i * 7)); done
+          exit 1
 
   # Runs no build tool and holds no key.
   release:

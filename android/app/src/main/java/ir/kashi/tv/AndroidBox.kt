@@ -115,14 +115,17 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
      */
     private fun lookForField() {
         if (!looking.compareAndSet(false, true)) return
+        fun find() = RemoteKeys.live?.takeIf { HomeActivity.live == null }?.field()
+        field = find()                                      // the first answer knows it already
         thread(name = "field") {
             try {
-                do {
-                    val f = RemoteKeys.live?.takeIf { HomeActivity.live == null }?.field()
-                    if (fieldId(f) != fieldId()) { field = f; parts.screen.wake() }
+                while (true) {
                     Thread.sleep(300)
-                } while (parts.screen.wanted())
-            } finally { field = null; looking.set(false) }
+                    if (!parts.screen.wanted()) break
+                    val f = find()
+                    if (fieldId(f) != fieldId()) { field = f; parts.screen.wake() }
+                }
+            } finally { looking.set(false) }
         }
     }
 
