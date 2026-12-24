@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -253,6 +254,8 @@ private val gardenTiles = listOf(0xffffe0d5, 0xffffe8ac, 0xffcbecda, 0xffdce7f3,
     BoxWithConstraints(Modifier.fillMaxSize().background(look.base), contentAlignment = Alignment.Center) {
         val scale = minOf(maxWidth.value / 960f, maxHeight.value / 540f)
         val density = LocalDensity.current
+        // in here and a frame later: what is inside BoxWithConstraints is made after the effects outside it have run
+        LaunchedEffect(tiles, id) { repeat(10) { withFrameNanos { }; if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
         CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.15f))) {
             Box(Modifier.size(960.dp, 540.dp)) {
                 if (id != 1) assetBitmap("theme-$id.webp", true)?.let {
@@ -317,7 +320,6 @@ private val gardenTiles = listOf(0xffffe0d5, 0xffffe8ac, 0xffcbecda, 0xffdce7f3,
             }
         }
     }
-    LaunchedEffect(tiles, id) { runCatching { first.requestFocus() } }
 }
 
 @Composable private fun HomeButton(box: AndroidBox, tile: Tile?, id: Int, look: Look, connect: Boolean,

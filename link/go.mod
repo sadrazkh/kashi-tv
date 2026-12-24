@@ -1,0 +1,12 @@
+module github.com/sadrazkh/kashi-tv/link
+
+go 1.24.0
+
+require (
+	github.com/pion/datachannel v1.6.4
+	github.com/pion/dtls/v3 v3.1.16
+	github.com/pion/logging v0.2.4
+	github.com/pion/sctp v1.12.3
+	github.com/pion/stun/v4 v4.0.1
+	github.com/pion/transport/v5 v5.1.7
+)

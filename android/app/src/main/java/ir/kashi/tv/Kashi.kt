@@ -47,7 +47,7 @@ object Kashi {
         /** Keep the saved and visible choices in step even when two owners change them at once. */
         @Synchronized fun saveTheme(id: Int) {
             require(id in Api.THEMES)
-            prefs.edit().putInt("theme", id).apply()
+            prefs.edit().putInt("theme", id).commit()          // the power may go the next moment
             activeTheme.value = id
         }
 
