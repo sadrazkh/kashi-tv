@@ -69,7 +69,7 @@ function serve() {
   check('the TV is found', await P.sees(`!document.getElementById('pair').hidden && document.getElementById('scan').hidden && document.getElementById('code').closest('label').hidden`, 15)); await P.shot('app-name.png');
   await P.fill({ phoneName: 'مامان‌بزرگ' }); await P.press('#pairForm button');
   check('it is paired, and the remote shows', await P.sees(`document.querySelectorAll('.tile').length === 4 && !document.getElementById('app').hidden && !state.vpn.error`), await lines());
-  const token = await P.js(`localStorage.getItem('kashi-token')`);
+  const first = await P.js(`localStorage.getItem('kashi-token')`);
   await P.press('.tile'); check('a tile opens its app', await until(async () => (await tv()).showing === 'YouTube'));
   await P.js(`go('keys')`); check('the TV shows on it', await P.sees(`!document.getElementById('live').hidden`)); await P.shot('app-live.png');
   await P.js(`go('home')`); await P.press('[data-key=home]');
@@ -94,7 +94,15 @@ function serve() {
   // ---- the same TV at another address: the square again, with no new pairing
   await P.js(`way.keep({ ...way.box, ip: '192.0.2.7' })`); if (link) await line.stop();
   await P.js(`take(way.read(${JSON.stringify(square)}))`); if (link) await line.start();
-  check('scanned again, it only takes the new address', await P.sees(`!document.getElementById('app').hidden && way.box.ip === '${home}' && way.line?.up`, 20) && (await P.js(`localStorage.getItem('kashi-token')`)) === token);
+  check('scanned again, it only takes the new address', await P.sees(`!document.getElementById('app').hidden && way.box.ip === '${home}' && way.line?.up`, 20) && (await P.js(`localStorage.getItem('kashi-token')`)) === first);
+
+  // ---- told on the TV to be the manager, it pairs once more
+  if ((await tv()).code) await tv({ key: 'back' }); await tv({ key: 'home' }); const { code: second } = await tv({ focus: 4 }); await tv({ ownerNext: true });
+  await P.js(`take(way.read(${JSON.stringify(square.replace('#' + code, '#m' + second))}))`);
+  check('to become the manager it pairs again', await P.sees(`!document.getElementById('pair').hidden`));
+  await P.fill({ phoneName: 'صدرا' }); await P.press('#pairForm button');
+  const token = await P.sees(`document.getElementById('pair').hidden && state?.owner && localStorage.getItem('kashi-token') !== '${first}' && localStorage.getItem('kashi-token')`);
+  check('and is it', token);
 
   // ---- from another city, by the relay
   relay = createRelay({ key: KEY, web: path.join(root, 'web', 'remote') }).listen(RELAY);
@@ -114,6 +122,9 @@ function serve() {
   check('Safari carries it in the address', (await S.js('location.hash')) === `#k=${token}-${home}-${print}`);
   check('and says how to keep the app', await S.sees(`!document.getElementById('install').hidden && !document.getElementById('installIos').hidden && !document.querySelector('link[rel=manifest]')`)); await S.shot('app-iphone.png');
 
+  // an iPhone's icon always opens at the address it was made with
+  await I.js(`keepToken('${'0'.repeat(64)}')`); await I.js(`location.reload()`); await sleep(400);
+  check('an icon made before a new pairing does not bring the old key back', await I.sees(`document.readyState === 'complete' && location.hash.includes('${token}') && localStorage.getItem('kashi-token') !== '${token}'`));
   await S.js(`forget()`); check('a phone the manager removed looks for the TV again', await S.sees(`!document.getElementById('scan').hidden && document.getElementById('pair').hidden && location.hash === ''`));
 
   // ---- the box's own page leads a phone that was paired there to the app

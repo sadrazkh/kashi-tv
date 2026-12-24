@@ -5,6 +5,8 @@ window.way = new class {
   #opening = null;
   #tryAt = 0;
   line = null;
+  /** When the phone came back to this page: what was asked before that is lost, and says nothing of the TV. */
+  woke = 0;
   /** Requests go by the relay now. */
   away = false;
   /** The box this app belongs to: { print, ip, away }. */
@@ -15,7 +17,7 @@ window.way = new class {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { left = Date.now(); return; }
       // a phone lets a page's lines die while it sleeps, and tells the page much later
-      if (Date.now() - left > 4000) { this.line?.close(); this.#tryAt = 0; }
+      if (Date.now() - left > 4000) { this.woke = Date.now(); this.line?.close(); this.#tryAt = 0; }
     });
     window.addEventListener('online', () => { this.#tryAt = 0; });
   }
@@ -56,11 +58,14 @@ window.way = new class {
     try { return await line.call('api/' + path, opts); } finally { clearTimeout(timer); }
   }
 
-  /** What an address or a QR code says: { code | token, ip, print }, { page }: an older box's own page, or null. */
+  /**
+   * What an address or a QR code says: { code | token, ip, print }, { page }: an older box's own page, or null.
+   * manager: the TV was told to make the next phone one, so this one pairs though it is paired already.
+   */
   read(text) {
-    const m = /#(?:(\d{6})|k=([0-9a-f]{64}))-((?:\d{1,3}\.){3}\d{1,3})-([0-9a-f]{64})$/.exec(text);
-    if (m) return { code: m[1], token: m[2], ip: m[3], print: m[4] };
-    return /^http:\/\/[\d.]+:8765\/#\d{6}$/.test(text) ? { page: text } : null;
+    const m = /#(?:(m?)(\d{6})|k=([0-9a-f]{64}))-((?:\d{1,3}\.){3}\d{1,3})-([0-9a-f]{64})$/.exec(text);
+    if (m) return { manager: !!m[1], code: m[2], token: m[3], ip: m[4], print: m[5] };
+    return /^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+:8765\/#\d{6}$/.test(text) ? { page: text } : null;
   }
   /** The address that opens this app as this phone's own, wherever it is kept. */
   address(token) { return this.box && token ? `#k=${token}-${this.box.ip}-${this.box.print}` : ''; }

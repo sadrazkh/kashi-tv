@@ -10,7 +10,7 @@ function take(p) {
   way.keep({ ...(same && way.box), ip: p.ip, print: p.print });
   $('code').value = p.code || ''; $('scan').hidden = true;
   // the TV this phone is already paired with has only moved to another address
-  if (p.token) keepToken(p.token); else if (!same) keepToken(null);
+  if (p.token) { keepToken(p.token); localStorage.setItem('kashi-came', p.token); } else if (!same || p.manager) keepToken(null);
   show();
   if (!token) $('phoneName').focus();
 }
@@ -98,13 +98,18 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = had; });
 }
 
-window.addEventListener('hashchange', () => { const p = way.read(location.href); if (p && p.token !== token) take(p); });
-
 /* ---------- the start ---------- */
-{
+/** Takes what this page's address says, if it is news. */
+function arrived() {
   const p = way.read(location.href);
+  // the address of an iPhone's icon stays as it was made, while the box may have moved since, or this phone been paired anew
+  if (!p || p.page || (p.token && (p.token === localStorage.getItem('kashi-came') || p.token === token))) return false;
+  if (token && way.box.print !== p.print && !confirm('این لینک مال تلویزیون دیگری است. به‌جای تلویزیون خودت به آن وصل شوم؟')) return false;
+  take(p); return true;
+}
+{
   // what was last seen is there at once; the box's word follows
   try { state = token && JSON.parse(localStorage.getItem('kashi-state')); if (state) { drawTheme(); drawTiles(); } } catch { state = null; }
-  // the address of an iPhone's icon stays as it was made, while the box may have moved since
-  if (p && !(p.token && p.token === token && way.box?.print === p.print)) take(p); else show();
+  if (!arrived()) show();
 }
+window.addEventListener('hashchange', arrived);

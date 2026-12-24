@@ -186,8 +186,9 @@ $('textForm').onsubmit = async (e) => {
 const room = window.visualViewport;
 room?.addEventListener('resize', () => {
   document.documentElement.style.setProperty('--room', room.height + 'px');
-  document.documentElement.toggleAttribute('data-typing', document.activeElement === $('text') && room.height < screen.height - 180);
-  window.scrollTo(0, 0);
+  const typing = document.activeElement === $('text') && room.height < screen.height - 180;
+  document.documentElement.toggleAttribute('data-typing', typing);
+  if (typing || room.height > innerHeight - 50) window.scrollTo(0, 0);
 });
 
 /* ---------- icons and photos (an <img> cannot carry the token) ---------- */
@@ -496,7 +497,7 @@ async function refresh() {
     $('status').textContent = trouble();
     look();
   } catch (e) {
-    if (e instanceof Refused) return;
+    if (e instanceof Refused || Date.now() - way.woke < 1000) return;
     misses++;
     if (APP) return way.lost(true);
     if (misses < 2) return;

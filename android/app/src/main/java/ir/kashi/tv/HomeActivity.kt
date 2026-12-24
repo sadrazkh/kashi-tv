@@ -465,7 +465,8 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
             }
         }
         Spacer(Modifier.width(40.dp))
-        val qr = remember(url, code, here) { url?.let { qr(if (here != null) "${Link.SITE}#$code-$here" else "$it#$code") } }
+        val again = owner && pairing.devices().isNotEmpty()          // a phone that is paired already pairs once more, to be the manager
+        val qr = remember(url, code, here, again) { url?.let { qr(if (here != null) "${Link.SITE}#${if (again) "m" else ""}$code-$here" else "$it#$code") } }
         if (qr != null) Image(qr.asImageBitmap(), "QR", Modifier.size(340.dp).clip(TV_SHAPE).background(Color.White).padding(10.dp), filterQuality = FilterQuality.None)
     }
 }
