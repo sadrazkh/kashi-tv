@@ -52,7 +52,7 @@ class RemoteKeys : AccessibilityService() {
             val shown = rootInActiveWindow?.packageName?.toString()
             if (live !== this) return@postDelayed
             if (shown == null) { if (tries > 0) onward(tries - 1) }
-            else if (shown in others && !Kashi.of(this).box.isHome())
+            else if (shown in others && !Kashi.left && !Kashi.of(this).box.isHome())
                 runCatching { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }, 350)
     }
@@ -170,7 +170,7 @@ class RemoteKeys : AccessibilityService() {
     }
 
     companion object {
-        private val SETTINGS = setOf("com.android.settings", "com.android.tv.settings")
+        val SETTINGS = setOf("com.android.settings", "com.android.tv.settings")
         /** Whether the running service may see the screen. */
         val canLook get() = Build.VERSION.SDK_INT >= 30 && live != null
         val REAL_KEYS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU

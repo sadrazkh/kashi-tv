@@ -462,6 +462,9 @@ async function share(code) {
 }
 
 $('vpnScreen').onclick = () => tell('setup', { what: 'vpn' }, 'روی تلویزیون باز شد');
+$('leave').onclick = () => tell('setup', { what: 'leave' }, 'صفحه‌ی خود باکس آمد');
+$('tvSettings').onclick = () => tell('setup', { what: 'settings' }, 'روی تلویزیون باز شد');
+$('remove').onclick = () => { if (confirm('کاشی از باکس حذف شود؟ کانفیگ فیلترشکن، کاشی‌ها، عکس‌ها و گوشی‌های وصل‌شده هم پاک می‌شوند.')) tell('setup', { what: 'remove' }, 'روی تلویزیون تأیید کن'); };
 $('vpnSwitch').onclick = async () => { await tell('vpn', { on: !state.vpn.wanted }); refresh(); };
 
 /* ---------- screens ---------- */

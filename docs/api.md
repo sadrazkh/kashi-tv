@@ -24,7 +24,7 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | `POST /api/vpn/import` | `text` (روی تلویزیون تأیید می‌خواهد) | مدیر |
 | `POST /api/vpn/bypass` | `pkg`, `bypass` | مدیر |
 | `POST /api/tiles` | `tiles`: `[{kind: app یا link یا photos, label, target, color}]`، حداکثر ۵ | مدیر |
-| `POST /api/setup` | `what`: `keys`، `home`، `vpn`، یا `auto` (همه از راه ADB، تا یک دقیقه) | مدیر |
+| `POST /api/setup` | `what`: `keys`، `home`، `vpn`، `settings` (تنظیمات تلویزیون)، `leave` (صفحه‌ی خود باکس؛ تا «خانه»ی گوشی، باز کردن کاشی یا روشن شدن بعدی)، `remove` (حذف کاشی، با سؤال روی تلویزیون)، یا `auto` (همه از راه ADB، تا یک دقیقه) | مدیر |
 | `POST /api/install` | `url` فایل APK؛ حالش در `state.install` | مدیر |
 | `POST /api/install/file` | بدنه خود APK است | مدیر، فقط در خانه |
 | `POST /api/update` | تازه‌ترین نسخه‌ی نهایی کاشی | مدیر |

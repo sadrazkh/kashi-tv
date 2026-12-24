@@ -116,7 +116,7 @@ async function api(method, url, token, o, body) {
       box.tiles = o.tiles;
       box.focus = Math.min(box.focus, box.tiles.length);
       return OK;
-    case 'POST /api/setup': if (o.what === 'auto') { box.keys = box.home = box.setup = true; return OK; } box.showing = 'تنظیمات'; if (o.what === 'keys' || o.what === 'home') box[o.what] = true; return OK;
+    case 'POST /api/setup': if (o.what === 'auto') { box.keys = box.home = box.setup = true; return OK; } box.showing = { leave: 'صفحه‌ی خود باکس', remove: 'حذف کاشی؟' }[o.what] || 'تنظیمات'; if (o.what === 'keys' || o.what === 'home') box[o.what] = true; return OK;
     case 'GET /api/devices': return { status: 200, out: { devices: box.phones.map(({ id, name, owner }) => ({ id, name, owner, me: id === me.id })) } };
     case 'POST /api/devices/remove': { const n = box.phones.length; box.phones = box.phones.filter((p) => p.id !== o.id || p.id === me.id); return n > box.phones.length ? OK : refuse(409, 'این گوشی را نمی‌شود حذف کرد'); }
     case 'POST /api/install': if (!goodLink(o.url)) return refuse(400, 'این نشانی فایل نیست'); box.install = 'روی تلویزیون «نصب» را بزن'; return OK;

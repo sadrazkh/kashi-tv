@@ -1,5 +1,6 @@
 package ir.kashi.tv
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -71,6 +72,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         }
         if (k == Key.HOME) {
             Kashi.slides.value = false
+            Kashi.leaving.value = false
+            Kashi.left = false
             parts.pairing.close()
             return goHome() || parts.shell.press(KeyEvent.KEYCODE_HOME)
         }
@@ -152,6 +155,18 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     fun isHome(): Boolean =
         pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == ctx.packageName
 
+    /** The home screen this box came with. Android's stand-in while it starts and a first set-up are one too, and lead nowhere. */
+    private fun otherHome(): ComponentName? = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+        .filter { val p = it.activityInfo.packageName; p != ctx.packageName && p !in RemoteKeys.SETTINGS && !Regex("setup|provision").containsMatchIn(p) }
+        .maxByOrNull { it.priority }?.activityInfo?.let { ComponentName(it.packageName, it.name) }
+
+    /** Out to the box's own home screen. Kashi comes back when it is opened, when a phone presses Home, and with the next start of the box. */
+    fun leave(by: Context? = null): String? {
+        val there = otherHome() ?: return "این باکس صفحه‌ی خانه‌ی دیگری ندارد. از «تنظیمات تلویزیون» برو."
+        Kashi.left = true
+        return start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(there), by)?.also { Kashi.left = false }
+    }
+
     private fun goHome(): Boolean = HomeActivity.live != null || start(Intent(ctx, HomeActivity::class.java)) == null
 
     /**
@@ -159,8 +174,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
      * service, or our own screen is the one showing. Android drops such a start without a word, so
      * it is said here.
      */
-    private fun start(i: Intent): String? {
-        val from: Context = RemoteKeys.live ?: HomeActivity.live
+    private fun start(i: Intent, by: Context? = null): String? {
+        val from: Context = by ?: RemoteKeys.live ?: HomeActivity.live
             ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return NOT_ALLOWED else ctx
         return try {
             from.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -264,6 +279,10 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         "home" -> start(Intent(Settings.ACTION_HOME_SETTINGS))
         "vpn" -> start(vpnScreen())
         "auto" -> parts.shell.connect(setUp = true)
+        "settings" -> start(Intent(Settings.ACTION_SETTINGS))
+        "leave" -> leave()
+        // Android asks on the TV before it does so
+        "remove" -> start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ctx.packageName}")))
         else -> "این تنظیم را نمی‌شناسم"
     }
 

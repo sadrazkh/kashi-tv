@@ -227,6 +227,26 @@ const socks = net.createServer((c) => {
   sh('input keyevent HOME'); await sleep(3000);
   check('so does the remote\'s own', await until(() => top().startsWith(PKG)), top());
   check('and the phone is told so', (await state()).home === true);
+
+  // ---- out of Kashi, and back
+  const away = () => { const t = top(); return t && !t.startsWith(PKG) && t; }, homeKey = async () => { sh('input keyevent HOME'); await sleep(3500); };
+  await tap(/کنترل با گوشی/); await tap(/^خروج از کاشی$/);
+  check('the TV has a way out', await until(async () => (await screen()).text.includes('حذف کاشی'), 10)); shot('leave');
+  await tap(/^صفحه‌ی خود باکس$/); await until(away, 10); await sleep(3500);
+  check('it leads to the box\'s own home screen', away(), top()); note('its own home screen: ' + top());
+  await homeKey(); check('and Home stays there', away(), top());
+  await ask('key', { key: 'home' }); check('a phone\'s Home brings Kashi back', await until(() => top().startsWith(PKG)), top());
+  await homeKey(); check('and Home leads to Kashi again', await until(() => top().startsWith(PKG)), top());
+  const out = await ask('setup', { what: 'leave' }); await sleep(3500); check('the phone leads out too', out.status === 200 && away(), JSON.stringify(out) + top());
+  sh(`am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${PKG}/.HomeActivity`); await until(() => top().startsWith(PKG)); await homeKey();
+  check('and opening Kashi ends that', await until(() => top().startsWith(PKG)), top());
+  const st = await ask('setup', { what: 'settings' }); check('the phone opens the TV\'s settings', st.status === 200 && await until(() => /settings/i.test(top()), 10), JSON.stringify(st) + top());
+  await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
+  const rm = await ask('setup', { what: 'remove' });
+  check('removing it is asked on the TV', rm.status === 200 && await until(() => /install/i.test(top()), 10) && await until(async () => (await screen()).text.includes('کاشی'), 10), JSON.stringify(rm) + top()); shot('remove');
+  sh('input keyevent BACK'); await sleep(1500); await ask('key', { key: 'home' });
+  check('and Back leaves it installed', sh(`pm path ${PKG}`).includes('package:') && await until(() => top().startsWith(PKG)), top());
+
   const v0 = (await state()).volume; await ask('key', { key: v0.level < v0.max ? 'volup' : 'voldown' });
   check('volume moves', v0.fixed || await until(async () => (await state()).volume.level !== v0.level, 5), JSON.stringify(v0));
 

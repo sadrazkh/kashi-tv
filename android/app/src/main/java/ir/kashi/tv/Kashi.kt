@@ -30,6 +30,13 @@ object Kashi {
     val consent = MutableStateFlow(false)
     /** The photos are on the screen. */
     val slides = MutableStateFlow(false)
+    /** The ways out of Kashi are on the screen. */
+    val leaving = MutableStateFlow(false)
+    /**
+     * The owner went out to the box's own home screen: Home leads there too, until Kashi is opened again.
+     * Not kept: after a power cut the TV is grandmother's again.
+     */
+    @Volatile var left = false
 
     /** Iran has had no summer time since 2022; an Android from before still puts its clock forward in spring. */
     val zone: ZoneId get() = TimeZone.getDefault().id.let { if (it == "Asia/Tehran" || it == "Iran") ZoneOffset.ofHoursMinutes(3, 30) else ZoneId.systemDefault() }

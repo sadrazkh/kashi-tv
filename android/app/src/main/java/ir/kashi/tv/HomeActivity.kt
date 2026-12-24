@@ -104,14 +104,23 @@ class HomeActivity : ComponentActivity() {
         val parts = Kashi.of(this)
         ControlService.start(this)
         setContent { Home(parts) }
+        came(intent)
         askVpn(intent)
+    }
+
+    /** The owner went out: Home leads past this screen then, and only opening Kashi itself ends that. */
+    private fun came(i: Intent) {
+        if (!Kashi.left) return
+        if (i.hasCategory(Intent.CATEGORY_HOME)) Kashi.of(this).box.leave(by = this)
+        else if (i.hasCategory(Intent.CATEGORY_LAUNCHER) || i.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)) Kashi.left = false
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         // the Home key while this screen shows: back to the tiles
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) { Kashi.slides.value = false; Kashi.of(this).pairing.close() }
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) { Kashi.slides.value = false; Kashi.leaving.value = false; Kashi.of(this).pairing.close() }
+        came(intent)
         askVpn(intent)
     }
 
@@ -184,6 +193,7 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
     val code by parts.pairing.code.collectAsState()
     val message by Kashi.message.collectAsState()
     val slides by Kashi.slides.collectAsState()
+    val leaving by Kashi.leaving.collectAsState()
     var trouble by remember { mutableStateOf<String?>(null) }
     val screen = LocalContext.current as ComponentActivity
     fun seen() {
@@ -200,12 +210,13 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
             val c = code
             when {
                 m != null -> MessageScreen(m, ::seen)
+                leaving -> LeaveScreen(parts.box)
                 c != null -> PairScreen(parts, c)
                 slides -> PhotosScreen(parts.photos)
                 else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (c != null) parts.pairing.close() else Kashi.slides.value = false }
+            BackHandler { if (m != null) seen() else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else Kashi.slides.value = false }
         }
     }
 }
@@ -467,7 +478,28 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
         Spacer(Modifier.width(40.dp))
         val again = owner && pairing.devices().isNotEmpty()          // a phone that is paired already pairs once more, to be the manager
         val qr = remember(url, code, here, again) { url?.let { qr(if (here != null) "${Link.SITE}#${if (again) "m" else ""}$code-$here" else "$it#$code") } }
-        if (qr != null) Image(qr.asImageBitmap(), "QR", Modifier.size(340.dp).clip(TV_SHAPE).background(Color.White).padding(10.dp), filterQuality = FilterQuality.None)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (qr != null) {
+                Image(qr.asImageBitmap(), "QR", Modifier.size(340.dp).clip(TV_SHAPE).background(Color.White).padding(10.dp), filterQuality = FilterQuality.None)
+                Spacer(Modifier.height(16.dp))
+            }
+            BigButton("خروج از کاشی", first = false) { pairing.close(); Kashi.leaving.value = true }
+        }
+    }
+}
+
+/** The ways out, for whoever looks after the box: two presses from the home screen, and Back or the first button undoes it. */
+@Composable private fun LeaveScreen(box: AndroidBox) {
+    var trouble by remember { mutableStateOf<String?>(null) }
+    fun go(what: String) { trouble = box.setup(what); if (trouble == null) Kashi.leaving.value = false }
+    Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        Say("خروج از کاشی", 38, bold = true)
+        Say(trouble ?: "کاشی پاک نمی‌شود. با باز کردن دوباره‌اش، یا خاموش و روشن شدن باکس، برمی‌گردد.", 22, center = true)
+        Spacer(Modifier.height(6.dp))
+        BigButton("برگشت به کاشی") { Kashi.leaving.value = false }
+        BigButton("صفحه‌ی خود باکس", first = false) { go("leave") }
+        BigButton("تنظیمات تلویزیون", first = false) { go("settings") }
+        BigButton("حذف کاشی", first = false) { go("remove") }
     }
 }
 
