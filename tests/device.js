@@ -289,13 +289,13 @@ const socks = net.createServer((c) => {
     const jpeg = Buffer.from(r.jpeg || '', 'base64'), size = jpeg.length > 100 && jpegSize(jpeg);
     check('the phone gets the TV\'s picture', size && Math.abs(size[0] / size[1] - 16 / 9) < 0.02, JSON.stringify({ ...r, jpeg: jpeg.length, size }));
     if (size) fs.writeFileSync(path.join(shots, `${sdk}-phone.jpg`), jpeg);
-    const times = [];
-    for (const key of ['left', 'right', 'left', 'right']) {      // an arrow at the edge moves nothing, and is no picture
-      const t = Date.now(); await ask('key', { key }); const moved = await next; if (moved.n !== r.n) times.push(Date.now() - t);
+    const times = [], alone = [];
+    for (const key of ['left', 'right', 'left', 'right', 'left', 'right']) {      // an arrow at the edge moves nothing, and is no picture
+      const t = Date.now(); await ask('key', { key }); alone.push(Date.now() - t); const moved = await next; if (moved.n !== r.n) times.push(Date.now() - t);
       ({ r, next } = await still());
     }
     next.catch(() => {});
-    note(`picture ${size && size.join('x')}, ${Math.round(jpeg.length / 1024)} KB; after a key it came in ${times.join(', ')} ms`);
+    note(`picture ${size && size.join('x')}, ${Math.round(jpeg.length / 1024)} KB; after a key it came in ${times.join(', ')} ms, of which the key ${alone.join(', ')}`);
     check('a key is seen on it', times.length >= 2 && Math.max(...times) < 5000, times.join());
   }
   {

@@ -212,28 +212,29 @@ object ScreenShell {
     /** The last one was made small for the sake of time, and is sent once more when nothing follows it. */
     private var rough: Bitmap? = null
     private var seen = 0
-    /** When the last picture went, and when the last word of any kind. */
-    private var shown = 0L
+    /** When the screen was last another one, when it began to move after a rest, and when the last word of any kind went. */
+    private var moved = 0L
+    private var began = 0L
     private var said = 0L
 
     private fun turn(mirror: Mirror?, w: Int, h: Int, out: DataOutputStream) {
         if (mirror == null) plain = true
         val b = if (plain) { if (said != 0L) Thread.sleep(150); shot(w, h) } else mirror!!.next(if (first) 2_500 else if (rough != null) STILL else 1_000)
         if (b == null && first && !plain) { plain = true; System.err.println("mirror: no picture"); return }
-        val t = SystemClock.uptimeMillis(); val since = t - shown
+        val t = SystemClock.uptimeMillis(); val since = t - moved
         val sum = b?.let { Pixels.sum(it) }
         if (sum != null && (first || sum != seen)) {
-            val moving = !first && since < 2 * STILL
-            first = false; seen = sum; shown = t; said = t
-            rough = b.takeIf { moving && sum != 0 }
-            if (sum == 0) { out.writeInt(1); out.write(0) } else send(b, if (moving) Pixels.ROUGH else Pixels.FINE, out)
+            if (since >= 2 * STILL) began = t
+            rough = b.takeIf { !first && sum != 0 }
+            if (sum == 0) { out.writeInt(1); out.write(0) } else send(b, if (first) Pixels.FINE else Pixels.ROUGH, out)
             out.flush()
-            // up to fifteen a second, and never more than a third of one core's time: the box has a film to play
+            first = false; seen = sum; moved = t; said = t
+            // up to fifteen a second; and once it is more than what follows a key, no more than a third of one core's time: the box has a film to play
             val work = SystemClock.uptimeMillis() - t
-            Thread.sleep(maxOf(66L, 3 * work) - work)
+            Thread.sleep(maxOf(66L, if (t - began < 1_500) work + 5 else 3 * work) - work)
         } else if (rough != null && since >= STILL) {
             send(rough!!, Pixels.FINE, out); out.flush()
-            rough = null; shown = t; said = t
+            rough = null; said = t
         } else if (t - said >= 1_000) { out.writeInt(0); out.flush(); said = t }
     }
 
