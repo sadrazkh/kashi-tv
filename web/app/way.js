@@ -53,7 +53,7 @@ window.way = new class {
     }
     // this one is asked every moment and answered at once: no answer is a dead line
     const timer = path === 'state' && setTimeout(() => line.close(), 3000);
-    try { return await line.call(path, opts); } finally { clearTimeout(timer); }
+    try { return await line.call('api/' + path, opts); } finally { clearTimeout(timer); }
   }
 
   /** What an address or a QR code says: { code | token, ip, print }, { page }: an older box's own page, or null. */

@@ -30,7 +30,7 @@ const line = {
   async stop() { if (link) { this.child.stdin.end(); await new Promise((r) => this.child.once('exit', r)); } else { stand.closeAllConnections(); await new Promise((r) => stand.close(r)); } }
 };
 const STANDIN = `class Line { static async open() { await fetch('http://localhost:${STAND}/api/state'); const l = new Line(); l.up = true; return l; }
-  close() { this.up = false; } async call(p, o) { try { return await fetch('http://localhost:${STAND}/' + 'api/' + p, o); } catch (e) { if (e.name !== 'AbortError') this.up = false; throw e; } } }`;
+  close() { this.up = false; } async call(p, o) { if (!p.startsWith('api/')) throw new Error('refused'); try { return await fetch('http://localhost:${STAND}/' + p, o); } catch (e) { if (e.name !== 'AbortError') this.up = false; throw e; } } }`;
 
 function serve() {
   web = http.createServer((q, r) => {
