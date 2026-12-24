@@ -29,7 +29,17 @@
   <header id="masthead" hidden>
     <b><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#ffb936" d="M8 8h32v32H8z"/><path fill="#10a497" d="M24 1L47 24L24 47L1 24Z"/><path fill="#fff" d="M19 14L34 24L19 34Z"/></svg>کاشی</b>
     <span>متصل به تلویزیون</span>
-    <img id="live" alt="تصویر تلویزیون" draggable="false" hidden>
+    <canvas id="live" role="img" aria-label="تصویر تلویزیون" width="960" height="540" hidden></canvas>
+    <button id="grow" aria-label="تمام صفحه"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    <p id="unseen">این تصویر روی گوشی نمی‌آید، ولی دکمه‌ها کار می‌کنند.</p>
+    <div id="bar">
+      <button id="shrink"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>کوچک</button>
+      <button data-key="home" class="go">خانه</button>
+      <button data-key="back">برگشت</button>
+      <button data-key="ok">تأیید</button>
+      <button data-key="play">پخش</button>
+      <div dir="ltr"><button data-key="voldown" data-repeat aria-label="صدا کم">−</button><button data-key="volup" data-repeat aria-label="صدا زیاد">+</button></div>
+    </div>
   </header>
 
   <main id="home" class="screen">
@@ -38,6 +48,10 @@
       <input id="yt" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search">
       <button aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17l5 5M18.5 10.5a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/></svg></button>
     </form>
+    <section id="all" hidden>
+      <h2>همه‌ی برنامه‌های تلویزیون</h2>
+      <div id="allApps"></div>
+    </section>
     <p id="appOffer" class="need" hidden>این صفحه یک برنامه هم دارد که همیشه باز می‌شود، حتی با وای‌فای اشتباه: <a id="appLink">بازش کن</a> و به صفحه‌ی اصلی گوشی اضافه کن.</p>
     <p id="anywhere" class="need" hidden>این صفحه نشانی همیشگی هم دارد، در خانه و بیرون از خانه: <a id="anywhereLink">بازش کن</a> و به صفحه‌ی اصلی گوشی اضافه کن.</p>
   </main>

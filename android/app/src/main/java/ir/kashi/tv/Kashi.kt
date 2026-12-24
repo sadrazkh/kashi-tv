@@ -1,8 +1,12 @@
 package ir.kashi.tv
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
@@ -14,6 +18,7 @@ import java.time.ZoneOffset
 import java.util.TimeZone
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 
 /** What the process has one of: the settings, the paired phones, and what the home screen shows. */
@@ -26,6 +31,10 @@ object Kashi {
     val message = MutableStateFlow<Message?>(null)
     val step = MutableStateFlow(VpnKeeper.Step.NOTHING)
     val tiles = MutableStateFlow<List<Tile>>(emptyList())
+    /** Every app of the box, as (package, label): the same list on the TV and on the phones. Null until it is known. */
+    val apps = MutableStateFlow<List<Pair<String, String>>?>(null)
+    /** They are on the screen. */
+    val allApps = MutableStateFlow(false)
     /** The VPN is wanted and Android's own question about it is not answered. */
     val consent = MutableStateFlow(false)
     /** The photos are on the screen. */
@@ -101,10 +110,21 @@ object Kashi {
             val saved = prefs.getString("tiles", null)?.let { s -> runCatching { Tile.parseList(JSONArray(s)) }.getOrNull() }
             tiles.value = saved ?: Tile.firstHome(box.launchable())
         }
+
+        /** Keeps [apps] as it is on the box: one put on or taken off shows at once, on the TV and on the phones. */
+        fun followApps(ctx: Context) {
+            val again = Executors.newSingleThreadExecutor()
+            val look = Runnable { runCatching { apps.value = box.launchable() }.onFailure { Log.w("Kashi", "apps", it) } }
+            again.execute(look)
+            ctx.registerReceiver(object : BroadcastReceiver() {
+                // an app that is only being replaced is back in a moment
+                override fun onReceive(c: Context, i: Intent) { if (i.action != Intent.ACTION_PACKAGE_REMOVED || !i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) again.execute(look) }
+            }, IntentFilter().apply { for (a in listOf(Intent.ACTION_PACKAGE_ADDED, Intent.ACTION_PACKAGE_REMOVED, Intent.ACTION_PACKAGE_CHANGED)) addAction(a); addDataScheme("package") })
+        }
     }
 
     fun of(ctx: Context): Parts = made ?: synchronized(this) {
-        made ?: Parts(ctx.applicationContext).also { made = it; it.loadTiles() }
+        made ?: Parts(ctx.applicationContext).also { made = it; it.loadTiles(); it.followApps(ctx.applicationContext) }
     }
 
     /** IRNetFree's store is read and written on the main thread only. */

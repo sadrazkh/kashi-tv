@@ -53,7 +53,7 @@
 :root:is([data-theme="2"], [data-theme="4"], [data-theme="5"], [data-theme="8"]) #masthead { color: #fff; text-shadow: 0 1px 5px #172139; }
 :root[data-theme="8"] #masthead { background-color: #332e59; }
 :root:is([data-theme="3"], [data-theme="6"], [data-theme="7"]) #masthead span::before { background: #008453; }
-#status:not([hidden]) ~ #masthead { display: none; }
+#app:not(.live, .full) > #status:not([hidden]) ~ #masthead { display: none; }
 
 input::placeholder { color: var(--soft); opacity: 1; }
 input, select, .line { min-width: 0; }

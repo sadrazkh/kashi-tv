@@ -3,6 +3,7 @@ package ir.kashi.tv
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
+import java.util.Base64
 
 enum class Key { UP, DOWN, LEFT, RIGHT, OK, BACK, HOME, PLAY, VOLUP, VOLDOWN, MUTE, ENTER }
 
@@ -15,7 +16,9 @@ interface Box {
     /** A finger on the TV's picture, at this part of its width and height. */
     fun tap(x: Double, y: Double): Boolean
     /** Waits up to [ms] for a picture of the TV after number [after], or for another place to write in than [field] is the number of. */
-    fun screen(after: Long, field: Int, ms: Long): JSONObject
+    fun screen(after: Long, field: Int, ms: Long): Look
+    /** [about]: its number and the place to write in; [jpeg]: null when there is no new one to see. */
+    class Look(val about: JSONObject, val jpeg: ByteArray?)
     fun apps(): JSONArray
     fun icon(pkg: String): ByteArray?
     fun openApp(pkg: String): String?
@@ -80,7 +83,12 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 done(box.key(k), "تلویزیون هنوز اجازه‌ی این دکمه را نداده")
             }
             // through the relay its own way is longer than the wait, and its line is somebody's server
-            "GET /api/screen" -> json(box.screen(query["after"]?.toLongOrNull() ?: 0, query["field"]?.toIntOrNull() ?: 0, if (query["far"] == "1") 8_000 else 20_000))
+            "GET /api/screen" -> {
+                val l = box.screen(query["after"]?.toLongOrNull() ?: 0, query["field"]?.toIntOrNull() ?: 0, if (query["far"] == "1") 8_000 else 20_000)
+                // the picture as it is, behind one line about it: as text it is a third larger, and work for the box each time
+                if (query["raw"] == "1") Reply(200, "application/octet-stream", "${l.about}\n".toByteArray() + (l.jpeg ?: ByteArray(0)))
+                else json(l.about.put("jpeg", l.jpeg?.let(Base64.getEncoder()::encodeToString) ?: ""))
+            }
             "POST /api/tap" -> {
                 val x = o.optDouble("x"); val y = o.optDouble("y")
                 if (x !in 0.0..1.0 || y !in 0.0..1.0) error(400, "درخواست خوانا نبود") else done(box.tap(x, y), "تلویزیون هنوز اجازه‌ی این کار را نداده")

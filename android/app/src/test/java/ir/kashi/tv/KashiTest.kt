@@ -2,6 +2,7 @@ package ir.kashi.tv
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -97,6 +98,13 @@ class TileTest {
         assertNull(list(*Array(Tile.MAX + 1) { app }))
     }
 
+    @Test fun aTileGoesWithItsApp() {
+        val tiles = listOf(Tile(Tile.APP, "یوتیوب", "com.google.android.youtube.tv", 0), Tile(Tile.APP, "VLC", "org.videolan.vlc", 1), Tile(Tile.PHOTOS, "عکس‌ها", "photos", 2))
+        assertEquals(tiles, Tile.there(tiles, null))                 // not known yet
+        assertEquals(listOf("org.videolan.vlc", "photos"), Tile.there(tiles, listOf("org.videolan.vlc" to "VLC")).map { it.target })
+        assertEquals(listOf(0, 6, 3), tiles.map { it.symbol })
+    }
+
     @Test fun links() {
         assertTrue(Links.allowed("https://youtu.be/abc?t=1"))
         for (u in listOf("javascript:1", "intent://x", "file:///a", "https://", "https://a b")) assertFalse(u, Links.allowed(u))
@@ -113,7 +121,7 @@ class ApiTest {
         override fun key(k: Key) = true.also { asked += "key $k" }
         override fun type(text: String) = true
         override fun tap(x: Double, y: Double) = true.also { asked += "tap $x $y" }
-        override fun screen(after: Long, field: Int, ms: Long) = JSONObject().put("n", after + 1).put("ms", ms)
+        override fun screen(after: Long, field: Int, ms: Long) = Box.Look(JSONObject().put("n", after + 1).put("ms", ms), byteArrayOf(-1, 10, 7))
         override fun autoUpdate(on: Boolean) { asked += "auto $on" }
         override fun apps() = JSONArray()
         override fun icon(pkg: String): ByteArray? = null
@@ -193,6 +201,12 @@ class ApiTest {
         fun look(vararg q: Pair<String, String>) = api.handle("GET", "/api/screen", mapOf(*q), family, ByteArray(0)).let { JSONObject(String(it.body)) }
         assertEquals(8, look("after" to "7").getInt("n"))
         assertTrue(look("far" to "1").getLong("ms") < look().getLong("ms"))
+        assertEquals("/woH", look().getString("jpeg"))
+        // as the phones ask for it: one line about it, and the picture as it is
+        val raw = api.handle("GET", "/api/screen", mapOf("after" to "7", "raw" to "1"), family, ByteArray(0)).body
+        val end = raw.indexOf(10)
+        assertEquals(8, JSONObject(String(raw, 0, end)).getInt("n"))
+        assertArrayEquals(byteArrayOf(-1, 10, 7), raw.copyOfRange(end + 1, raw.size))
         assertEquals(403, post("/api/update/auto", family, "on" to false))
     }
 

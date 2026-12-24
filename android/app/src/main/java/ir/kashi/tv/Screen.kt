@@ -27,6 +27,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.FileOutputStream
 import java.io.FileDescriptor
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
@@ -50,14 +51,15 @@ class Screen(private val ctx: Context, private val shell: ShellKeys) {
 
     val can get() = shell.known || RemoteKeys.canLook
 
-    /** Waits up to [ms] for a picture after number [after]. */
-    fun next(after: Long, ms: Long): Shot? {
+    /** Waits up to [ms] for a picture after number [after], or until [enough]: see [wake]. */
+    fun next(after: Long, ms: Long, enough: () -> Boolean = { false }): Shot? {
         val end = SystemClock.uptimeMillis() + ms
         synchronized(lock) {
             while (true) {
                 asked = SystemClock.uptimeMillis()
                 if (!running && can) { running = true; thread(name = "screen") { look() } }
                 shot?.let { if (it.n != after) return it }
+                if (enough()) return null
                 val left = end - SystemClock.uptimeMillis()
                 if (left <= 0) return null
                 lock.wait(minOf(left, 1_000))
@@ -65,7 +67,10 @@ class Screen(private val ctx: Context, private val shell: ShellKeys) {
         }
     }
 
-    private fun wanted() = synchronized(lock) { SystemClock.uptimeMillis() - asked < 12_000 }
+    /** What somebody waits for beside a picture may have come. */
+    fun wake() = synchronized(lock) { lock.notifyAll() }
+
+    fun wanted() = synchronized(lock) { SystemClock.uptimeMillis() - asked < 12_000 }
 
     private fun show(jpeg: ByteArray?) {
         synchronized(lock) {
@@ -89,22 +94,17 @@ class Screen(private val ctx: Context, private val shell: ShellKeys) {
     private fun byShell(): Boolean {
         val s = size
         val w = minOf(WIDTH, s.x); val h = w * s.y / s.x
-        var any = false
+        var any = false; var without = 0
         val stream = runCatching { shell.run("CLASSPATH=${ctx.applicationInfo.sourceDir} exec app_process / ${ScreenShell::class.java.name} $w $h ${s.x} ${s.y}") }
             .onFailure { Log.w(TAG, "shell", it) }.getOrNull() ?: return false
         try {
             val from = Frames(stream)
-            var busySince = 0L
+            // they come by themselves, as quickly as the box makes them; what no phone has asked for yet gives way to the next
             while (wanted()) {
-                val t = SystemClock.uptimeMillis()
-                stream.write("\n")
                 val f = from.next() ?: break
-                if (f.size == 0) { any = true; busySince = 0; continue }         // nothing has moved
+                if (f.isEmpty()) { if (!any && ++without > 5) break; continue }          // nothing has moved
                 any = true
                 show(if (f.size == 1) null else f)
-                // a film moves all the time: a few pictures a second are enough of it, and leave the box to play it
-                if (busySince == 0L) busySince = t
-                Thread.sleep((if (t - busySince > 3_000) 350 else 90) - minOf(80, SystemClock.uptimeMillis() - t))
             }
         } catch (e: Exception) { Log.w(TAG, "shell: ${e.message}") }
         finally { runCatching { stream.close() } }
@@ -113,14 +113,19 @@ class Screen(private val ctx: Context, private val shell: ShellKeys) {
 
     private fun byService(): Boolean {
         val service = RemoteKeys.live?.takeIf { RemoteKeys.canLook } ?: return false
-        var seen = 0
+        var seen = 0; var gap = 350L
         while (wanted() && RemoteKeys.live === service) {
-            val b = service.look() ?: return seen > 0
+            val t = SystemClock.uptimeMillis()
+            val b = service.look()
+            if (b == null) {                                    // asked too soon: older ones give one a second
+                if (gap > 1_000) return seen > 0
+                gap = 1_050; Thread.sleep(gap); continue
+            }
             val s = size
             val small = Bitmap.createScaledBitmap(b, minOf(WIDTH, s.x), minOf(WIDTH, s.x) * s.y / s.x, true)
             val sum = Pixels.sum(small)
-            if (sum != seen) { seen = sum; show(if (sum == 0) null else Pixels.jpeg(small)) }
-            Thread.sleep(if (Build.VERSION.SDK_INT >= 34) 350 else 1_050)       // more often Android refuses
+            if (sum != seen) { seen = sum; show(if (sum == 0) null else Pixels.jpeg(small, Pixels.FINE)) }
+            Thread.sleep(maxOf(60, gap - (SystemClock.uptimeMillis() - t)))
             if (seen == 0) seen = 1
         }
         return true
@@ -162,6 +167,10 @@ class Screen(private val ctx: Context, private val shell: ShellKeys) {
 }
 
 private object Pixels {
+    /** The quality of a picture that stays, and of one among many: that is half as large, and there before anyone can look closely. */
+    const val FINE = 64
+    const val ROUGH = 38
+
     /** Tells two pictures apart by some of their points; 0: all of them are black. */
     fun sum(b: Bitmap): Int {
         val row = IntArray(b.width); var h = 17; var light = false
@@ -175,14 +184,14 @@ private object Pixels {
         }
         return if (!light) 0 else if (h == 0) 1 else h
     }
-    fun jpeg(b: Bitmap): ByteArray = ByteArrayOutputStream(80_000).also { b.compress(Bitmap.CompressFormat.JPEG, 62, it) }.toByteArray()
+    fun jpeg(b: Bitmap, quality: Int): ByteArray = ByteArrayOutputStream(80_000).also { b.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
 }
 
 /**
  * Not part of the app: `app_process` runs it as the shell user, who may see the screen. Arguments: the
- * picture's size and the TV's. For each line it is given it answers with one picture, as a size and that
- * many bytes, once the screen is another than in the last one; with size 0 when it stays the same for a
- * second, and with one single byte when it is all black.
+ * picture's size and the TV's. It writes a picture whenever the screen is another one, as a size and that
+ * many bytes: one single byte when it is all black, and size 0 once a second while nothing moves. It ends
+ * with its input.
  */
 @SuppressLint("PrivateApi", "BlockedPrivateApi", "DiscouragedPrivateApi", "SoonBlockedPrivateApi")
 object ScreenShell {
@@ -193,26 +202,44 @@ object ScreenShell {
         val out = DataOutputStream(FileOutputStream(FileDescriptor.out).buffered(1 shl 16))
         System.setOut(System.err)
         val mirror = runCatching { Mirror(w, h, dw, dh) }.onFailure { System.err.println("mirror: $it / ${it.cause}") }.getOrNull()
-        var plain = mirror == null
-        var seen = 0; var first = true
-        while (true) {
-            readLine() ?: break
-            val end = SystemClock.uptimeMillis() + if (first) 2_500 else 1_000
-            var sent = false
-            while (!sent) {
-                val b = if (plain) { if (!first) Thread.sleep(250); shot(w, h) } else mirror!!.next(maxOf(1, end - SystemClock.uptimeMillis()))
-                if (b == null && first && !plain) { plain = true; System.err.println("mirror: no picture"); continue }
-                val sum = b?.let { Pixels.sum(it) }
-                if (sum != null && (first || sum != seen)) {
-                    first = false; seen = sum
-                    if (sum == 0) { out.writeInt(1); out.write(0) } else Pixels.jpeg(b).let { out.writeInt(it.size); out.write(it) }
-                    sent = true
-                } else if (SystemClock.uptimeMillis() >= end) { out.writeInt(0); sent = true }
-            }
-            out.flush()
-        }
+        thread(isDaemon = true) { runCatching { while (System.`in`.read() >= 0) { } }; System.exit(0) }
+        try { while (true) turn(mirror, w, h, out) } catch (e: IOException) { }
         System.exit(0)
     }
+
+    private var plain = false
+    private var first = true
+    /** The last one was made small for the sake of time, and is sent once more when nothing follows it. */
+    private var rough: Bitmap? = null
+    private var seen = 0
+    /** When the last picture went, and when the last word of any kind. */
+    private var shown = 0L
+    private var said = 0L
+
+    private fun turn(mirror: Mirror?, w: Int, h: Int, out: DataOutputStream) {
+        if (mirror == null) plain = true
+        val b = if (plain) { if (said != 0L) Thread.sleep(150); shot(w, h) } else mirror!!.next(if (first) 2_500 else if (rough != null) STILL else 1_000)
+        if (b == null && first && !plain) { plain = true; System.err.println("mirror: no picture"); return }
+        val t = SystemClock.uptimeMillis(); val since = t - shown
+        val sum = b?.let { Pixels.sum(it) }
+        if (sum != null && (first || sum != seen)) {
+            val moving = !first && since < 2 * STILL
+            first = false; seen = sum; shown = t; said = t
+            rough = b.takeIf { moving && sum != 0 }
+            if (sum == 0) { out.writeInt(1); out.write(0) } else send(b, if (moving) Pixels.ROUGH else Pixels.FINE, out)
+            out.flush()
+            // up to fifteen a second, and never more than a third of one core's time: the box has a film to play
+            val work = SystemClock.uptimeMillis() - t
+            Thread.sleep(maxOf(66L, 3 * work) - work)
+        } else if (rough != null && since >= STILL) {
+            send(rough!!, Pixels.FINE, out); out.flush()
+            rough = null; shown = t; said = t
+        } else if (t - said >= 1_000) { out.writeInt(0); out.flush(); said = t }
+    }
+
+    private fun send(b: Bitmap, quality: Int, out: DataOutputStream) = Pixels.jpeg(b, quality).let { out.writeInt(it.size); out.write(it) }
+
+    private const val STILL = 200L
 
     /** Android's own command for it, slower: the way when the other is not there. */
     private fun shot(w: Int, h: Int): Bitmap? = runCatching {

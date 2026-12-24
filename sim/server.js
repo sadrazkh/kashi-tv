@@ -14,20 +14,27 @@ const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', ttf: 
 const app = (pkg, label, bypass = false) => ({ pkg, label, bypass });
 const box = {
   theme: 9,
-  apps: [app('yt', 'YouTube'), app('filimo', 'فیلیمو', true), app('telewebion', 'تلوبیون', true), app('chrome', 'Chrome'), app('namava', 'نماوا', true), app('vlc', 'VLC')],
+  apps: [app('telewebion', 'تلوبیون', true), app('filimo', 'فیلیمو', true), app('namava', 'نماوا', true), app('chrome', 'Chrome'), app('vlc', 'VLC'), app('yt', 'YouTube')],
   tiles: [{ kind: 'app', label: 'یوتیوب', target: 'yt', color: 0 }, { kind: 'app', label: 'فیلیمو', target: 'filimo', color: 1 }, { kind: 'app', label: 'تلویزیون زنده', target: 'telewebion', color: 2 }, { kind: 'photos', label: 'عکس‌های خانواده', target: 'photos', color: 3 }],
   photos: [], reminders: [{ id: 'r1', text: 'قرص فشار', time: '09:00', shown: true, seen: new Date().setHours(9, 4) }], links: [], install: '', relay: null, relayUp: false, setup: process.env.FRESH !== '1',
   phones: [], code: null, ownerNext: false, misses: 0, showing: null, message: null, focus: 0, last: '', volume: 8, muted: false,
   vpn: { wanted: true, state: 'connected', label: 'آلمان ۲', error: '', config: true, allowed: true }, keys: process.env.FRESH !== '1', home: process.env.FRESH !== '1', network: true,
-  field: null, tapped: null, autoUpdate: true, version: '0.3.0', changed: 1
+  field: null, tapped: null, all: false, old: false, autoUpdate: true, version: '0.3.0', changed: 1
 };
+/** An app's icon: here a letter on its own colour. */
+function icon(pkg) {
+  const i = box.apps.findIndex((a) => a.pkg === pkg), hue = [170, 28, 210, 130, 24, 355][i % 6];
+  return i < 0 ? null : Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="hsl(${hue} 65% 42%)"/><text x="48" y="66" text-anchor="middle" font-family="Tahoma, sans-serif" font-weight="bold" font-size="50" fill="#fff">${box.apps[i].label[0]}</text></svg>`);
+}
+/** Without those whose app is gone, as the box shows them. */
+const tiles = () => box.tiles.filter((t) => t.kind !== 'app' || box.apps.some((a) => a.pkg === t.target));
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 
 /** A sentence over the whole TV; for a reminder, its «دیدم» is kept. */
 function say(from, text, reminder) { box.message = { from, text, reminder }; box.showing = null; }
 function seen() { const r = box.reminders.find((x) => x.id === box.message.reminder); if (r) r.seen = Date.now(); box.message = null; }
 setInterval(() => {
-  const now = new Date().toTimeString().slice(0, 5), r = box.reminders.find((x) => x.time === now && !x.shown);
+  const now = box.clock || new Date().toTimeString().slice(0, 5), r = box.reminders.find((x) => x.time === now && !x.shown);
   if (r && !box.message) { r.shown = true; r.seen = 0; say('یادآور', r.text, r.id); }
 }, 1000).unref();
 
@@ -89,7 +96,8 @@ async function api(method, url, token, o, body) {
   const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (!me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: 'شبیه‌ساز', android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, version: box.version, autoUpdate: box.autoUpdate, app: { url: process.env.SITE || '', here: process.env.HERE || '' }, install: box.install, away: { url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: me.owner, tiles: box.tiles, theme: box.theme } };
+    case 'GET /api/state': return { status: 200, out: { name: 'شبیه‌ساز', android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), version: box.version, autoUpdate: box.autoUpdate, app: { url: process.env.SITE || '', here: process.env.HERE || '' }, install: box.install, away: { url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: me.owner, tiles: tiles(), theme: box.theme } };
+    case 'GET /api/icon': { const i = icon(url.searchParams.get('pkg')); return i ? { status: 200, type: 'image/svg+xml', raw: i } : refuse(404, 'آیکون پیدا نشد'); }
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
     case 'POST /api/text':
@@ -114,7 +122,7 @@ async function api(method, url, token, o, body) {
     case 'POST /api/tiles':
       if (!Array.isArray(o.tiles) || o.tiles.length > 5) return refuse(400, 'حداکثر 5 کاشی، هر کدام با نام');
       box.tiles = o.tiles;
-      box.focus = Math.min(box.focus, box.tiles.length);
+      box.focus = Math.min(box.focus, tiles().length + 1);
       return OK;
     case 'POST /api/setup': if (o.what === 'auto') { box.keys = box.home = box.setup = true; return OK; } box.showing = { leave: 'صفحه‌ی خود باکس', remove: 'حذف کاشی؟' }[o.what] || 'تنظیمات'; if (o.what === 'keys' || o.what === 'home') box[o.what] = true; return OK;
     case 'GET /api/devices': return { status: 200, out: { devices: box.phones.map(({ id, name, owner }) => ({ id, name, owner, me: id === me.id })) } };
@@ -151,28 +159,27 @@ async function api(method, url, token, o, body) {
 
 /** The TV's picture: here one of the themes' own, and black while a film plays. Held until something is another. */
 async function picture(q) {
-  const look = () => { const { code, showing, message, focus, theme, field, dark } = box; return JSON.stringify([code, showing, message, focus, theme, field, dark]); };
+  const look = () => { const { code, showing, message, focus, theme, field, dark, all } = box; return JSON.stringify([code, showing, message, focus, theme, field, dark, all]); };
+  // as Api.kt: one line about it, then the picture; and the way of a box from before 0.3
+  const told = (about, jpeg) => box.old || q.get('raw') !== '1' ? { status: 200, out: { ...about, jpeg: jpeg ? jpeg.toString('base64') : '' } }
+    : { status: 200, type: 'application/octet-stream', raw: Buffer.concat([Buffer.from(JSON.stringify(about) + '\n'), jpeg || Buffer.alloc(0)]) };
   for (let i = 0; i < 80; i++) {
     const now = look(); if (now !== box.seen) { box.seen = now; box.changed++; }
     const id = box.field ? box.field.id || 1 : 0;
-    if (box.changed !== Number(q.get('after')) || id !== Number(q.get('field'))) return { status: 200, out: { n: box.changed, field: box.field, fieldId: id, dark: !!box.dark,
-      jpeg: box.dark ? '' : fs.readFileSync(box.theme === 9 ? path.join(__dirname, '../docs/images/tv-home.png') : path.join(WEB, `theme-${box.theme === 1 ? 9 : box.theme}.webp`)).toString('base64') } };
+    if (box.changed !== Number(q.get('after')) || id !== Number(q.get('field'))) return told({ n: box.changed, field: box.field, fieldId: id, dark: !!box.dark },
+      !box.dark && fs.readFileSync(box.theme === 9 ? path.join(__dirname, '../docs/images/tv-home.png') : path.join(WEB, `theme-${box.theme === 1 ? 9 : box.theme}.webp`)));
     await new Promise((r) => setTimeout(r, 100));
   }
-  return { status: 200, out: { n: box.changed, field: box.field, fieldId: box.field ? box.field.id || 1 : 0, dark: !!box.dark, jpeg: '' } };
+  return told({ n: box.changed, field: box.field, fieldId: box.field ? box.field.id || 1 : 0, dark: !!box.dark });
 }
 
-/** Respect the TV's RTL layout. In a grid the pairing tile has its own row unless there are five apps. */
+/** Respect the TV's RTL layout. The pairing button and the one with every app follow the tiles: in a row of their own, unless all are in one. */
 function move(k) {
-  const pair = box.tiles.length;
-  const items = Array.from({ length: pair + 1 }, (_, i) => i);
-  const rows = [];
-  if ([2, 5, 7].includes(box.theme)) rows.push(items);
-  else if ([3, 4, 8].includes(box.theme)) rows.push(...items.map((i) => [i]));
+  const n = tiles().length, items = Array.from({ length: n }, (_, i) => i), rows = [];
+  if ([2, 5, 7].includes(box.theme)) rows.push([...items, n, n + 1]);
   else {
-    if (pair < 5) items.pop();
-    while (items.length) rows.push(items.splice(0, 2));
-    if (pair < 5) rows.push([pair]);
+    while (items.length) rows.push(items.splice(0, [3, 4, 8].includes(box.theme) ? 1 : 2));
+    rows.push([n, n + 1]);
   }
   const y = rows.findIndex((row) => row.includes(box.focus)), x = rows[y].indexOf(box.focus);
   if (k === 'left' || k === 'right') box.focus = rows[y][x + (k === 'left' ? 1 : -1)] ?? box.focus;
@@ -186,8 +193,8 @@ function key(k) {
   if (k === 'volup') box.volume = Math.min(15, box.volume + 1);
   else if (k === 'voldown') box.volume = Math.max(0, box.volume - 1);
   else if (k === 'enter') { if (!box.field) return refuse(409, 'تلویزیون هنوز اجازه‌ی این دکمه را نداده'); box.showing = 'جست‌وجو: ' + box.field.text; box.field = null; }
-  else if (k === 'home') { box.showing = null; box.message = null; }
-  else if (k === 'back') { if (box.message) seen(); else if (box.code) box.code = null; else box.showing = null; }
+  else if (k === 'home') { box.showing = null; box.message = null; box.all = false; }
+  else if (k === 'back') { if (box.message) seen(); else if (box.code) box.code = null; else if (box.showing) box.showing = null; else box.all = false; }
   else if (box.showing) { if (!box.keys) return refuse(409, 'تلویزیون هنوز اجازه‌ی این دکمه را نداده'); }
   else if (k === 'ok') press();
   else if (['up', 'down', 'left', 'right'].includes(k)) move(k);
@@ -198,8 +205,9 @@ function key(k) {
 function press() {
   if (box.message) seen();
   else if (box.code) box.code = null;
-  else if (box.focus === box.tiles.length) { box.code = newCode(); box.misses = 0; box.ownerNext = !box.phones.some((p) => p.owner); }
-  else box.showing = box.tiles[box.focus].label;
+  else if (box.focus === tiles().length + 1) box.all = true;
+  else if (box.focus === tiles().length) { box.code = newCode(); box.misses = 0; box.ownerNext = !box.phones.some((p) => p.owner); }
+  else box.showing = tiles()[box.focus].label;
 }
 
 const server = http.createServer((req, res) => {
@@ -209,11 +217,12 @@ const server = http.createServer((req, res) => {
   req.on('data', (c) => { parts.push(c); });
   req.on('end', async () => {
     const body = Buffer.concat(parts);
+    if (url.pathname === '/sim/icon') return send(200, 'image/svg+xml', icon(url.searchParams.get('pkg')) || '');
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= box.tiles.length) { box.focus = o.focus; press(); } if ('network' in o) box.network = o.network; if (o.ownerNext) box.ownerNext = true; for (const k of ['field', 'dark', 'version']) if (k in o) box[k] = o[k]; }
-      const { code, ownerNext, showing, message, focus, tiles, vpn, volume, network, theme, field, tapped, last, autoUpdate } = box;
-      return send(200, 'application/json', JSON.stringify({ code, ownerNext, showing, message, focus, tiles, vpn, volume, network, theme, field, tapped, last, autoUpdate }));
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } if ('network' in o) box.network = o.network; if (o.ownerNext) box.ownerNext = true; for (const k of ['field', 'dark', 'version', 'apps', 'old', 'tapped', 'clock']) if (k in o) box[k] = o[k]; }
+      const { code, ownerNext, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate } = box;
+      return send(200, 'application/json', JSON.stringify({ code, ownerNext, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate }));
     }
     if (url.pathname.startsWith('/api/')) {
       const r = await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body);

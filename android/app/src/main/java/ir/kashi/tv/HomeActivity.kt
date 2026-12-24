@@ -37,8 +37,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
@@ -63,7 +65,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
@@ -119,7 +123,7 @@ class HomeActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         // the Home key while this screen shows: back to the tiles
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) { Kashi.slides.value = false; Kashi.leaving.value = false; Kashi.of(this).pairing.close() }
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) { Kashi.slides.value = false; Kashi.leaving.value = false; Kashi.allApps.value = false; Kashi.of(this).pairing.close() }
         came(intent)
         askVpn(intent)
     }
@@ -189,7 +193,10 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
             lineHeight = (size * 1.5f).sp, textAlign = if (center) TextAlign.Center else TextAlign.Start))
 
 @Composable private fun Home(parts: Kashi.Parts) {
-    val tiles by Kashi.tiles.collectAsState()
+    val saved by Kashi.tiles.collectAsState()
+    val apps by Kashi.apps.collectAsState()
+    val tiles = remember(saved, apps) { Tile.there(saved, apps) }
+    val allApps by Kashi.allApps.collectAsState()
     val code by parts.pairing.code.collectAsState()
     val message by Kashi.message.collectAsState()
     val slides by Kashi.slides.collectAsState()
@@ -213,10 +220,11 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
                 leaving -> LeaveScreen(parts.box)
                 c != null -> PairScreen(parts, c)
                 slides -> PhotosScreen(parts.photos)
+                allApps -> AppsScreen(parts.box, apps.orEmpty())
                 else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else Kashi.slides.value = false }
+            BackHandler { if (m != null) seen() else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else Kashi.allApps.value = false }
         }
     }
 }
@@ -308,29 +316,23 @@ private val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
                     .padding(start = if (isRow) 0.dp else 48.dp, top = if (isRow) 0.dp else 108.dp, bottom = 36.dp)
                     .size(panelWidth.dp, (if (isRow) 147 else 396).dp)
                 val gap = if (id == 8) 7.dp else 13.dp
-                val all: List<Tile?> = tiles + null
-                val pairRow = look.layout == ArrangementKind.GRID && tiles.size < Tile.MAX
-                val rows = when {
-                    isList -> all.chunked(1)
-                    isRow -> listOf(all)
-                    pairRow -> tiles.chunked(2) + listOf(listOf(null))
-                    else -> all.chunked(2)
-                }
+                // the phone's and the one with every app: beside the tiles in a row, else a low row of their own under them
+                val rows = if (isRow) listOf(tiles + OWN) else tiles.chunked(if (isList) 1 else 2) + listOf(OWN)
                 val glass = if (id == 8) Modifier.clip(RoundedCornerShape(30.dp)).background(Color(0xece8e6f4)).padding(15.dp) else Modifier
                 Column(panel.then(glass), verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
                     rows.forEachIndexed { y, row ->
-                        val connect = pairRow && y == rows.lastIndex
+                        val own = !isRow && y == rows.lastIndex
                         val height = when {
-                            connect -> Modifier.height(58.dp)
-                            isList -> Modifier.height(if (all.size > 5) 54.dp else 66.dp)
+                            isList -> Modifier.height(if (rows.size > 5) 54.dp else 66.dp)
+                            own -> Modifier.height(58.dp)
                             else -> Modifier.weight(1f)
                         }
                         Row(Modifier.fillMaxWidth().then(height), horizontalArrangement = Arrangement.spacedBy(13.dp, Alignment.CenterHorizontally)) {
                             row.forEachIndexed { x, tile ->
                                 val m = Modifier.weight(1f).fillMaxHeight()
                                     .then(if (x == 0 && y == 0) Modifier.focusRequester(first) else Modifier)
-                                HomeButton(parts.box, tile, id, look, connect, all.size, m) {
-                                    if (tile == null) parts.pairing.open() else onOpen(tile)
+                                HomeButton(parts.box, tile, id, look, own, tiles.size + 1, m) {
+                                    when (tile) { PHONE -> parts.pairing.open(); APPS -> Kashi.allApps.value = true; else -> onOpen(tile) }
                                 }
                             }
                         }
@@ -341,17 +343,22 @@ private val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
     }
 }
 
-@Composable private fun HomeButton(box: AndroidBox, tile: Tile?, id: Int, look: Look, connect: Boolean,
+/** Kashi's own two buttons, after the tiles on every home. */
+private val PHONE = Tile("phone", "کنترل با گوشی", "", 0)
+private val APPS = Tile("apps", "همه‌ی برنامه‌ها", "", 0)
+private val OWN = listOf(PHONE, APPS)
+
+@Composable private fun HomeButton(box: AndroidBox, tile: Tile, id: Int, look: Look, own: Boolean,
                                    count: Int, modifier: Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.025f else 1f, label = "focus")
     val circle = id == 5
-    val horizontal = connect || look.layout == ArrangementKind.LIST
-    val glaze = if (id == 1 && tile != null) GLAZE[tile.color] else null
+    val horizontal = own || look.layout == ArrangementKind.LIST
+    val glaze = if (id == 1 && tile !in OWN) GLAZE[tile.color] else null
     val bg = when {
         glaze != null -> glaze.first
         focused -> look.selected
-        id == 6 && tile != null -> gardenTiles[tile.color]
+        id == 6 && tile !in OWN -> gardenTiles[tile.color]
         else -> look.surface
     }
     val fg = glaze?.second ?: if (focused) look.selectedText else look.text
@@ -360,18 +367,20 @@ private val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
         id == 7 || id == 1 -> CREAM
         else -> look.selected
     }
-    val label = tile?.label ?: "کنترل با گوشی"
+    val label = tile.label
     val shape = RoundedCornerShape(if (horizontal) 16.dp else 21.dp)
     val outer = modifier.always().zIndex(if (focused) 1f else 0f).scale(scale)
         .onFocusChanged { focused = it.isFocused }
         .clip(shape).clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
     val surface = if (circle) outer else outer.background(bg).border(if (focused) 4.dp else 1.dp, line, shape)
     val dense = count == 6
+    // what the drawings are put on: they are as colourful as on the phones where that can be seen, else in the text's colour
+    val ink = if (focused || glaze != null) Ink(fg, bg) else Ink(null, bg, dim = bg.luminance() > .4f)
     if (horizontal) {
-        Row(surface.padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp, if (connect) Alignment.CenterHorizontally else Alignment.Start)) {
-            HomeIcon(box, tile, if (connect || dense) 32 else 39, fg)
-            Say(label, if (connect || dense || label.length > 19) 20 else 24, Modifier.weight(1f, fill = false), fg, true, 1)
+        Row(surface.padding(horizontal = if (own) 9.dp else 15.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (own) 9.dp else 14.dp, if (own) Alignment.CenterHorizontally else Alignment.Start)) {
+            HomeIcon(box, tile, if (own) 27 else if (dense) 32 else 39, ink)
+            Say(label, if (own) 18 else if (dense || label.length > 19) 20 else 24, Modifier.weight(1f, fill = false), fg, true, 1)
         }
     } else {
         val strip = look.layout == ArrangementKind.ROW
@@ -386,9 +395,9 @@ private val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
                 if (circle) {
                     Box(Modifier.size(76.dp).clip(CircleShape).background(bg)
                         .border(if (focused) 5.dp else 1.dp, line, CircleShape), contentAlignment = Alignment.Center) {
-                        HomeIcon(box, tile, 43, fg)
+                        HomeIcon(box, tile, 43, ink)
                     }
-                } else HomeIcon(box, tile, if (dense) 40 else 52, fg)
+                } else HomeIcon(box, tile, if (dense) 40 else 52, ink)
                 Say(label, size, color = if (circle) (if (focused) look.selected else look.text) else fg,
                     bold = true, lines = 2, center = id != 1)
             }
@@ -396,21 +405,64 @@ private val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
     }
 }
 
-@Composable private fun HomeIcon(box: AndroidBox, tile: Tile?, size: Int, tint: Color) {
-    val app by produceState<Bitmap?>(null, tile) {
-        value = if (tile?.kind == Tile.APP) withContext(Dispatchers.IO) { box.iconBitmap(tile.target) } else null
+/** How a drawing stands out from what it is on: in [text]'s colour, or in its own, darker with [dim] on a light ground. */
+private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false) {
+    fun on(symbol: Int): ColorFilter? = when {
+        text != null && symbol == 0 -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(        // a white arrow on red: the red as the text, the arrow as the ground
+            0f, ground.red - text.red, 0f, 0f, text.red * 255,
+            0f, ground.green - text.green, 0f, 0f, text.green * 255,
+            0f, ground.blue - text.blue, 0f, 0f, text.blue * 255,
+            0f, 0f, 0f, 1f, 0f)))
+        text != null -> ColorFilter.tint(text)
+        dim -> ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(.62f, .62f, .62f, 1f) })
+        else -> null
     }
-    val fallback = when {
-        tile == null -> 4
-        tile.kind == Tile.PHOTOS -> 3
-        tile.kind == Tile.LINK -> 5
-        else -> 6
+}
+
+/** The same drawing or icon as on the phones (drawTiles() in app.js). */
+@Composable private fun HomeIcon(box: AndroidBox, tile: Tile, size: Int, ink: Ink) {
+    val symbol = when (tile) { PHONE -> 4; APPS -> 6; else -> tile.symbol }
+    val app by produceState<Bitmap?>(null, tile) {
+        value = if (tile.kind == Tile.APP && symbol == 6) withContext(Dispatchers.IO) { box.iconBitmap(tile.target) } else null
     }
     val loaded = app
-    val icon = loaded ?: assetBitmap("symbol-$fallback.png")
+    val icon = loaded ?: assetBitmap("symbol-$symbol.png")
     Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
         icon?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)),
-            colorFilter = if (loaded == null) ColorFilter.tint(tint) else null) }
+            colorFilter = if (loaded == null) ink.on(symbol) else null) }
+    }
+}
+
+/** Every app of the box, in the order the phones list them in. */
+@Composable private fun AppsScreen(box: AndroidBox, apps: List<Pair<String, String>>) {
+    val first = remember { FocusRequester() }
+    var trouble by remember { mutableStateOf<String?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = ((maxWidth.value - 96) / 140).toInt().coerceIn(3, 8)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 27.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            Say(trouble ?: APPS.label, 30, bold = true)
+            apps.chunked(columns).forEachIndexed { y, row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                    row.forEachIndexed { x, (pkg, label) ->
+                        key(pkg) { AppButton(box, pkg, label, Modifier.weight(1f).then(if (x == 0 && y == 0) Modifier.focusRequester(first) else Modifier)) { trouble = box.openApp(pkg) } }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        LaunchedEffect(apps.isEmpty()) { repeat(10) { withFrameNanos { }; if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
+    }
+}
+
+@Composable private fun AppButton(box: AndroidBox, pkg: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val look = LocalLook.current
+    var focused by remember { mutableStateOf(false) }
+    val icon by produceState<Bitmap?>(null, pkg) { value = withContext(Dispatchers.IO) { box.iconBitmap(pkg) } }
+    Column(modifier.height(126.dp).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) look.selected else look.surface)
+        .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick).padding(horizontal = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
+        Box(Modifier.size(54.dp)) { icon?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp))) } }
+        Say(label, 16, color = if (focused) look.selectedText else look.text, bold = true, lines = 2, center = true)
     }
 }
 

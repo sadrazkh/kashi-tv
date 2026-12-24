@@ -5,9 +5,16 @@ import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.InetAddress
+import java.net.Socket
 
 /** The phone's page and its requests, on the home network only. The relay's come by Away instead. */
 class WebServer(port: Int, private val api: Api, private val asset: (String) -> InputStream?) : NanoHTTPD(port) {
+    /** Each piece goes at once: held back to fill a packet, the end of every picture would wait for the phone's "got it". */
+    override fun createClientHandler(s: Socket, from: InputStream): ClientHandler {
+        runCatching { s.tcpNoDelay = true }
+        return super.createClientHandler(s, from)
+    }
+
     override fun serve(s: IHTTPSession): Response {
         if (!isHome(s.remoteIpAddress)) return text(403, "home network only")
         return try {

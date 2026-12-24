@@ -13,7 +13,7 @@ let apps = [];
 /* ---------- the box ---------- */
 class Refused extends Error {}
 
-async function ask(path, body, seconds = way.away ? 20 : 6) {
+async function ask(path, body, seconds = way.away ? 20 : 6, read = (r) => r.json()) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), seconds * 1000);
   let res;
@@ -25,9 +25,8 @@ async function ask(path, body, seconds = way.away ? 20 : 6) {
     });
   } finally { clearTimeout(timer); }
   if (res.status === 401) { forget(); throw new Refused('این گوشی باید دوباره وصل شود'); }
-  const out = await res.json();
-  if (!res.ok) throw new Refused(out.error);
-  return out;
+  if (!res.ok) throw new Refused((await res.json()).error);
+  return read(res);
 }
 
 /** Ask, and say what went wrong. True when it was done. */
@@ -52,7 +51,7 @@ function el(tag, props, ...children) {
 const latin = (s) => s.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).replace(/\D/g, '');
 
 function keepToken(t) { token = t; if (t) localStorage.setItem(NAME, t); else localStorage.removeItem(NAME); }
-function forget() { keepToken(null); show(); }
+function forget() { grow(false); keepToken(null); show(); }
 
 $('pairForm').onsubmit = async (e) => {
   e.preventDefault();
@@ -101,14 +100,40 @@ form('importForm', 'config', (v) => tell('vpn/import', { text: v }, 'روی تل
 /* ---------- the TV's picture: a finger on it is one on the TV, a stroke is the arrows ---------- */
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 let looking = false, shot = 0, fieldId = 0, seen = false;
+/** One line about the picture, and behind it the picture. A box from before 0.3 has both in JSON. */
+async function unpack(res) {
+  if ((res.headers.get('Content-Type') || '').includes('json')) {
+    const r = await res.json();
+    return Object.assign(r, { jpeg: r.jpeg && Uint8Array.from(atob(r.jpeg), (c) => c.charCodeAt(0)) });
+  }
+  const all = new Uint8Array(await res.arrayBuffer()), end = all.indexOf(10);
+  return Object.assign(JSON.parse(new TextDecoder().decode(all.subarray(0, end))), { jpeg: end + 1 < all.length && all.subarray(end + 1) });
+}
+let waiting = null, painting = false, black = false;
+/** The newest picture only: one that is late gives way, and the next is asked for meanwhile. */
+async function paint(jpeg) {
+  waiting = jpeg;
+  if (painting) return;
+  painting = true;
+  while (waiting) {
+    const b = new Blob([waiting], { type: 'image/jpeg' }); waiting = null;
+    try {
+      const p = await createImageBitmap(b), c = $('live');
+      if (c.width !== p.width || c.height !== p.height) { c.width = p.width; c.height = p.height; }
+      c.getContext('2d').drawImage(p, 0, 0); p.close(); c.dataset.drawn = 1 + Number(c.dataset.drawn || 0);
+      if (looking && !black) showLive(true);
+    } catch { /* half a picture: the next one is on its way */ }
+  }
+  painting = false;
+}
 async function look() {
   if (looking) return;
   looking = true;
   while (tab === 'keys' && token && !document.hidden && state && 'screen' in state && misses < 2) {
     try {
-      const r = await ask(`screen?after=${shot}&field=${fieldId}`, null, 30);
-      if (r.jpeg) { $('live').src = 'data:image/jpeg;base64,' + r.jpeg; showLive(true); }
-      else if (r.dark) showLive(false);
+      const r = await ask(`screen?after=${shot}&field=${fieldId}&raw=1`, null, 30, unpack);
+      if (r.jpeg) { black = false; paint(r.jpeg); }
+      else if (r.dark) { black = true; showLive(false); }
       if (r.fieldId !== fieldId) drawField(r.field);
       shot = r.n; fieldId = r.fieldId;
       if (!state.screen) await nap(500);
@@ -116,30 +141,52 @@ async function look() {
   }
   looking = false; shot = 0; showLive(false);
 }
+
+/* the picture on the whole phone */
+let full = false, awake = null;
+async function grow(on) {
+  if (full === on) return;
+  full = on;
+  $('app').classList.toggle('full', on);
+  if (!on) { awake?.release(); awake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return; }
+  navigator.wakeLock?.request('screen').then((l) => { if (full) awake = l; else l.release(); }).catch(() => {});
+  // an iPhone has neither of these for a page: there it is laid on its side by style.css, for a phone turned by hand
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* as it is */ }
+}
+$('grow').onclick = () => grow(true);
+$('shrink').onclick = () => grow(false);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) grow(false); });
+
+/** Where in this node a finger is, by the node's own top left corner: the whole-phone picture lies on its side while the phone is held upright. */
+function within(node, e) {
+  const r = node.getBoundingClientRect();
+  return full && matchMedia('(orientation: portrait)').matches ? { x: e.clientY - r.top, y: r.right - e.clientX, w: r.height, h: r.width }
+    : { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+}
 function showLive(on = seen) { seen = on; on &&= tab === 'keys'; $('live').hidden = !on; $('app').classList.toggle('live', on); }
 
 /** Where on the TV this is, from 0 to 1; null: beside the picture. */
 function onTv(e) {
-  const r = $('live').getBoundingClientRect(), k = Math.min(r.width / $('live').naturalWidth, r.height / $('live').naturalHeight);
-  const w = $('live').naturalWidth * k, h = $('live').naturalHeight * k;
-  const x = (e.clientX - r.left - (r.width - w) / 2) / w, y = (e.clientY - r.top - (r.height - h) / 2) / h;
+  const at = within($('live'), e), k = Math.min(at.w / $('live').width, at.h / $('live').height);
+  const w = $('live').width * k, h = $('live').height * k;
+  const x = (at.x - (at.w - w) / 2) / w, y = (at.y - (at.h - h) / 2) / h;
   return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
 }
 let from = null;
-$('live').onpointerdown = (e) => { from = { x: e.clientX, y: e.clientY, went: false }; $('live').setPointerCapture(e.pointerId); };
+$('live').onpointerdown = (e) => { from = { ...within($('live'), e), went: false }; $('live').setPointerCapture(e.pointerId); };
 $('live').onpointermove = (e) => {
   if (!from) return;
-  const dx = e.clientX - from.x, dy = e.clientY - from.y;
+  const now = within($('live'), e), dx = now.x - from.x, dy = now.y - from.y;
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 44) return;
   press(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
-  from = { x: e.clientX, y: e.clientY, went: true };
+  from = { ...now, went: true };
 };
 $('live').onpointerup = (e) => {
   const at = from && !from.went && onTv(e); from = null;
   if (!at) return;
   navigator.vibrate?.(12);
-  const box = $('masthead').getBoundingClientRect(), dot = el('i', { className: 'touch' });
-  dot.style.left = e.clientX - box.left + 'px'; dot.style.top = e.clientY - box.top + 'px';
+  const box = within($('masthead'), e), dot = el('i', { className: 'touch' });
+  dot.style.left = box.x + 'px'; dot.style.top = box.y + 'px';
   $('masthead').append(dot); setTimeout(() => dot.remove(), 500);
   tell('tap', at);
 };
@@ -163,7 +210,8 @@ function drawField(now) {
   $('text').type = now.password ? 'password' : 'text';
   $('text').placeholder = now.hint || 'اینجا بنویس';
   if (document.activeElement !== $('text') && unsent === null) $('text').value = now.text;
-  if (!was) writing(true);
+  // one writes with the phone upright, and with the keyboard on it there is no room for more
+  if (!was) { grow(false); writing(true); }
 }
 /** Each letter as it comes; a slow line gets the last word only. */
 async function sendText() {
@@ -199,6 +247,8 @@ function picture(path) {
   return pictures.get(path);
 }
 const icon = (pkg) => picture('icon?pkg=' + encodeURIComponent(pkg));
+/** Fetched when it is about to be seen: some lists are long, and each picture is work for the box. */
+const whenSeen = (node, f) => new IntersectionObserver((seen, watch) => { if (seen.some((s) => s.isIntersecting)) { watch.disconnect(); f(); } }).observe(node);
 
 /* ---------- drawing ---------- */
 let savingTheme = false, themeRevision = 0;
@@ -244,7 +294,7 @@ async function chooseTheme(theme) {
 function symbol(t) {
   if (t.kind === 'photos') return 3;
   if (t.kind === 'link') return 5;
-  if (t.target === 'yt' || /youtube|smarttube/i.test(t.target)) return 0;
+  if (/^yt$|youtube|smarttube/i.test(t.target)) return 0;
   if (/filimo/i.test(t.target)) return 1;
   if (/telewebion/i.test(t.target)) return 2;
   return 6;
@@ -266,6 +316,23 @@ function drawTiles() {
     });
     return b;
   }));
+}
+
+/** Every app of the TV, for each phone: the same names, icons and order as on the TV itself. Read again when the box says they are others. */
+let drawnApps = null;
+async function loadApps() {
+  const now = String(state.apps);                        // an older box does not say, and is asked once
+  if (now === drawnApps) return;
+  const before = drawnApps; drawnApps = now;
+  try { apps = (await ask('apps')).apps; } catch { drawnApps = before; return; }
+  if (before) for (const k of [...pictures.keys()]) if (k.startsWith('icon')) pictures.delete(k);
+  $('all').hidden = !apps.length;
+  $('allApps').replaceChildren(...apps.map((a) => {
+    const img = el('img', { src: 'symbol-6.png', alt: '' }), b = el('button', { onclick: () => tell('open', { pkg: a.pkg }) }, img, el('span', { textContent: a.label }));
+    whenSeen(b, () => icon(a.pkg).then((src) => { if (src) { img.className = 'installed'; img.src = src; } }));
+    return b;
+  }));
+  if (tab === 'more') drawApps();
 }
 
 function trouble() {
@@ -290,12 +357,12 @@ function drawMore() {
   $('version').textContent = 'نسخه‌ی ' + state.version;
   $('autoRow').hidden = !('autoUpdate' in state); $('autoUpdate').setAttribute('aria-checked', String(!!state.autoUpdate));
   drawAway();
-  const now = [state.home, state.keys, state.realKeys, state.screen, state.volume.fixed].join();
+  const now = [state.home, state.keys, state.realKeys, state.screen, state.fast, state.volume.fixed].join();
   if (now === drawnSetup) return;
   drawnSetup = now;
   const needs = [];
-  if (!state.home || !state.keys || !state.realKeys || state.screen === false) needs.push(el('div', { className: 'need' },
-    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش Developer options، «USB debugging» را روشن کن (اگر «Network debugging» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون هم روی گوشی می‌آید.' }),
+  if (!state.home || !state.keys || !state.realKeys || state.screen === false || state.fast === false) needs.push(el('div', { className: 'need' },
+    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش Developer options، «USB debugging» را روشن کن (اگر «Network debugging» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. تصویر تلویزیون هم روی گوشی روان می‌شود. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون هم روی گوشی می‌آید.' }),
     el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) refresh(); } })));
   if (!state.home) needs.push(need('تا بعد از هر روشن شدن همین صفحه بیاید، «کاشی» را به‌عنوان صفحه‌ی اصلی انتخاب کن.', 'انتخاب صفحه‌ی اصلی روی تلویزیون', 'home'));
   if (!state.keys) needs.push(need('برای کار کردن دکمه‌ها داخل یوتیوب و بقیه‌ی برنامه‌ها، یک بار «دکمه‌های کاشی» را روی تلویزیون روشن کن.', 'باز کردن تنظیمات روی تلویزیون', 'keys'));
@@ -383,7 +450,7 @@ function drawPhotos() {
   $('photos').replaceChildren(...photos.map((name) => {
     const b = el('button', { onclick: async () => { if (confirm('این عکس از تلویزیون پاک شود؟') && await tell('photos/remove', { name })) { photos = photos.filter((n) => n !== name); b.remove(); } } });
     b.setAttribute('aria-label', 'پاک کردن این عکس');
-    new IntersectionObserver((seen, watch) => { if (seen.some((s) => s.isIntersecting)) { watch.disconnect(); picture('photo?small=1&name=' + name).then((src) => src && b.append(el('img', { src, alt: '' }))); } }).observe(b);
+    whenSeen(b, () => picture('photo?small=1&name=' + name).then((src) => src && b.append(el('img', { src, alt: '' }))));
     return b;
   }));
 }
@@ -471,7 +538,7 @@ $('vpnSwitch').onclick = async () => { await tell('vpn', { on: !state.vpn.wanted
 let tab = 'home';
 function go(name) {
   if (name === 'more' && !state?.owner) return;
-  if (name !== 'keys') writing(false);
+  if (name !== 'keys') { writing(false); grow(false); }
   tab = name;
   $('masthead').hidden = !state || tab === 'more' || misses >= 2;
   for (const t of ['home', 'keys', 'more']) $(t).hidden = t !== name;
@@ -494,14 +561,14 @@ async function refresh() {
     state = next;
     misses = 0;
     if (APP) { way.learn(state); way.lost(false); localStorage.setItem('kashi-state', JSON.stringify(state)); }
-    drawTheme(); drawTiles(); drawMore();
+    drawTheme(); drawTiles(); drawMore(); loadApps();
     $('moreTab').hidden = !state.owner;
     if (!state.owner && tab === 'more') go('home');
     $('status').textContent = trouble();
     look();
   } catch (e) {
     if (e instanceof Refused || Date.now() - way.woke < 1000) return;
-    misses++;
+    if (++misses >= 2) grow(false);
     if (APP) return way.lost(true);
     if (misses < 2) return;
     $('status').textContent = way.away ? 'به تلویزیون نمی‌رسم. شاید باکس خاموش است یا اینترنت ندارد.' : 'به تلویزیون وصل نیستم. گوشی باید به وای‌فای خانه وصل باشد. اگر وصل است، دوباره QR تلویزیون را اسکن کن.';

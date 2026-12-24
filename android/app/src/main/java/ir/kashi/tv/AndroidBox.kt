@@ -13,7 +13,6 @@ import android.net.VpnService
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
-import android.util.Base64
 import android.view.KeyEvent
 import androidx.core.graphics.drawable.toBitmap
 import com.irnetfree.vpn.core.DeepLink
@@ -26,6 +25,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.text.Collator
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /** The box itself: what a phone's request does on it. Called on the web server's threads. */
 class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box {
@@ -44,6 +47,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("version", BuildConfig.VERSION_NAME)
             .put("autoUpdate", parts.autoUpdate)
             .put("screen", parts.screen.can)
+            .put("fast", parts.shell.known)                         // the quick way to the picture (Screen)
+            .put("apps", Kashi.apps.value.hashCode())               // another number: the list is another
             // the phones' app: its page, and what it needs to know this box
             .put("app", JSONObject().put("url", if (parts.link.site) Link.SITE else "").put("here", parts.link.here() ?: ""))
             .put("install", installer.said.value)
@@ -73,6 +78,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         if (k == Key.HOME) {
             Kashi.slides.value = false
             Kashi.leaving.value = false
+            Kashi.allApps.value = false
             Kashi.left = false
             parts.pairing.close()
             return goHome() || parts.shell.press(KeyEvent.KEYCODE_HOME)
@@ -98,33 +104,49 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         return RemoteKeys.live?.tap(px, py) ?: parts.shell.tap(px, py)
     }
 
-    override fun screen(after: Long, field: Int, ms: Long): JSONObject {
-        val end = SystemClock.uptimeMillis() + ms
-        while (true) {
-            // where one writes is looked for between two pictures: Android says nothing by itself when it changes
-            val f = RemoteKeys.live?.takeIf { HomeActivity.live == null }?.field()
-            val id = f?.toString().hashCode()               // 0: nowhere
-            val shot = parts.screen.next(after, if (id != field) 0 else 400)
-            if (shot != null || id != field || SystemClock.uptimeMillis() >= end) return JSONObject()
-                .put("n", shot?.n ?: after).put("field", f ?: JSONObject.NULL).put("fieldId", id)
-                .put("dark", shot != null && shot.jpeg == null)
-                .put("jpeg", shot?.jpeg?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: "")
+    /** Where one writes on the TV, as it was last seen; null: nowhere. */
+    @Volatile private var field: JSONObject? = null
+    private fun fieldId(f: JSONObject? = field) = f?.toString().hashCode()              // 0: nowhere
+    private val looking = AtomicBoolean()
+
+    /**
+     * Android says nothing by itself when that changes, and in some apps finding it takes longer than a
+     * picture does: it is looked for beside them, so that no picture waits for it.
+     */
+    private fun lookForField() {
+        if (!looking.compareAndSet(false, true)) return
+        thread(name = "field") {
+            try {
+                do {
+                    val f = RemoteKeys.live?.takeIf { HomeActivity.live == null }?.field()
+                    if (fieldId(f) != fieldId()) { field = f; parts.screen.wake() }
+                    Thread.sleep(300)
+                } while (parts.screen.wanted())
+            } finally { field = null; looking.set(false) }
         }
+    }
+
+    override fun screen(after: Long, field: Int, ms: Long): Box.Look {
+        lookForField()
+        val shot = parts.screen.next(after, ms) { fieldId() != field }
+        val f = this.field
+        return Box.Look(JSONObject().put("n", shot?.n ?: after).put("field", f ?: JSONObject.NULL).put("fieldId", fieldId(f))
+            .put("dark", shot != null && shot.jpeg == null), shot?.jpeg)
     }
 
     // ---- apps and links
 
-    /** (package, label) of everything a launcher would show, TV apps first. */
+    /** (package, label) of everything a launcher would show, in the order the TV and the phones list them in. */
     fun launchable(): List<Pair<String, String>> =
         listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
             .flatMap { c -> pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(c), 0) }
             .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
             .filter { it.first != ctx.packageName }
-            .distinctBy { it.first }
+            .distinctBy { it.first }.sortedWith(compareBy(Collator.getInstance(Locale("fa"))) { it.second })
 
     override fun apps(): JSONArray {
         val s = Kashi.onMain { Store.get(ctx).settings }
-        return JSONArray(launchable().sortedBy { it.second.lowercase() }.map { (pkg, label) ->
+        return JSONArray((Kashi.apps.value ?: launchable()).map { (pkg, label) ->
             JSONObject().put("pkg", pkg).put("label", label).put("bypass", Bypass.has(s.perAppMode, s.perApps, pkg))
         })
     }
@@ -244,7 +266,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     // ---- home
 
-    override fun tiles(): List<Tile> = Kashi.tiles.value
+    override fun tiles(): List<Tile> = Tile.there(Kashi.tiles.value, Kashi.apps.value)
     override fun saveTiles(tiles: List<Tile>) = parts.saveTiles(tiles)
     override var theme: Int
         get() = parts.theme.value

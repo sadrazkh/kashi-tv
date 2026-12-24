@@ -34,7 +34,7 @@ button span { max-width: 100%; overflow: hidden; overflow-wrap: anywhere; displa
 .t2 .clock { align-items: start; } .t2 .clock b { font-size: 107px; }
 .t4 .clock b, .t5 .clock b { font-size: 83px; }
 .t5 { --base: #1b1226; --active: #ffce83; --text: #ffce83; }
-.t5 #grid { height: 214px; }
+.t5 #grid { height: 228px; }
 .t5 #grid button { background: none; box-shadow: none; outline: none; gap: 21px; justify-content: start; }
 .t5 #grid img { width: 126px; height: 126px; padding: 29px; border-radius: 50%; background: #47283e; border: 2px solid #ffe6a63b; }
 .t5 #grid .on img { background: #fff3c9; outline: 5px solid #ffce83; outline-offset: 6px; }
@@ -63,28 +63,31 @@ button span { max-width: 100%; overflow: hidden; overflow-wrap: anywhere; displa
 
 /* The pairing strip becomes the sixth cell for a five-app home. */
 .cards #grid { top: 178px; width: 620px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
-.cards #grid:not(.count6) { grid-template-rows: 1fr 1fr 76px; }
-.cards #grid:not(.count6) button:last-child { grid-column: 1/-1; grid-row: 3; flex-direction: row; border-radius: 22px; font-size: 29px; }
-.cards #grid:not(.count6) button:last-child img { width: 41px; height: 41px; }
-.cards #grid.count6 button { gap: 8px; font-size: 30px; }
-.cards #grid.count6 img { width: 64px; height: 64px; }
+.cards #grid .own, .list #grid .own { flex-direction: row; justify-content: center; border-radius: 22px; padding: 0 12px; gap: 12px; font-size: 27px; }
+:is(.cards, .list) #grid .own img { width: 41px; height: 41px; }
+.list #grid .own::after { display: none !important; }
+.list #grid { grid-template-columns: 1fr 1fr; } .list #grid button:not(.own), .cards #grid button.wide { grid-column: 1/-1; }
+.cards #grid.count6 button:not(.own) { gap: 8px; font-size: 30px; }
+.cards #grid.count6 button:not(.own) img { width: 58px; height: 58px; }
 .cards #grid.count6 .long { font-size: 26px; }
 .cards:not(.t1) header { width: 620px; flex-direction: row-reverse; }
 .cards:not(.t1) .clock b { font-size: 50px; }
 .cards:not(.t1) .clock { font-size: 26px; }
 .t1 { --base: #092f33; --tile: #204c4d; --ring: #fff7e6; }
 .t1 #grid { left: 76px; width: auto; top: 168px; gap: 28px; }
-.t1 #grid button:not(:last-child) { padding-inline: 38px; align-items: start; font-size: 44px; overflow: hidden; }
-.t1 #grid button:not(:last-child)::before { content: ''; position: absolute; inset: 0; opacity: .16; background: repeating-conic-gradient(at 13% 100%, currentColor 0 12deg, transparent 12deg 22.5deg); mask-image: radial-gradient(circle at 13% 100%, transparent 22px, black 22px 80px, transparent 80px 91px, black 91px 165px, transparent 165px); }
-.t1 #grid.count6 button:not(:last-child) { font-size: 36px; }
+.t1 #grid button:not(.own) { padding-inline: 38px; align-items: start; font-size: 44px; overflow: hidden; }
+.t1 #grid button:not(.own)::before { content: ''; position: absolute; inset: 0; opacity: .16; background: repeating-conic-gradient(at 13% 100%, currentColor 0 12deg, transparent 12deg 22.5deg); mask-image: radial-gradient(circle at 13% 100%, transparent 22px, black 22px 80px, transparent 80px 91px, black 91px 165px, transparent 165px); }
+.t1 #grid.count6 button:not(.own) { font-size: 36px; }
 .t6 { --base: #fff9e9; --ink: #15443a; --tile: #ebf2dc; --active: #145944; --text: #fffbee; }
 .t6 #grid button { border: 2px solid #35431d13; box-shadow: 0 4px 0 #e6dcc7; }
-.t6 #grid button:not(:last-child,:focus,.on) { background: var(--pastel); }
+.t6 #grid button:not(.own,:focus,.on) { background: var(--pastel); }
 .t9 { --base: #251c35; --tile: linear-gradient(145deg,#553149,#392944); --active: #ffbf66; --text: #291d33; }
 .t9 #grid .on img { filter: brightness(.45); }
 .row #grid.count1, .row #grid.count2 { margin-inline: auto; width: 56%; }
 .list #grid.count1, .list #grid.count2 { align-content: center; grid-auto-rows: 145px; }
-.cards #grid.count1 button:last-child { grid-row: 1/-1; align-self: center; height: 150px; }
+.list #grid.count1, .list #grid.count2 { grid-auto-rows: 110px; }
+#apps { position: absolute; inset: 40px 72px; display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-rows: 190px; gap: 20px; align-content: start; font-size: 26px; }
+#apps b { grid-column: 1/-1; font-size: 45px; } #apps button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 27px; background: var(--tile); font-size: 25px; } #apps img { width: 80px; height: 80px; border-radius: 14px; }
 </style></head><body><div id="tv"></div>
 <script>
 const G = [['#cb3445','#fff4df'],['#087c76','#fff4df'],['#ffba41','#15201f'],['#355bbe','#fff4df'],['#8fb65a','#15201f'],['#d9693a','#15201f']];
@@ -92,24 +95,25 @@ const PASTEL = ['#ffe0d5', '#ffe8ac', '#cbecda', '#dce7f3', '#e8ebc2', '#ffe2ce'
 const tv = document.getElementById('tv'), h = (t, p, ...c) => { const n = Object.assign(document.createElement(t), p); n.append(...c); return n; };
 const fit = () => tv.style.setProperty('--z', Math.min(innerWidth / 1440, innerHeight / 810)); addEventListener('resize', fit); fit();
 const send = (o) => fetch('/sim/tv', o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json()).then(draw);
+// as Tile.symbol
 function symbol(tile) {
-  if (!tile) return 4;
   if (tile.kind === 'photos') return 3;
   if (tile.kind === 'link') return 5;
   return ({ yt: 0, filimo: 1, telewebion: 2 })[tile.target] ?? 6;
 }
 function tileButton(tile, i, theme, focus) {
-  const label = tile ? tile.label : 'کنترل با گوشی';
-  const id = symbol(tile);
+  const label = tile.label, own = tile.own;
+  const id = own || symbol(tile);
   const b = h('button', { onclick: () => send({ focus: i }) },
     h('img', { src: '/symbol-' + id + '.png', alt: '', className: id === 0 ? 'youtube' : '' }), h('span', { textContent: label }));
   b.classList.toggle('on', focus === i);
+  b.classList.toggle('own', !!own);
   b.classList.toggle('long', label.length > 16);
-  if (tile && theme === 1) {
+  if (!own && theme === 1) {
     [b.style.background, b.style.color] = G[tile.color] || G[0];
     b.classList.toggle('dark', tile.color === 2 || tile.color === 4);
   }
-  if (tile && theme === 6) b.style.setProperty('--pastel', PASTEL[tile.color] || PASTEL[0]);
+  if (!own && theme === 6) b.style.setProperty('--pastel', PASTEL[tile.color] || PASTEL[0]);
   return b;
 }
 let last = '';
@@ -120,18 +124,21 @@ function draw(s) {
   const layout = [1, 6, 9].includes(theme) ? 'cards' : [3, 4, 8].includes(theme) ? 'list' : 'row';
   tv.dataset.theme = theme;
   tv.className = s.message || s.code || s.showing ? '' : 't' + theme + ' ' + layout;
-  tv.style.backgroundImage = tv.className && theme > 1 ? 'url(/theme-' + theme + '.webp)' : 'none';
+  tv.style.backgroundImage = tv.className && theme > 1 && !s.all ? 'url(/theme-' + theme + '.webp)' : 'none';
   if (s.message) return tv.replaceChildren(h('div', { className: 'full' }, (s.message.reminder ? '' : 'پیام از ') + s.message.from, h('b', { textContent: s.message.text }), 'دیدم'));
   if (s.code) return tv.replaceChildren(h('div', { className: 'full' }, 'با گوشی این را اسکن کن', h('b', { id: 'code', textContent: s.code }), location.origin + '/#' + s.code, h('p', {}, h('button', { id: 'owner', textContent: s.ownerNext ? 'مدیر می‌شود ✓' : 'این گوشی مدیر باشد', onclick: () => send({ ownerNext: true }) }))));
   if (s.showing) return tv.replaceChildren(h('div', { className: 'full' }, 'روی صفحه:', h('b', { textContent: s.showing })));
   const line = !s.network ? 'منتظر اینترنتم، یکی دو دقیقه صبر کن' : s.vpn.state === 'connecting' ? 'دارم اینترنت را آماده می‌کنم' : '';
+  if (s.all) return tv.replaceChildren(h('div', { id: 'apps' }, h('b', { textContent: 'همه‌ی برنامه‌ها' }), ...s.apps.map((a) => h('button', {}, h('img', { src: '/sim/icon?pkg=' + a.pkg, alt: '' }), a.label))));
+  const grid = h('div', { id: 'grid', className: 'count' + (s.tiles.length + 1) },
+    ...[...s.tiles, { own: 4, label: 'کنترل با گوشی' }, { own: 6, label: 'همه‌ی برنامه‌ها' }].map((t, i) => tileButton(t, i, theme, s.focus)));
+  if (layout === 'cards') grid.style.gridTemplateRows = `repeat(${Math.ceil(s.tiles.length / 2)}, minmax(0, 1fr)) 76px`;
+  if (layout === 'cards' && s.tiles.length % 2) grid.children[s.tiles.length - 1].classList.add('wide');
   const day = new Date().toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long' });
   tv.replaceChildren(h('header', {},
     h('b', { className: 'brand' }, h('img', { src: '/icon.png', alt: '' }), 'کاشی'),
     h('div', { className: 'clock' }, h('b', { dir: 'ltr', textContent: time }), h('span', { textContent: day }))),
-    h('span', { className: 'notice', textContent: line }),
-    h('div', { id: 'grid', className: 'count' + (s.tiles.length + 1) },
-      ...[...s.tiles, null].map((t, i) => tileButton(t, i, theme, s.focus))));
+    h('span', { className: 'notice', textContent: line }), grid);
 }
 const K = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back' };
 addEventListener('keydown', (e) => { if (K[e.key]) { e.preventDefault(); send({ key: K[e.key] }); } });

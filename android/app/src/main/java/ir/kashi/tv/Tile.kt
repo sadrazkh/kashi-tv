@@ -7,6 +7,16 @@ import org.json.JSONObject
 data class Tile(val kind: String, val label: String, val target: String, val color: Int) {
     fun toJson(): JSONObject = JSONObject().put("kind", kind).put("label", label).put("target", target).put("color", color)
 
+    /** The drawing it has on the TV and on the phones (web/remote/symbol-N.png, and symbol() in app.js); 6: the app's own icon instead. */
+    val symbol: Int get() = when {
+        kind == PHOTOS -> 3
+        kind == LINK -> 5
+        Regex("youtube|smarttube", RegexOption.IGNORE_CASE).containsMatchIn(target) -> 0
+        "filimo" in target.lowercase() -> 1
+        "telewebion" in target.lowercase() -> 2
+        else -> 6
+    }
+
     companion object {
         const val APP = "app"
         const val LINK = "link"
@@ -29,6 +39,10 @@ data class Tile(val kind: String, val label: String, val target: String, val col
                 t
             }
         }
+
+        /** Without those whose app was taken off the box. [apps]: null while they are not known yet. */
+        fun there(tiles: List<Tile>, apps: List<Pair<String, String>>?): List<Tile> =
+            if (apps == null) tiles else tiles.filter { t -> t.kind != APP || apps.any { it.first == t.target } }
 
         /** The first home, from what is installed: known by the names people see, since package names differ between builds. */
         private val KNOWN = listOf("youtube", "یوتیوب", "smarttube", "filimo", "فیلیمو", "namava", "نماوا", "telewebion", "تلوبیون", "filmnet", "فیلم‌نت")

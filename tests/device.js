@@ -108,6 +108,23 @@ function jpegSize(b) {
   return null;
 }
 const look = (after = 0, field = 0) => ask(`screen?after=${after}&field=${field}`, null, BOX, token, 40);
+/** As the phones ask for it: one line about the picture, and the picture. A box from before 0.3 has both in JSON. */
+async function lookRaw(after = 0, field = 0) {
+  const r = await fetch(`${BOX}/api/screen?after=${after}&field=${field}&raw=1`, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(40000) });
+  if ((r.headers.get('content-type') || '').includes('json')) { const o = await r.json(); return { ...o, jpeg: Buffer.from(o.jpeg, 'base64') }; }
+  const b = Buffer.from(await r.arrayBuffer()), end = b.indexOf(10);
+  return { ...JSON.parse(b.subarray(0, end)), raw: true, jpeg: b.subarray(end + 1) };
+}
+/** How often a new picture comes while something on the TV keeps moving, as in a film: per second, from the fourth second on. */
+async function whileMoving() {
+  let on = true, sent = 0; const seen = [];
+  const moves = (async () => { while (on) { await ask('key', { key: sent++ % 2 ? 'right' : 'left' }); await sleep(60); } })();
+  const began = Date.now(); let n = 0, field = 0;
+  while (Date.now() - began < 9000) { const r = await lookRaw(n, field); if (r.jpeg.length && r.n !== n) seen.push([Date.now() - began, r.jpeg.length]); n = r.n; field = r.fieldId; }
+  on = false; await moves;
+  const late = seen.filter(([t]) => t > 4000), gaps = late.slice(1).map(([t], i) => t - late[i][0]).sort((a, b) => a - b);
+  return { rate: late.length / 5, gap: gaps[gaps.length >> 1], longest: gaps.at(-1), kb: Math.round(late.reduce((a, [, k]) => a + k, 0) / late.length / 1024), keys: sent };
+}
 /** The picture after the last one that moved by itself. */
 async function still() {
   let r = await look();
@@ -173,6 +190,19 @@ const socks = net.createServer((c) => {
   check('an app has an icon', (await ask('icon?pkg=' + app.pkg)).bytes > 100);
   await ask('tiles', { tiles: [{ kind: 'app', label: 'تنظیمات تلویزیون', target: app.pkg, color: 0 }, { kind: 'link', label: 'اخبار', target: 'https://example.com', color: 2 }] });
   await sleep(1500); shot('tiles');
+
+  // ---- every app, on the TV as on the phones
+  const labels = apps.map((a) => a.label), listed = async () => (await screen()).nodes.map((d) => d.text).filter((t) => labels.includes(t));
+  await tap(/^همه‌ی برنامه‌ها$/); const onTv = await until(async () => { const l = await listed(); return l.length >= Math.min(2, labels.length) && l; }) || []; shot('apps');
+  check('the TV lists the phones\' apps, in their order', onTv.length && onTv.join() === labels.slice(0, onTv.length).join(), `${onTv} / ${labels}`);
+  sh('input keyevent BACK'); check('and Back leads home', await until(async () => (await screen()).text.includes('کنترل با گوشی')));
+  const gone = apps.findLast((a) => a.pkg !== app.pkg && !/youtube|gms|vending/.test(a.pkg)), had = (await state()).apps, there = async () => (await ask('apps')).apps.some((a) => a.pkg === gone.pkg);
+  if (gone) {
+    note(`taking ${gone.pkg} off: ` + quiet(() => sh(`pm uninstall -k --user 0 ${gone.pkg}`)).trim());
+    check('an app taken off is off the list', await until(async () => (await state()).apps !== had && !await there(), 10), JSON.stringify(gone));
+    quiet(() => sh(`cmd package install-existing ${gone.pkg}`));
+    check('and on it again with the app', await until(async () => (await state()).apps === had && await there(), 10), quiet(() => sh(`pm path ${gone.pkg}`)));
+  }
   await ask('key', { key: 'left' }); await ask('key', { key: 'right' }); await ask('key', { key: 'ok' });
   check('OK on a tile opens its app', await until(() => top().startsWith(app.pkg)), top());
 
@@ -267,6 +297,11 @@ const socks = net.createServer((c) => {
     next.catch(() => {});
     note(`picture ${size && size.join('x')}, ${Math.round(jpeg.length / 1024)} KB; after a key it came in ${times.join(', ')} ms`);
     check('a key is seen on it', times.length >= 2 && Math.max(...times) < 5000, times.join());
+  }
+  {
+    const m = await whileMoving(); note(`while it moves: ${m.rate} pictures a second of ${m.kb} KB, ${m.gap} ms between two and ${m.longest} at most, ${m.keys} keys`);
+    check('the picture keeps up with a film', m.rate >= 5, JSON.stringify(m));
+    const last = await lookRaw(); check('and comes to the phones as it is', last.raw && jpegSize(last.jpeg), JSON.stringify({ ...last, jpeg: last.jpeg.length }));
   }
   const tile = await seek((d) => /تنظیمات تلویزیون/.test(d.text)); await until(async () => (await state()).keys, 15);
   const touched = tile ? (await touch(tile)).status : 'the tile was not found';
