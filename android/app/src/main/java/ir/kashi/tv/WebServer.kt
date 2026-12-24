@@ -15,6 +15,9 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
         return super.createClientHandler(s, from)
     }
 
+    /** NanoHTTPD sends what it packs in hundreds of scraps, each a packet of its own: slower at home than the thing itself, and work for the box. */
+    override fun useGzipWhenAccepted(r: Response): Boolean = false
+
     override fun serve(s: IHTTPSession): Response {
         if (!isHome(s.remoteIpAddress)) return text(403, "home network only")
         return try {

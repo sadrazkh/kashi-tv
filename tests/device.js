@@ -126,10 +126,10 @@ async function whileMoving() {
   return { rate: late.length / 5, gap: gaps[gaps.length >> 1], longest: gaps.at(-1), kb: Math.round(late.reduce((a, [, k]) => a + k, 0) / late.length / 1024), keys: sent };
 }
 /** The picture after the last one that moved by itself. */
-async function still() {
-  let r = await look();
-  for (let i = 0; i < 12; i++) { const next = look(r.n, r.fieldId), got = await Promise.race([next, sleep(1500)]); if (!got) return { r, next }; r = got; }
-  return { r, next: look(r.n, r.fieldId) };
+async function still(how = look) {
+  let r = await how();
+  for (let i = 0; i < 12; i++) { const next = how(r.n, r.fieldId), got = await Promise.race([next, sleep(1500)]); if (!got) return { r, next }; r = got; }
+  return { r, next: how(r.n, r.fieldId) };
 }
 /** A finger on the phone's picture, at the middle of what the TV has there. */
 async function touch(node) {
@@ -289,14 +289,17 @@ const socks = net.createServer((c) => {
     const jpeg = Buffer.from(r.jpeg || '', 'base64'), size = jpeg.length > 100 && jpegSize(jpeg);
     check('the phone gets the TV\'s picture', size && Math.abs(size[0] / size[1] - 16 / 9) < 0.02, JSON.stringify({ ...r, jpeg: jpeg.length, size }));
     if (size) fs.writeFileSync(path.join(shots, `${sdk}-phone.jpg`), jpeg);
-    const times = [], alone = [];
-    for (const key of ['left', 'right', 'left', 'right', 'left', 'right']) {      // an arrow at the edge moves nothing, and is no picture
-      const t = Date.now(); await ask('key', { key }); alone.push(Date.now() - t); const moved = await next; if (moved.n !== r.n) times.push(Date.now() - t);
-      ({ r, next } = await still());
+    const alone = [];
+    for (const [name, how] of [['as an older phone app asks for it', look], ['as the phones do', lookRaw]]) {
+      const times = []; next.catch(() => {}); ({ r, next } = await still(how));
+      for (const key of ['left', 'right', 'left', 'right', 'left', 'right']) {      // an arrow at the edge moves nothing, and is no picture
+        const t = Date.now(); await ask('key', { key }); alone.push(Date.now() - t); const moved = await next; if (moved.n !== r.n) times.push(Date.now() - t);
+        ({ r, next } = await still(how));
+      }
+      note(`picture ${size && size.join('x')}, ${Math.round(jpeg.length / 1024)} KB; ${name}, after a key it came in ${times.join(', ')} ms, of which the key at most ${Math.max(...alone)}`);
+      check('a key is seen on it, ' + name, times.length >= 2 && Math.max(...times) < 5000, times.join());
     }
     next.catch(() => {});
-    note(`picture ${size && size.join('x')}, ${Math.round(jpeg.length / 1024)} KB; after a key it came in ${times.join(', ')} ms, of which the key ${alone.join(', ')}`);
-    check('a key is seen on it', times.length >= 2 && Math.max(...times) < 5000, times.join());
   }
   {
     const m = await whileMoving(); note(`while it moves: ${m.rate} pictures a second of ${m.kb} KB, ${m.gap} ms between two and ${m.longest} at most, ${m.keys} keys`);

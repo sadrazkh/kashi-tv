@@ -17,7 +17,12 @@ concurrency:
 
 jobs:
   iphone:
-    runs-on: macos-latest
+    # GitHub is at times out of the one kind of Mac for hours, and has the other
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
