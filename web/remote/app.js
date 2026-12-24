@@ -2,21 +2,23 @@
 const $ = (id) => document.getElementById(id);
 const THEMES = ['لعاب', 'غروب', 'صبح', 'مهتاب', 'کویر', 'ایوان', 'سفر', 'کلبه', 'شب‌نشینی'];
 const MAX_TILES = 5;
-let token = localStorage.getItem('token');
+/** The way to the box. The phones' app brings its own (web/app/way.js); else this page came from the box itself, or from the relay. */
+const way = window.way || { request: (path, opts) => fetch('api/' + path, opts), away: location.pathname.startsWith('/b/') };
+const APP = !!window.way;
+const NAME = APP ? 'kashi-token' : 'token';          // the app shares its site with others
+let token = localStorage.getItem(NAME);
 let state = null;
 let apps = [];
-/** This page came through the relay, from outside the home or not. */
-const AWAY = location.pathname.startsWith('/b/');
 
 /* ---------- the box ---------- */
 class Refused extends Error {}
 
-async function ask(path, body, seconds = AWAY ? 20 : 6) {
+async function ask(path, body, seconds = way.away ? 20 : 6) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), seconds * 1000);
   let res;
   try {
-    res = await fetch('api/' + path, {
+    res = await way.request(path, {
       method: body ? 'POST' : 'GET', signal: ctl.signal,
       headers: Object.assign({ Authorization: 'Bearer ' + (token || '') }, body && { 'Content-Type': 'application/json' }),
       body: body && JSON.stringify(body)
@@ -49,13 +51,13 @@ function el(tag, props, ...children) {
 /* ---------- pairing ---------- */
 const latin = (s) => s.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).replace(/\D/g, '');
 
-function forget() { token = null; localStorage.removeItem('token'); show(); }
+function keepToken(t) { token = t; if (t) localStorage.setItem(NAME, t); else localStorage.removeItem(NAME); }
+function forget() { keepToken(null); show(); }
 
 $('pairForm').onsubmit = async (e) => {
   e.preventDefault();
   try {
-    token = (await ask('pair', { code: latin($('code').value), name: $('phoneName').value })).token;
-    localStorage.setItem('token', token);
+    keepToken((await ask('pair', { code: latin($('code').value), name: $('phoneName').value })).token);
     show();
   } catch (err) { toast(err instanceof Refused ? err.message : 'تلویزیون جواب نمی‌دهد'); }
 };
@@ -70,6 +72,7 @@ async function press(key) {
 document.addEventListener('pointerdown', (e) => {
   const b = e.target.closest('[data-key]');
   if (!b || e.button) return;
+  navigator.vibrate?.(12);
   press(b.dataset.key);
   if (!('repeat' in b.dataset)) return;
   let every;
@@ -90,26 +93,106 @@ function form(id, input, send) {
   };
 }
 form('ytForm', 'yt', (v) => tell('link', { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(v) }, 'روی تلویزیون باز شد'));
-function writing(open) {
-  $('textForm').hidden = !open;
-  $('write').setAttribute('aria-expanded', String(open));
-  $('pad').hidden = open;
-  if (open) $('text').focus();
-}
-$('write').onclick = () => writing($('textForm').hidden);
-form('textForm', 'text', async (v) => {
-  if (!await tell('text', { text: v })) return false;
-  writing(false);
-  return true;
-});
 form('linkForm', 'link', (v) => tell('link', { url: v }, 'روی تلویزیون باز شد'));
 form('msgForm', 'msg', (v) => tell('message', { text: v }, 'پیام روی تلویزیون است'));
 form('importForm', 'config', (v) => tell('vpn/import', { text: v }, 'روی تلویزیون تأییدش کن'));
 
+/* ---------- the TV's picture: a finger on it is one on the TV, a stroke is the arrows ---------- */
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+let looking = false, shot = 0, fieldId = 0;
+async function look() {
+  if (looking) return;
+  looking = true;
+  while (tab === 'keys' && token && !document.hidden && state && 'screen' in state && misses < 2) {
+    try {
+      const r = await ask(`screen?after=${shot}&field=${fieldId}`, null, 30);
+      if (r.jpeg) { $('live').src = 'data:image/jpeg;base64,' + r.jpeg; showLive(true); }
+      else if (r.dark) showLive(false);
+      if (r.fieldId !== fieldId) drawField(r.field);
+      shot = r.n; fieldId = r.fieldId;
+      if (!state.screen) await nap(500);
+    } catch { await nap(1500); }
+  }
+  looking = false; shot = 0; showLive(false);
+}
+function showLive(on) { $('live').hidden = !on; $('masthead').classList.toggle('live', on); }
+
+/** Where on the TV this is, from 0 to 1; null: beside the picture. */
+function onTv(e) {
+  const r = $('live').getBoundingClientRect(), k = Math.min(r.width / $('live').naturalWidth, r.height / $('live').naturalHeight);
+  const w = $('live').naturalWidth * k, h = $('live').naturalHeight * k;
+  const x = (e.clientX - r.left - (r.width - w) / 2) / w, y = (e.clientY - r.top - (r.height - h) / 2) / h;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+}
+let from = null;
+$('live').onpointerdown = (e) => { from = { x: e.clientX, y: e.clientY, went: false }; $('live').setPointerCapture(e.pointerId); };
+$('live').onpointermove = (e) => {
+  if (!from) return;
+  const dx = e.clientX - from.x, dy = e.clientY - from.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 44) return;
+  press(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
+  from = { x: e.clientX, y: e.clientY, went: true };
+};
+$('live').onpointerup = (e) => {
+  const at = from && !from.went && onTv(e); from = null;
+  if (!at) return;
+  navigator.vibrate?.(12);
+  const box = $('masthead').getBoundingClientRect(), dot = el('i', { className: 'touch' });
+  dot.style.left = e.clientX - box.left + 'px'; dot.style.top = e.clientY - box.top + 'px';
+  $('masthead').append(dot); setTimeout(() => dot.remove(), 500);
+  tell('tap', at);
+};
+$('live').onpointercancel = () => { from = null; };
+
+/* ---------- writing on the TV ---------- */
+let field = null, sending = false, unsent = null;
+function writing(open) {
+  $('textForm').hidden = !open;
+  $('write').setAttribute('aria-expanded', String(open));
+  $('pad').hidden = open;
+  if (open && !field) $('textSaid').textContent = 'اول روی تلویزیون برو روی جای نوشتن، بعد اینجا بنویس';
+}
+$('write').onclick = () => { writing($('textForm').hidden); if (!$('textForm').hidden) $('text').focus(); };
+
+/** [now]: the place on the TV one can write in, as the box tells it; null: there is none. */
+function drawField(now) {
+  const was = field; field = now;
+  if (!now) { if (was) writing(false); return; }
+  $('textSaid').textContent = 'هر چه بنویسی همان لحظه روی تلویزیون می‌آید';
+  $('text').type = now.password ? 'password' : 'text';
+  $('text').placeholder = now.hint || 'اینجا بنویس';
+  if (document.activeElement !== $('text') && unsent === null) $('text').value = now.text;
+  if (!was) writing(true);
+}
+/** Each letter as it comes; a slow line gets the last word only. */
+async function sendText() {
+  unsent = $('text').value;
+  if (sending) return;
+  sending = true;
+  try { while (unsent !== null) { const v = unsent; unsent = null; if (!await tell('text', { text: v })) break; } }
+  finally { sending = false; unsent = null; }
+}
+$('text').oninput = () => { if (field) sendText(); };
+$('textForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!field && !await tell('text', { text: $('text').value })) return;
+  for (let i = 0; i < 40 && sending; i++) await nap(50);
+  $('text').blur();
+  if (field && !await tell('key', { key: 'enter' })) return;
+  $('text').value = ''; writing(false);
+};
+// an iPhone lays its keyboard over the page: the page is what is left of the screen then
+const room = window.visualViewport;
+room?.addEventListener('resize', () => {
+  document.documentElement.style.setProperty('--room', room.height + 'px');
+  document.documentElement.toggleAttribute('data-typing', document.activeElement === $('text') && room.height < screen.height - 180);
+  window.scrollTo(0, 0);
+});
+
 /* ---------- icons and photos (an <img> cannot carry the token) ---------- */
 const pictures = new Map();
 function picture(path) {
-  if (!pictures.has(path)) pictures.set(path, fetch('api/' + path, { headers: { Authorization: 'Bearer ' + token } })
+  if (!pictures.has(path)) pictures.set(path, way.request(path, { headers: { Authorization: 'Bearer ' + token } })
     .then((r) => (r.ok ? r.blob() : null)).then((b) => b && URL.createObjectURL(b)).catch(() => { pictures.delete(path); return null; }));
   return pictures.get(path);
 }
@@ -203,13 +286,14 @@ function drawMore() {
   $('vpnSwitch').setAttribute('aria-checked', String(v.wanted));
   $('installSaid').textContent = state.install; $('installSaid').hidden = !state.install;
   $('version').textContent = 'نسخه‌ی ' + state.version;
+  $('autoRow').hidden = !('autoUpdate' in state); $('autoUpdate').setAttribute('aria-checked', String(!!state.autoUpdate));
   drawAway();
-  const now = [state.home, state.keys, state.realKeys, state.volume.fixed].join();
+  const now = [state.home, state.keys, state.realKeys, state.screen, state.volume.fixed].join();
   if (now === drawnSetup) return;
   drawnSetup = now;
   const needs = [];
-  if (!state.home || !state.keys || !state.realKeys) needs.push(el('div', { className: 'need' },
-    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش Developer options، «USB debugging» را روشن کن (اگر «Network debugging» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود.' }),
+  if (!state.home || !state.keys || !state.realKeys || state.screen === false) needs.push(el('div', { className: 'need' },
+    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش Developer options، «USB debugging» را روشن کن (اگر «Network debugging» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون هم روی گوشی می‌آید.' }),
     el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) refresh(); } })));
   if (!state.home) needs.push(need('تا بعد از هر روشن شدن همین صفحه بیاید، «کاشی» را به‌عنوان صفحه‌ی اصلی انتخاب کن.', 'انتخاب صفحه‌ی اصلی روی تلویزیون', 'home'));
   if (!state.keys) needs.push(need('برای کار کردن دکمه‌ها داخل یوتیوب و بقیه‌ی برنامه‌ها، یک بار «دکمه‌های کاشی» را روی تلویزیون روشن کن.', 'باز کردن تنظیمات روی تلویزیون', 'keys'));
@@ -250,11 +334,17 @@ async function putOnHome(a, on, kind = 'app') {
 }
 
 /* ---------- installing ---------- */
-if (AWAY) $('fromPhone').hidden = true;                 // too large for the relay
 form('installForm', 'apkUrl', (v) => tell('install', { url: v }, 'باکس دارد دانلودش می‌کند'));
 $('update').onclick = () => tell('update', {}, 'نسخه‌ی تازه دارد دانلود می‌شود', 30);
-$('apk').onchange = () => {
+$('autoUpdate').onclick = async () => { await tell('update/auto', { on: !state.autoUpdate }); refresh(); };
+$('apk').onchange = async () => {
   const file = $('apk').files[0]; if (!file) return;
+  if (APP) {
+    toast('فایل دارد می‌رود. این صفحه را نبند.');
+    try { const r = await way.request('install/file', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: file }); toast(r.ok ? 'روی تلویزیون «نصب» را بزن' : (await r.json()).error); }
+    catch { toast('فایل نرسید'); }
+    $('apk').value = ''; return refresh();
+  }
   const x = new XMLHttpRequest();
   x.open('POST', 'api/install/file'); x.setRequestHeader('Authorization', 'Bearer ' + token);
   x.onloadend = () => {
@@ -313,7 +403,7 @@ $('photoFiles').onchange = async () => {
   for (const f of files) {
     toast('عکس ' + digits(String(sent + 1)) + ' از ' + digits(String(files.length)));
     try {
-      const r = await fetch('api/photo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg' }, body: await smaller(f) });
+      const r = await way.request('photo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg' }, body: await smaller(f) });
       if (r.ok) sent++; else { wrong = (await r.json()).error; break; }
     } catch { wrong = 'یکی از عکس‌ها نرفت'; }
   }
@@ -326,8 +416,12 @@ $('photoFiles').onchange = async () => {
 function drawAway() {
   const w = state.away;
   $('awayText').textContent = !w.url ? 'با یک رله روی سرور خودت، این صفحه از هر جایی کار می‌کند. راهنما در README است.' : w.up ? 'رله وصل است.' : 'رله جواب نمی‌دهد، باکس دوباره امتحان می‌کند.';
-  $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || AWAY; $('linkMaker').hidden = !w.url;
-  $('anywhere').hidden = !w.url || AWAY;
+  $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url;
+  $('fromPhone').hidden = way.away;                      // too large for the relay
+  const a = state.app || {};
+  // the app opens on any network and goes by the relay itself; the relay's own page is for where the app cannot be opened
+  $('appOffer').hidden = APP || !a.url || !a.here; $('appLink').href = a.url + '#k=' + token + '-' + a.here;
+  $('anywhere').hidden = APP || !w.url || way.away || !$('appOffer').hidden;
   $('anywhereLink').href = w.url + '#k=' + token;
 }
 $('awayForm').onsubmit = async (e) => { e.preventDefault(); if (await tell('away', { url: $('awayUrl').value.trim(), key: $('awayKey').value.trim() }, 'رله وصل شد', 25)) refresh(); };
@@ -378,6 +472,7 @@ function go(name) {
   for (const t of ['home', 'keys', 'more']) $(t).hidden = t !== name;
   for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === name);
   if (name === 'more') loadMore();
+  if (name === 'keys') look();
 }
 document.querySelector('nav').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
 
@@ -388,38 +483,46 @@ async function refresh() {
   try {
     const next = await ask('state');
     if (revision !== themeRevision) next.theme = state.theme;
+    // the box has a newer page than this one
+    if (!APP && state && state.version !== next.version) return location.reload();
     state = next;
     misses = 0;
+    if (APP) { way.learn(state); way.lost(false); localStorage.setItem('kashi-state', JSON.stringify(state)); }
     drawTheme(); drawTiles(); drawMore();
     $('moreTab').hidden = !state.owner;
     if (!state.owner && tab === 'more') go('home');
     $('status').textContent = trouble();
+    look();
   } catch (e) {
-    if (e instanceof Refused || ++misses < 2) return;
-    $('status').textContent = AWAY ? 'به تلویزیون نمی‌رسم. شاید باکس خاموش است یا اینترنت ندارد.' : 'به تلویزیون وصل نیستم. گوشی باید به وای‌فای خانه وصل باشد. اگر وصل است، دوباره QR تلویزیون را اسکن کن.';
+    if (e instanceof Refused) return;
+    misses++;
+    if (APP) return way.lost(true);
+    if (misses < 2) return;
+    $('status').textContent = way.away ? 'به تلویزیون نمی‌رسم. شاید باکس خاموش است یا اینترنت ندارد.' : 'به تلویزیون وصل نیستم. گوشی باید به وای‌فای خانه وصل باشد. اگر وصل است، دوباره QR تلویزیون را اسکن کن.';
   }
   $('status').hidden = !$('status').textContent;
   $('masthead').hidden = tab === 'more' || misses >= 2;
 }
 
 function show() {
+  if (APP && !way.box) return way.find();
   $('pair').hidden = !!token;
   $('app').hidden = !token;
-  if (navigator.standalone === false) history.replaceState(null, '', location.pathname + (token ? '#k=' + token : ''));
+  if (navigator.standalone === false) history.replaceState(null, '', location.pathname + (APP ? way.address(token) : token ? '#k=' + token : ''));
   if (token) { go('home'); refresh(); }
 }
 
 // An iPhone gives a page on the home screen its own empty storage: without the key in the address
 // it saves, the phone would have to pair again there, and no longer as the owner's.
 const saved = /^#k=([0-9a-f]{64})$/.exec(location.hash);
-if (saved && !token) localStorage.setItem('token', token = saved[1]);
-const scanned = saved ? '' : latin(location.hash);
+if (saved && !token) keepToken(saved[1]);
+const scanned = saved || APP ? '' : latin(location.hash);
 if (scanned.length === 6) {
   $('code').value = scanned;
   history.replaceState(null, '', location.pathname);
   // the QR of a box this phone is already paired with just opens it
 }
-show();
+if (!APP) show();                                        // the app begins in shell.js
 if (!token && scanned) $('phoneName').focus();
 setInterval(refresh, 2500);
 document.addEventListener('visibilitychange', refresh);

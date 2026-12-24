@@ -5,6 +5,7 @@ bin="$(echo "$1"/toolchains/llvm/prebuilt/*/bin)"
 cd "$(dirname "$0")"
 build() {
   local out="../android/app/src/main/jniLibs/$1/libkashilink.so"
+  mkdir -p "$(dirname "$out")"
   CGO_ENABLED=1 GOOS=android GOARCH="$2" GOARM=7 CC="$bin/$3-clang" go build -trimpath \
     -ldflags '-s -w "-extldflags=-Wl,-z,max-page-size=16384"' -o "$out" .
   ls -l "$out"

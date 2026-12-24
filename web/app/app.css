@@ -1,0 +1,10 @@
+/* The app's own screens; the rest is the remote's (style.css, themes.css). */
+.alone { max-width: 480px; margin: auto; padding-top: max(9vh, env(safe-area-inset-top)); display: grid; gap: 18px; text-align: center; }
+.alone .small { justify-self: center; padding: 0 22px; }
+#lost svg { width: 96px; height: 96px; justify-self: center; fill: none; stroke: var(--gold); stroke-width: 3.5; stroke-linecap: round; }
+#finder { border-radius: 24px; overflow: hidden; border: 4px solid var(--gold); aspect-ratio: 1; background: #000; }
+#finder video { width: 100%; height: 100%; object-fit: cover; display: block; }
+#install ol { margin: 0; padding-inline-start: 1.3em; display: grid; gap: 6px; }
+#install li { display: list-item; list-style: decimal; padding: 0; border: 0; }
+#install li > :first-child { flex: none; font-weight: inherit; }
+#install svg { vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

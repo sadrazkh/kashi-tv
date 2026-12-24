@@ -18,7 +18,8 @@ const box = {
   tiles: [{ kind: 'app', label: 'یوتیوب', target: 'yt', color: 0 }, { kind: 'app', label: 'فیلیمو', target: 'filimo', color: 1 }, { kind: 'app', label: 'تلویزیون زنده', target: 'telewebion', color: 2 }, { kind: 'photos', label: 'عکس‌های خانواده', target: 'photos', color: 3 }],
   photos: [], reminders: [{ id: 'r1', text: 'قرص فشار', time: '09:00', shown: true, seen: new Date().setHours(9, 4) }], links: [], install: '', relay: null, relayUp: false, setup: process.env.FRESH !== '1',
   phones: [], code: null, ownerNext: false, misses: 0, showing: null, message: null, focus: 0, last: '', volume: 8, muted: false,
-  vpn: { wanted: true, state: 'connected', label: 'آلمان ۲', error: '', config: true, allowed: true }, keys: process.env.FRESH !== '1', home: process.env.FRESH !== '1', network: true
+  vpn: { wanted: true, state: 'connected', label: 'آلمان ۲', error: '', config: true, allowed: true }, keys: process.env.FRESH !== '1', home: process.env.FRESH !== '1', network: true,
+  field: null, tapped: null, autoUpdate: true, version: '0.3.0', changed: 1
 };
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 
@@ -84,13 +85,19 @@ async function api(method, url, token, o, body) {
   }
   const me = box.phones.find((p) => p.token === token);
   if (!me) return refuse(401, 'این گوشی هنوز وصل نشده');
-  const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
+  if (what === 'GET /api/screen') return picture(url.searchParams);
+  const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (!me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: 'شبیه‌ساز', android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, version: '0.2.0', install: box.install, away: { url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: me.owner, tiles: box.tiles, theme: box.theme } };
+    case 'GET /api/state': return { status: 200, out: { name: 'شبیه‌ساز', android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, version: box.version, autoUpdate: box.autoUpdate, app: { url: process.env.SITE || '', here: process.env.HERE || '' }, install: box.install, away: { url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: me.owner, tiles: box.tiles, theme: box.theme } };
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
-    case 'POST /api/text': return box.showing ? (box.last = 'نوشت: ' + o.text, OK) : refuse(409, 'اول روی تلویزیون برو روی جای نوشتن');
+    case 'POST /api/text':
+      if (!box.field && !box.showing) return refuse(409, 'اول روی تلویزیون برو روی جای نوشتن');
+      if (box.field) box.field.text = o.text;
+      box.last = 'نوشت: ' + o.text; return OK;
+    case 'POST /api/tap': if (!(o.x >= 0 && o.x <= 1 && o.y >= 0 && o.y <= 1)) return refuse(400, 'درخواست خوانا نبود'); box.tapped = o; return OK;
+    case 'POST /api/update/auto': box.autoUpdate = !!o.on; return OK;
     case 'POST /api/open': { const a = box.apps.find((x) => x.pkg === o.pkg); if (!a) return refuse(409, 'این برنامه روی تلویزیون نصب نیست'); box.showing = a.label; return OK; }
     case 'POST /api/link': if (!goodLink(o.url)) return refuse(400, 'این لینک باز نمی‌شود'); box.showing = o.url; return OK;
     case 'POST /api/message': say(me.name, o.text); return OK;
@@ -142,6 +149,19 @@ async function api(method, url, token, o, body) {
   }
 }
 
+/** The TV's picture: here one of the themes' own, and black while a film plays. Held until something is another. */
+async function picture(q) {
+  const look = () => { const { code, showing, message, focus, theme, field, dark } = box; return JSON.stringify([code, showing, message, focus, theme, field, dark]); };
+  for (let i = 0; i < 80; i++) {
+    const now = look(); if (now !== box.seen) { box.seen = now; box.changed++; }
+    const id = box.field ? box.field.id || 1 : 0;
+    if (box.changed !== Number(q.get('after')) || id !== Number(q.get('field'))) return { status: 200, out: { n: box.changed, field: box.field, fieldId: id, dark: !!box.dark,
+      jpeg: box.dark ? '' : fs.readFileSync(path.join(WEB, `theme-${box.theme === 1 ? 9 : box.theme}.webp`)).toString('base64') } };
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return { status: 200, out: { n: box.changed, field: box.field, fieldId: box.field ? box.field.id || 1 : 0, dark: !!box.dark, jpeg: '' } };
+}
+
 /** Respect the TV's RTL layout. In a grid the pairing tile has its own row unless there are five apps. */
 function move(k) {
   const pair = box.tiles.length;
@@ -165,6 +185,7 @@ function move(k) {
 function key(k) {
   if (k === 'volup') box.volume = Math.min(15, box.volume + 1);
   else if (k === 'voldown') box.volume = Math.max(0, box.volume - 1);
+  else if (k === 'enter') { if (!box.field) return refuse(409, 'تلویزیون هنوز اجازه‌ی این دکمه را نداده'); box.showing = 'جست‌وجو: ' + box.field.text; box.field = null; }
   else if (k === 'home') { box.showing = null; box.message = null; }
   else if (k === 'back') { if (box.message) seen(); else if (box.code) box.code = null; else box.showing = null; }
   else if (box.showing) { if (!box.keys) return refuse(409, 'تلویزیون هنوز اجازه‌ی این دکمه را نداده'); }
@@ -190,9 +211,9 @@ const server = http.createServer((req, res) => {
     const body = Buffer.concat(parts);
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= box.tiles.length) { box.focus = o.focus; press(); } if ('network' in o) box.network = o.network; if (o.ownerNext) box.ownerNext = true; }
-      const { code, ownerNext, showing, message, focus, tiles, vpn, volume, network, theme } = box;
-      return send(200, 'application/json', JSON.stringify({ code, ownerNext, showing, message, focus, tiles, vpn, volume, network, theme }));
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= box.tiles.length) { box.focus = o.focus; press(); } if ('network' in o) box.network = o.network; if (o.ownerNext) box.ownerNext = true; for (const k of ['field', 'dark', 'version']) if (k in o) box[k] = o[k]; }
+      const { code, ownerNext, showing, message, focus, tiles, vpn, volume, network, theme, field, tapped, last, autoUpdate } = box;
+      return send(200, 'application/json', JSON.stringify({ code, ownerNext, showing, message, focus, tiles, vpn, volume, network, theme, field, tapped, last, autoUpdate }));
     }
     if (url.pathname.startsWith('/api/')) {
       const r = await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body);

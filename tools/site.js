@@ -1,0 +1,36 @@
+'use strict';
+// Makes the phones' app out of the remote's page (web/remote) and what the app has beside it (web/app):
+//   node tools/site.js <folder> <jsQR.js>
+// Everything in the folder is what https://sadrazkh.github.io/kashi-tv/ serves (.github/workflows/build.yml).
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const root = path.join(__dirname, '..'), remote = path.join(root, 'web', 'remote'), app = path.join(root, 'web', 'app');
+
+function site(out, jsqr) {
+  fs.mkdirSync(out, { recursive: true });
+  const own = (f) => fs.readFileSync(path.join(app, f), 'utf8');
+  for (const f of fs.readdirSync(remote)) if (!/^(link\.|index\.html)/.test(f)) fs.copyFileSync(path.join(remote, f), path.join(out, f));
+  for (const f of fs.readdirSync(app)) if (!/\.html$|^sw\.js$/.test(f)) fs.copyFileSync(path.join(app, f), path.join(out, f));
+  fs.copyFileSync(jsqr, path.join(out, 'jsqr.js'));
+
+  let html = fs.readFileSync(path.join(remote, 'index.html'), 'utf8');
+  const put = (before, what) => { if (html.split(before).length !== 2) throw new Error('index.html has no single ' + before); html = html.replace(before, () => what + before); };
+  put('<title>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; connect-src 'self' https:">\n`);
+  put('</head>', '<link rel="stylesheet" href="app.css">\n');
+  put('<div id="app" hidden>', own('screens.html'));
+  put('    <div id="tiles"></div>', own('install.html'));
+  put('<script src="app.js">', '<script src="line.js"></script>\n<script src="way.js"></script>\n');
+  put('</body>', '<script src="shell.js"></script>\n');
+  fs.writeFileSync(path.join(out, 'index.html'), html);
+
+  const files = fs.readdirSync(out).filter((f) => f !== 'sw.js' && f !== 'index.html').sort();
+  const all = crypto.createHash('sha256'); for (const f of [...files, 'index.html']) all.update(f).update(fs.readFileSync(path.join(out, f)));
+  // pictures of the themes are many, and one is used: it is kept when it is first shown… by being here too, 1.5 MB in all
+  fs.writeFileSync(path.join(out, 'sw.js'), own('sw.js').replace('kashi-VERSION', 'kashi-' + all.digest('hex').slice(0, 12)).replace('FILES = []', 'FILES = ' + JSON.stringify(['./', ...files])));
+  return files;
+}
+module.exports = { site };
+if (require.main === module) {
+  const [out, jsqr] = process.argv.slice(2);
+  if (!jsqr) { console.error('node tools/site.js <folder> <jsQR.js>'); process.exit(1); }
+  console.log(site(out, jsqr).length + ' files in ' + out);
+}

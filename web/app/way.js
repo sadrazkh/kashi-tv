@@ -1,0 +1,67 @@
+'use strict';
+// How the app reaches the box: by the straight line at home (line.js), else by the owner's relay, if
+// there is one. app.js asks here for what the box's own page asks the box itself.
+window.way = new class {
+  #opening = null;
+  #tryAt = 0;
+  line = null;
+  /** Requests go by the relay now. */
+  away = false;
+  /** The box this app belongs to: { print, ip, away }. */
+  box = JSON.parse(localStorage.getItem('kashi-box') || 'null');
+
+  constructor() {
+    let left = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { left = Date.now(); return; }
+      // a phone lets a page's lines die while it sleeps, and tells the page much later
+      if (Date.now() - left > 4000) { this.line?.close(); this.#tryAt = 0; }
+    });
+    window.addEventListener('online', () => { this.#tryAt = 0; });
+  }
+
+  keep(box) { this.box = box; localStorage.setItem('kashi-box', JSON.stringify(box)); this.line?.close(); this.away = false; this.#tryAt = 0; }
+
+  /** What the box says of itself: its address may change, and a relay come or go. */
+  learn({ app, away }) {
+    const [ip, print] = (app?.here || '').split('-');
+    if (print !== this.box.print || (ip === this.box.ip && away.url === (this.box.away || ''))) return;
+    this.box = { ...this.box, ip, away: away.url };
+    localStorage.setItem('kashi-box', JSON.stringify(this.box));
+  }
+
+  #open() {
+    this.#opening ??= Line.open({ hosts: [this.box.ip, `kashi-${this.box.print.slice(0, 8)}.local`], port: 8766, print: this.box.print }, 4)
+      .then((l) => { this.line = l; this.away = false; return l; })
+      .finally(() => { this.#opening = null; this.#tryAt = Date.now() + 10000; });
+    return this.#opening;
+  }
+
+  /** As fetch('api/' + path). */
+  async request(path, opts = {}) {
+    if (!this.box) throw new Error('no box yet');
+    let line = this.line?.up ? this.line : null;
+    if (!line) {
+      const relay = this.box.away;
+      if (!this.away || Date.now() > this.#tryAt) {
+        const opening = this.#open(); opening.catch(() => {});
+        // with a relay to go by, home has a moment to answer; and once away, it is asked beside
+        if (!relay) line = await opening;
+        else if (!this.away) line = await Promise.race([opening.catch(() => null), new Promise((r) => setTimeout(r, 1500))]);
+      }
+      if (!line) { this.away = true; return fetch(relay + 'api/' + path, opts); }
+    }
+    // this one is asked every moment and answered at once: no answer is a dead line
+    const timer = path === 'state' && setTimeout(() => line.close(), 3000);
+    try { return await line.call(path, opts); } finally { clearTimeout(timer); }
+  }
+
+  /** What an address or a QR code says: { code | token, ip, print }, { page }: an older box's own page, or null. */
+  read(text) {
+    const m = /#(?:(\d{6})|k=([0-9a-f]{64}))-((?:\d{1,3}\.){3}\d{1,3})-([0-9a-f]{64})$/.exec(text);
+    if (m) return { code: m[1], token: m[2], ip: m[3], print: m[4] };
+    return /^http:\/\/[\d.]+:8765\/#\d{6}$/.test(text) ? { page: text } : null;
+  }
+  /** The address that opens this app as this phone's own, wherever it is kept. */
+  address(token) { return this.box && token ? `#k=${token}-${this.box.ip}-${this.box.print}` : ''; }
+}();

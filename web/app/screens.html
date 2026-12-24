@@ -1,0 +1,15 @@
+<main id="scan" class="screen alone" hidden>
+  <h1>وصل شدن به تلویزیون</h1>
+  <p>روی تلویزیون «کنترل با گوشی» را بزن. بعد دوربین این گوشی را روی مربع بگیر.</p>
+  <div id="finder" hidden><video id="eye" playsinline muted></video></div>
+  <p id="scanSaid" class="need" role="status" hidden></p>
+  <button id="scanStart" class="main">باز کردن دوربین</button>
+  <button id="scanStop" class="small" hidden>برگشت</button>
+</main>
+<main id="lost" class="screen alone" hidden>
+  <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 18q19-16 38 0M12 26q12-10 24 0M19 33q5-4 10 0M24 40h.1M8 6l32 36"/></svg>
+  <h1>به تلویزیون وصل نیستم</h1>
+  <p id="lostWhy">وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد.</p>
+  <button id="again" class="main">دوباره امتحان کن</button>
+  <button id="rescan" class="small">اسکن دوباره‌ی تلویزیون</button>
+</main>

@@ -61,13 +61,23 @@ summary::after { content: ""; width: 10px; height: 10px; margin-inline-end: 6px;
 .need { padding: 14px; border-radius: 12px; background: var(--well); display: grid; gap: 10px; }
 .small { min-height: 44px; padding: 0 14px; border-radius: 10px; background: var(--line); font-size: .9rem; }
 .small[aria-pressed=true] { background: var(--gold); color: var(--ink); }
-#vpnSwitch { flex: none; width: 74px; height: 42px; border-radius: 21px; background: var(--line); position: relative; }
-#vpnSwitch::after { content: ""; position: absolute; top: 5px; inset-inline-start: 5px; width: 32px; height: 32px; border-radius: 50%; background: var(--cream); transition: inset-inline-start .15s; }
-#vpnSwitch[aria-checked=true] { background: #2f9a72; }
-#vpnSwitch[aria-checked=true]::after { inset-inline-start: 37px; }
+.switch { flex: none; width: 74px; height: 42px; border-radius: 21px; background: var(--line); position: relative; }
+.switch::after { content: ""; position: absolute; top: 5px; inset-inline-start: 5px; width: 32px; height: 32px; border-radius: 50%; background: var(--cream); transition: inset-inline-start .15s; }
+.switch[aria-checked=true] { background: #2f9a72; }
+.switch[aria-checked=true]::after { inset-inline-start: 37px; }
 ul { list-style: none; margin: 0; padding: 0; }
 li { padding: 12px 0; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding: 0; font-weight: 800; }
 #devices li > :first-child { flex: 1; }
 #toast { position: fixed; inset: auto 16px calc(170px + env(safe-area-inset-bottom)); margin: auto; max-width: 480px; padding: 14px 18px; border-radius: 12px; background: var(--cream); color: var(--ink); text-align: center; box-shadow: 0 6px 24px #0008; }
+#masthead { position: relative; overflow: hidden; }
+#masthead.live { background: #000; }
+#masthead.live > :not(#live, .touch) { visibility: hidden; }
+#live { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.touch { position: absolute; width: 44px; height: 44px; margin: -22px; border-radius: 50%; border: 4px solid #fff; background: #fff5; pointer-events: none; animation: touch .5s both; }
+@keyframes touch { from { transform: scale(.4); } to { transform: scale(1.2); opacity: 0; } }
+#textForm button { min-height: 54px; }
+/* beside a phone's keyboard there is room for the picture and the writing only */
+[data-typing] #app { height: var(--room); }
+[data-typing] :is(#strip, nav, #actions) { display: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

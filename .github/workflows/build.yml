@@ -41,7 +41,9 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: '1.26', cache-dependency-path: link/go.sum }
       - name: Build the link
-        run: bash link/build.sh "$(dirname "$(command -v ndk-build)")"
+        run: |
+          set -o pipefail
+          bash link/build.sh "$(dirname "$(command -v ndk-build)")" 2>&1 | tee "$RUNNER_TEMP/link.log"
       - name: Fetch the VPN cores
         run: bash vpn/android/scripts/fetch-libs.sh
       - name: Build tun2socks
@@ -143,9 +145,9 @@ jobs:
       - name: Say what went wrong
         if: failure()
         run: |
-          [ -f "$RUNNER_TEMP/gradle.log" ] || exit 0
-          why="$(grep -E -A4 '^e: |^\* What went wrong|FAILED$|error: ' "$RUNNER_TEMP/gradle.log" | head -c 12000 || true)"
-          why="${why//'%'/%25}"; echo "::error title=Gradle::${why//$'\n'/%0A}"
+          say() { local t="${2//'%'/%25}"; echo "::error title=$1::${t//$'\n'/%0A}"; }
+          [ -f "$RUNNER_TEMP/gradle.log" ] || { say Link "$(tail -c 6000 "$RUNNER_TEMP/link.log")"; exit 0; }
+          say Gradle "$(grep -E -A4 '^e: |^\* What went wrong|FAILED$|error: ' "$RUNNER_TEMP/gradle.log" | head -c 12000 || true)"
 
   # The phone's page in Chrome, against the simulator and the real relay; and the relay's own download.
   page:
