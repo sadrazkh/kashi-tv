@@ -1,11 +1,11 @@
 name: iphone
 
-# The straight line (link/, web/app/line.js) in an iPhone's own Safari. GitHub has few Macs and one may be
+# The straight line (link/, web/app/line.js) and the remote (web/remote) in an iPhone's own Safari. GitHub has few Macs and one may be
 # waited for long: so it is a workflow of its own, which no later push puts back to the end of the queue.
 on:
   push:
     branches: ['**', '!ci-shots', '!gh-pages']
-    paths: ['link/**', 'web/app/line.js', 'tests/line.js', 'tests/chrome.js', '.github/workflows/iphone.yml']
+    paths: ['link/**', 'web/app/line.js', 'web/remote/**', 'tests/line.js', 'tests/chrome.js', '.github/workflows/iphone.yml']
   workflow_dispatch:
 
 permissions:

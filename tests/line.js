@@ -6,7 +6,7 @@
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), https = require('https');
 const { browser, check, done, sleep, until } = require('./chrome.js');
 const root = path.join(__dirname, '..'), link = path.resolve(process.argv[2]), ios = process.argv[3] === 'ios';
-const SIM = 8795, UDP = 8796, PAGE = 8797, SAFE = 8798, DEBUG = 9395, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-line-'));
+const SIM = 8795, UDP = 8796, PAGE = 8797, SAFE = 8798, WATCHED = 8799, DEBUG = 9395, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-line-'));
 const home = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address || '127.0.0.1';
 process.env.TELL = '1';                                  // the times too
 
@@ -68,6 +68,34 @@ const serve = (req, res) => {
   res.end(q.has('box') ? `<!DOCTYPE html><meta charset="utf-8"><title>line</title><p>…</p><script>${source()}
     trial(${q.get('box')}, ${JSON.stringify(q.get('code'))}, ${q.get('long')}).catch((e) => [['the page', false, String(e)]]).then((r) => fetch('/', { method: 'POST', body: JSON.stringify(r) }));</script>` : '');
 };
+/** The phone's page itself, with a script of ours behind it that tells how it went: what only that phone's own browser can show. */
+const watched = async (req, res) => {
+  if (req.url === '/said') return serve(req, res);
+  const body = []; for await (const c of req) body.push(c);
+  const r = await fetch(`http://localhost:${SIM}${req.url}`, { method: req.method, headers: { Authorization: req.headers.authorization || '' }, body: body.length ? Buffer.concat(body) : undefined });
+  let out = Buffer.from(await r.arrayBuffer());
+  if (new URL(req.url, 'http://x').pathname === '/') out = out.toString().replace('</body>', `<script>(${remote})().catch((e) => [['the page', false, String(e.stack || e)]]).then((r) => fetch('/said', { method: 'POST', body: JSON.stringify(r) }));</script></body>`);
+  res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') }); res.end(out);
+};
+async function remote() {
+  const out = [], tell = (what, ok, more = '') => out.push([what, !!ok, String(more)]);
+  const until = async (f) => { for (let i = 0; i < 100; i++) { if (await f()) return true; await new Promise((r) => setTimeout(r, 150)); } return false; };
+  const tv = (o) => fetch('/sim/tv', o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());
+  tell('every app of the TV is listed', await until(() => document.querySelectorAll('#allApps button').length === 6));
+  go('keys'); const live = $('live');
+  tell('the TV\'s picture is drawn', await until(() => !live.hidden && live.dataset.drawn > 0 && live.getContext('2d').getImageData(live.width / 2, live.height / 2, 1, 1).data[3] === 255), `${live.width}x${live.height}`);
+  grow(true); await new Promise((r) => setTimeout(r, 900));
+  const r = live.getBoundingClientRect(), side = innerHeight > innerWidth, long = side ? r.height : r.width, short = side ? r.width : r.height;
+  const part = Math.min(long * 9 / 16, short) ** 2 * 16 / 9 / innerWidth / innerHeight, off = [...document.querySelectorAll('#bar button')].filter((b) => { const q = b.getBoundingClientRect(); return !b.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)); });
+  tell('it fills the phone, with its keys', part > 0.6 && !off.length, `${Math.round(part * 100)}% of ${innerWidth}x${innerHeight}, ${off.length} keys out of reach`);
+  const k = Math.min(long / live.width, short / live.height) * live.width / 4, x = r.left + r.width / 2 + (side ? 0 : k), y = r.top + r.height / 2 + (side ? k : 0);
+  live.setPointerCapture = () => {}; for (const t of ['pointerdown', 'pointerup']) live.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, pointerId: 1, bubbles: true }));
+  let at; await until(async () => (at = (await tv()).tapped)); tell('a finger on it is there on the TV', at && Math.abs(at.x - 0.75) < 0.02 && Math.abs(at.y - 0.5) < 0.02, JSON.stringify(at));
+  const n = Number(live.dataset.drawn); await tv({ key: 'home' }); await tv({ focus: 5 }); tell('it goes on with the TV', await until(() => live.dataset.drawn > n));
+  await tv({ field: { id: 9, text: '', hint: 'x', password: false } });
+  tell('a place to write in ends it and opens the writing', await until(() => !$('textForm').hidden && !$('app').classList.contains('full'))); await tv({ field: null, key: 'home' });
+  return out;
+}
 const said = (where, list) => { if (!list) return check(where + ': the page said something', false); for (const [what, ok, more] of list) check(`${where}: ${what}`, ok, more); };
 
 (async () => {
@@ -76,6 +104,8 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
   const first = await startLink(), { print } = first, box = { hosts: [home], port: UDP, print };
   check('the box has a certificate', /^[0-9a-f]{64}$/.test(print), home);
   http.createServer(serve).listen(PAGE);
+  http.createServer((req, res) => { watched(req, res).catch(() => res.destroy()); }).listen(WATCHED);
+  const key = async () => (await (await fetch(`http://localhost:${SIM}/api/pair`, { method: 'POST', body: JSON.stringify({ code: await newCode(), name: 'x' }) })).json()).token;
   // a certificate of our own, that the simulator is told to trust
   const ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: 'ignore' });
   fs.writeFileSync(path.join(dir, 'v3.cnf'), 'basicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost\n');
@@ -98,12 +128,17 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
       said(where, got);
       try { sim('io', 'booted', 'screenshot', path.join(process.env.SHOTS || dir, where.replace(/\W+/g, '-') + '.png')); } catch { /* only a picture */ }
     }
+    const list = new Promise((r) => { results = r; }), page = `http://localhost:${WATCHED}/#k=${await key()}`; let got;
+    for (let i = 0; i < 3 && !got; i++) { try { sim('openurl', 'booted', page); } catch (e) { console.log(String(e.message).slice(0, 300)); } got = await Promise.race([list, sleep(70000)]); }
+    said('iPhone, the remote', got);
     return;
   }
 
   chrome = await browser(DEBUG, dir);
   const { name, page } = chrome;
   let list = new Promise((r) => { results = r; });
+  await page(390, 844, 2, true, `http://localhost:${WATCHED}/#k=${await key()}`); said(name + ', the remote', await Promise.race([list, sleep(60000)]));
+  list = new Promise((r) => { results = r; });
   await page(390, 844, 2, true, await address(`http://localhost:${PAGE}`, true)); said(name + ', this machine\'s page', await Promise.race([list, sleep(120000)]));
   // the app's real case: a page from the internet on https, and a box at a home address
   const far = await page(390, 844, 2, true, 'https://example.com/');
