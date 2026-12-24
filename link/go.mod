@@ -9,4 +9,5 @@ require (
 	github.com/pion/sctp v1.12.3
 	github.com/pion/stun/v4 v4.0.1
 	github.com/pion/transport/v5 v5.1.7
+	golang.org/x/net v0.49.0
 )

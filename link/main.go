@@ -40,6 +40,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/datachannel"
@@ -103,9 +104,20 @@ func main() {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	if !*alone { // the app is gone: so is this
-		go func() { _, _ = io.Copy(io.Discard, bufio.NewReader(os.Stdin)); os.Exit(0) }()
-	}
+	print := sha256.Sum256(cert.Certificate[0])
+	hexed := hex.EncodeToString(print[:])
+	var here atomic.Pointer[netip.Addr]
+	go func() { // the app says the box's address, a line each time it is another; when it is gone, so is this
+		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+			if a, err := netip.ParseAddr(strings.TrimSpace(in.Text())); err == nil && a.Is4() {
+				here.Store(&a)
+			}
+		}
+		if !*alone {
+			os.Exit(0)
+		}
+	}()
+	go name("kashi-"+hexed[:8]+".local", &here)
 	quiet := logging.NewDefaultLoggerFactory()
 	quiet.DefaultLogLevel = logging.LogLevelDisabled
 	s := &server{
@@ -114,8 +126,7 @@ func main() {
 		client: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 10 * time.Second}},
 		byName: map[string]*line{}, byAddr: map[netip.AddrPort]*line{},
 	}
-	print := sha256.Sum256(cert.Certificate[0])
-	fmt.Printf("{\"print\":%q}\n", hex.EncodeToString(print[:]))
+	fmt.Printf("{\"print\":%q}\n", hexed)
 	log.Fatal(s.read())
 }
 

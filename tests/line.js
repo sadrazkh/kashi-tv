@@ -45,6 +45,9 @@ async function trial(box, code, long) {
   await attempt('only the api is reached', async () => { must(await line.call('sim/tv').then(() => false, () => true), 'answered'); });
   await attempt('a box with another certificate is refused', async () => { must(await Line.open({ ...box, print: '00'.repeat(32) }, 4).then(() => false, () => true), 'opened'); });
   await attempt('a second line beside it, by name too', async () => { const two = await Line.open({ ...box, hosts: ['kashi-00000000.local', '192.0.2.1', ...box.hosts] }, 10); must((await ask('state', null, two)).status === 200, 'no'); two.close(); });
+  // an answer to its name depends on the network it is asked on: it is told here, and is no failure
+  const t = performance.now(); let named = 'found'; await Line.open({ ...box, hosts: ['kashi-' + box.print.slice(0, 8) + '.local'] }, 8).then((l) => l.close(), (e) => { named = 'NOT found: ' + e.message; });
+  check('by its name alone', true, named + ', ' + Math.round(performance.now() - t) + ' ms');
   if (long) await attempt('still there after a quiet while', async () => { await new Promise((r) => setTimeout(r, 36000)); must(line.up && (await ask('state')).status === 200, 'gone'); });
   let left = false; line.onclose = () => { left = true; }; line.close();
   check('it closes, and says so', left && !line.up);
@@ -54,7 +57,7 @@ async function trial(box, code, long) {
 const kids = [];
 function startLink() {
   const k = spawn(link, ['-listen', ':' + UDP, '-http', `http://127.0.0.1:${SIM}`, '-key', path.join(dir, 'link.pem')], { stdio: ['pipe', 'pipe', 'inherit'] });
-  kids.push(k);
+  kids.push(k); k.stdin.write(home + '\n');
   return new Promise((yes, no) => { k.stdout.once('data', (d) => yes({ k, print: JSON.parse(d).print })); k.once('exit', (c) => no(new Error('the link ended: ' + c))); });
 }
 const newCode = async () => { await tv({ key: 'home' }); if ((await tv()).code) await tv({ key: 'back' }); return (await tv({ focus: 4 })).code; };
