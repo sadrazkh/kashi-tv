@@ -24,6 +24,15 @@ jobs:
           go vet . 2>&1 | tee -a "$RUNNER_TEMP/go.log"; go build -race -o ../kashilink . 2>&1 | tee -a "$RUNNER_TEMP/go.log"
       - name: Chrome
         run: node tests/line.js ./kashilink
+      - name: The app
+        run: |
+          curl -fsSLo jsqr.tgz https://registry.npmjs.org/jsqr/-/jsqr-1.4.0.tgz
+          echo "$(printf %s 'dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==' | base64 -d | xxd -p -c 200)  jsqr.tgz" | sha512sum -c
+          mkdir -p jsqr shots && tar -xzf jsqr.tgz -C jsqr && ls -R jsqr | head -20
+          SHOTS=shots node tests/app.js jsqr/package/dist/jsQR.js ./kashilink
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: app-shots, path: shots, if-no-files-found: ignore }
       - name: Say what went wrong
         if: failure()
         run: |

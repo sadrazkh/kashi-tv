@@ -3,11 +3,12 @@
 set -euo pipefail
 bin="$(echo "$1"/toolchains/llvm/prebuilt/*/bin)"
 cd "$(dirname "$0")"
+# checklinkname: one of the libraries looks into Go's own net package where Android hides its network cards
 build() {
   local out="../android/app/src/main/jniLibs/$1/libkashilink.so"
   mkdir -p "$(dirname "$out")"
   CGO_ENABLED=1 GOOS=android GOARCH="$2" GOARM=7 CC="$bin/$3-clang" go build -trimpath \
-    -ldflags '-s -w "-extldflags=-Wl,-z,max-page-size=16384"' -o "$out" .
+    -ldflags '-checklinkname=0 -s -w "-extldflags=-Wl,-z,max-page-size=16384"' -o "$out" .
   ls -l "$out"
 }
 build arm64-v8a arm64 aarch64-linux-android26

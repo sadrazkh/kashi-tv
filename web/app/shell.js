@@ -8,7 +8,7 @@ function take(p) {
   if (p.page) { location.href = p.page; return; }
   const same = way.box?.print === p.print;
   way.keep({ ...(same && way.box), ip: p.ip, print: p.print });
-  $('code').value = p.code || '';
+  $('code').value = p.code || ''; $('scan').hidden = true;
   // the TV this phone is already paired with has only moved to another address
   if (p.token) keepToken(p.token); else if (!same) keepToken(null);
   show();

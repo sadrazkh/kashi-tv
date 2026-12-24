@@ -4,15 +4,12 @@
 //   node tests/line.js <kashilink> ios      in the Mobile Safari of a booted iOS simulator
 // The browser's page is one of https, as the app is; the box is this machine by its home address.
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), https = require('https');
+const { browser, check, done, sleep, until } = require('./chrome.js');
 const root = path.join(__dirname, '..'), link = path.resolve(process.argv[2]), ios = process.argv[3] === 'ios';
-const chrome = [process.env.CHROME, '/usr/bin/google-chrome', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => p && fs.existsSync(p));
 const SIM = 8795, UDP = 8796, PAGE = 8797, SAFE = 8798, DEBUG = 9395, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-line-'));
 const home = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address || '127.0.0.1';
+process.env.TELL = '1';                                  // the times too
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(f, seconds = 8) { for (let i = 0; i < seconds * 10; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(100); } return null; }
-let failed = 0; const told = [];
-const check = (what, ok, more = '') => { told.push(`${ok ? 'pass' : 'FAIL'}  ${what}  ${String(more).slice(0, 500)}`); console.log(told.at(-1)); if (!ok) failed++; };
 const tv = (o) => fetch(`http://127.0.0.1:${SIM}/sim/tv`, o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());
 
 /** Runs in the page, with nothing but line.js there. Gives [[what, ok, more], …]. */
@@ -54,7 +51,7 @@ async function trial(box, code, long) {
   return out;
 }
 
-const kids = [];
+const kids = []; let chrome;
 function startLink() {
   const k = spawn(link, ['-listen', ':' + UDP, '-http', `http://127.0.0.1:${SIM}`, '-key', path.join(dir, 'link.pem')], { stdio: ['pipe', 'pipe', 'inherit'] });
   kids.push(k); k.stdin.write(home + '\n');
@@ -100,21 +97,12 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
     return;
   }
 
-  kids.push(spawn(chrome, ['--headless=new', '--no-sandbox', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${dir}/chrome`, '--no-first-run', 'about:blank'], { stdio: 'ignore' }));
-  const version = await until(() => fetch(`http://127.0.0.1:${DEBUG}/json/version`).then((r) => r.json()), 20);
-  const tab = async (url) => {
-    const t = await (await fetch(`http://127.0.0.1:${DEBUG}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })).json(), ws = new WebSocket(t.webSocketDebuggerUrl);
-    await new Promise((r) => { ws.onopen = r; }); let id = 0; const wait = new Map();
-    ws.onmessage = (m) => { const d = JSON.parse(m.data); wait.get(d.id)?.(d); wait.delete(d.id); };
-    const cdp = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
-    const js = async (e) => { const r = await cdp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0, 600)); return r.result.result.value; };
-    await until(() => js(`document.readyState === 'complete' && location.href !== 'about:blank'`), 15); return { cdp, js };
-  };
-  const name = 'Chrome ' + version.Browser.replace(/\D*(\d+).*/, '$1');
+  chrome = await browser(DEBUG, dir);
+  const { name, page } = chrome;
   let list = new Promise((r) => { results = r; });
-  await tab(await address(`http://localhost:${PAGE}`, true)); said(name + ', this machine\'s page', await Promise.race([list, sleep(120000)]));
+  await page(390, 844, 2, true, await address(`http://localhost:${PAGE}`, true)); said(name + ', this machine\'s page', await Promise.race([list, sleep(120000)]));
   // the app's real case: a page from the internet on https, and a box at a home address
-  const far = await tab('https://example.com/');
+  const far = await page(390, 844, 2, true, 'https://example.com/');
   check('a page from the internet is open', await far.js('isSecureContext && location.host') === 'example.com');
   said(name + ', a page of the internet', await far.js(`${source()}; trial(${JSON.stringify(box)}, '${await newCode()}', false)`));
   // the box's program ends and begins again: the page hears of it, and the next line works
@@ -124,9 +112,4 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
   const t = Date.now(), gone = await until(() => far.js('window.t > 0'), 30); check('the page hears that the line is gone', gone, `${Date.now() - t} ms`);
   const again = await startLink(); check('its certificate is the same', again.print === print);
   check('and a new line opens', await far.js(`Line.open(${JSON.stringify(box)}, 10).then((l) => l.call('api/state')).then((r) => r.status === 401)`));
-})().catch((e) => check('the run finished', false, e.stack)).finally(() => {
-  // a run's log needs a sign-in to read; its annotations do not, but only ten of them are kept
-  console.log(`::${failed ? 'error' : 'notice'} title=Line::${told.join('\n').replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
-  kids.forEach((k) => k.kill()); console.log(failed ? `${failed} failed` : 'all passed');
-  setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Chrome is still letting go of it */ } process.exit(failed ? 1 : 0); }, 500);
-});
+})().catch((e) => check('the run finished', false, e.stack)).finally(() => done('Line', () => { kids.forEach((k) => k.kill()); chrome?.close(); }));

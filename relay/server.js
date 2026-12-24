@@ -66,6 +66,9 @@ function createRelay({ key, web, hold = HOLD, answer = ANSWER }) {
       const ext = file.split('.').pop();
       return send(res, 200, TYPES[ext] || 'text/plain; charset=utf-8', fs.readFileSync(path.join(web, file)), ext === 'ttf' ? { 'Cache-Control': 'max-age=604800' } : {});
     }
+    // the phones' app is a page of another site; who may ask is known by the key each request carries, and by nothing a browser adds
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', { 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' });
     const b = boxes.get(id);
     if (!b || (!b.poll && Date.now() - b.seen > 15000)) return json(res, 503, { error: 'تلویزیون الان به اینترنت وصل نیست' });
     if (b.asks.length >= WAITING) return json(res, 503, { error: 'تلویزیون سرش شلوغ است، کمی صبر کن' });

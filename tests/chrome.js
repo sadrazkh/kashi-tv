@@ -1,0 +1,61 @@
+'use strict';
+// A real Chrome for the tests, over its own debugging line; no packages. CHROME: its path, where it is not one of the usual ones.
+const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+const chrome = [process.env.CHROME, '/usr/bin/google-chrome', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => p && fs.existsSync(p));
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(f, seconds = 8) { for (let i = 0; i < seconds * 10; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(100); } return null; }
+let failed = 0; const told = [];
+const check = (what, ok, more = '') => { told.push(`${ok ? 'pass' : 'FAIL'}  ${what}  ${String(more).slice(0, 700)}`.trim()); console.log(told.at(-1)); if (!ok) failed++; };
+
+/** Starts it. [pictures]: the folder of shot(). The answer opens tabs. */
+async function browser(debug, pictures, ...flags) {
+  if (!chrome) throw new Error('no Chrome here; name it in CHROME');
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-chrome-'));
+  const child = spawn(chrome, ['--headless=new', '--no-sandbox', `--remote-debugging-port=${debug}`, `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', ...flags, 'about:blank'], { stdio: 'ignore' });
+  const version = await until(() => fetch(`http://127.0.0.1:${debug}/json/version`).then((r) => r.json()), 20);
+
+  /** A tab of its own; [before] runs in it ahead of the page's own script. */
+  async function page(width, height, scale, mobile, url, before) {
+    const tab = await (await fetch(`http://127.0.0.1:${debug}/json/new?about:blank`, { method: 'PUT' })).json();
+    const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });
+    let id = 0; const wait = new Map();
+    ws.onmessage = (m) => {
+      const d = JSON.parse(m.data);
+      if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); }
+      if (d.method === 'Page.javascriptDialogOpening') cdp('Page.handleJavaScriptDialog', { accept: true });
+      if (d.method === 'Runtime.exceptionThrown') check('no error in the page', false, JSON.stringify(d.params.exceptionDetails).slice(0, 500));
+    };
+    const cdp = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+    const js = async (e) => {
+      const r = await cdp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true });
+      if (r.result.exceptionDetails) throw new Error(e.slice(0, 80) + ': ' + JSON.stringify(r.result.exceptionDetails).slice(0, 500));
+      return r.result.result.value;
+    };
+    await cdp('Page.enable'); await cdp('Runtime.enable');
+    await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });          // a tab behind another rests, as a phone's page does
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile });
+    if (before) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: before });
+    await cdp('Page.navigate', { url });
+    await until(() => js(`document.readyState === 'complete' && location.href !== 'about:blank'`)); await sleep(400);
+    return {
+      js, sees: (e, seconds) => until(() => js(e), seconds),
+      fill: (o) => js(Object.entries(o).map(([k, v]) => `document.getElementById('${k}').value = ${JSON.stringify(v)};`).join('')),
+      press: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`),
+      async shot(name, dir = pictures) { if (!dir) return; await js('document.fonts.ready.then(() => 1)'); await sleep(300); const r = await cdp('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(dir, name), Buffer.from(r.result.data, 'base64')); },
+      async files(selector, files) { const { result } = await cdp('Runtime.evaluate', { expression: `document.querySelector('${selector}')` }); await cdp('DOM.setFileInputFiles', { files, objectId: result.result.objectId }); },
+      cdp, close: () => cdp('Page.close')
+    };
+  }
+  return { page, profile, name: 'Chrome ' + String(version?.Browser).replace(/\D*(\d+).*/, '$1'), close() { child.kill(); } };
+}
+
+/** Says how it went and ends. A run's log needs a sign-in to read; its annotations do not, but only ten of a step are kept. */
+function done(title, end) {
+  const lines = failed ? told.filter((l) => l.startsWith('FAIL')) : [`${told.length} checks passed`];
+  if (process.env.GITHUB_ACTIONS) console.log(`::${failed ? 'error' : 'notice'} title=${title}::${(process.env.TELL ? told : lines).join('\n').replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
+  end(); console.log(failed ? `${failed} failed` : 'all passed');
+  // Chrome is still letting go of its folder
+  setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-/.test(d) && Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* the next run's */ } process.exit(failed ? 1 : 0); }, 700);
+}
+module.exports = { browser, check, done, sleep, until };

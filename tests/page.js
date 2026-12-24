@@ -2,62 +2,24 @@
 // The phone's page in a real Chrome, with the simulator as the box and the real relay between them:
 //   node tests/page.js              the checks
 //   node tests/page.js --pictures   and the README's pictures, taken again
-// CHROME: the browser's path, where it is not one of the usual ones.
-const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+const { spawn } = require('child_process'), fs = require('fs'), path = require('path');
+const { browser, check, done, sleep, until } = require('./chrome.js');
 const { createRelay } = require('../relay/server.js');
 const root = path.join(__dirname, '..'), images = process.argv.includes('--pictures') ? path.join(root, 'docs', 'images') : null;
-const chrome = [process.env.CHROME, '/usr/bin/google-chrome', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => p && fs.existsSync(p));
 const PORT = 8791, DEBUG = 9391, RELAY = 8792, KEY = 'a-key-for-this-test';
-const BOX = `http://localhost:${PORT}`, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-page-'));
+const BOX = `http://localhost:${PORT}`;
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(f, seconds = 8) { for (let i = 0; i < seconds * 10; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(100); } return null; }
-let failed = 0;
-const check = (what, ok, more = '') => { console.log(`${ok ? 'pass' : 'FAIL'}  ${what}${ok ? '' : '  ' + more}`); if (!ok) { failed++; console.log(`::error title=Page::${what} ${String(more).slice(0, 500)}`); } };
 const post = (p, o, t) => fetch(BOX + p, { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {}, body: JSON.stringify(o) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
 const get = (p, t) => fetch(BOX + p, { headers: { Authorization: 'Bearer ' + t } }).then((r) => r.json());
 const tv = () => fetch(BOX + '/sim/tv').then((r) => r.json());
 
-/** A tab of its own; [before] runs in it ahead of the page's own script. */
-async function page(width, height, scale, mobile, url, before) {
-  const tab = await (await fetch(`http://127.0.0.1:${DEBUG}/json/new?about:blank`, { method: 'PUT' })).json();
-  const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });
-  let id = 0; const wait = new Map();
-  ws.onmessage = (m) => {
-    const d = JSON.parse(m.data);
-    if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); }
-    if (d.method === 'Page.javascriptDialogOpening') cdp('Page.handleJavaScriptDialog', { accept: true });
-    if (d.method === 'Runtime.exceptionThrown') check('no error in the page', false, JSON.stringify(d.params.exceptionDetails).slice(0, 500));
-  };
-  const cdp = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
-  const js = async (e) => {
-    const r = await cdp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true });
-    if (r.result.exceptionDetails) throw new Error(e.slice(0, 80) + ': ' + JSON.stringify(r.result.exceptionDetails).slice(0, 500));
-    return r.result.result.value;
-  };
-  await cdp('Page.enable'); await cdp('Runtime.enable');
-  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });          // a tab behind another rests, as a phone's page does
-  await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile });
-  if (before) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: before });
-  await cdp('Page.navigate', { url });
-  await until(() => js(`document.readyState === 'complete' && location.href !== 'about:blank'`)); await sleep(400);
-  return {
-    js, sees: (e, seconds) => until(() => js(e), seconds),
-    fill: (o) => js(Object.entries(o).map(([k, v]) => `document.getElementById('${k}').value = ${JSON.stringify(v)};`).join('')),
-    press: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`),
-    async shot(name, dir = images) { if (!dir) return; await js('document.fonts.ready.then(() => 1)'); await sleep(300); const r = await cdp('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(dir, name), Buffer.from(r.result.data, 'base64')); },
-    async files(selector, files) { const { result } = await cdp('Runtime.evaluate', { expression: `document.querySelector('${selector}')` }); await cdp('DOM.setFileInputFiles', { files, objectId: result.result.objectId }); },
-    close: () => cdp('Page.close')
-  };
-}
-
-const kids = []; let relay;
+const kids = []; let relay, chrome;
 (async () => {
-  if (!chrome) throw new Error('no Chrome here; name it in CHROME');
   kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT }, stdio: 'inherit' }));
-  kids.push(spawn(chrome, ['--headless=new', '--no-sandbox', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' }));
+  chrome = await browser(DEBUG, images);
+  const { page, profile } = chrome;
   relay = createRelay({ key: KEY, web: path.join(root, 'web', 'remote') }).listen(RELAY);
-  await until(() => fetch(`http://127.0.0.1:${DEBUG}/json/version`), 20); await until(tv);
+  await until(tv);
 
   // ---- pairing, and who the manager is
   const T = await page(960, 540, 1.5, false, BOX + '/tv');
@@ -132,6 +94,31 @@ const kids = []; let relay;
   await I.files('#apk', [path.join(profile, 'app.apk')]);
   check('an APK is sent', await I.sees(`document.getElementById('installSaid').textContent.includes('نصب')`, 12));
 
+  // ---- the TV's picture on the phone, a finger on it, and writing
+  await I.js(`go('keys')`);
+  check('the TV shows on the phone', await I.sees(`!document.getElementById('live').hidden && document.getElementById('live').naturalWidth > 900`));
+  await I.shot('phone-live.png');
+  const finger = (dx, dy) => I.js(`{ const l = document.getElementById('live'), r = l.getBoundingClientRect(), k = Math.min(r.width / l.naturalWidth, r.height / l.naturalHeight), x = r.left + r.width / 2 + l.naturalWidth * k / 4, y = r.top + r.height / 2;
+    l.setPointerCapture = () => {}; const go = (t, a, b) => l.dispatchEvent(new PointerEvent(t, { clientX: a, clientY: b, pointerId: 1, bubbles: true })); go('pointerdown', x, y); go('pointermove', x + ${dx}, y + ${dy}); go('pointerup', x + ${dx}, y + ${dy}); }`);
+  await finger(0, 0); const at = await until(async () => (await tv()).tapped);
+  check('a finger on it is one on the TV', at && Math.abs(at.x - 0.75) < 0.02 && Math.abs(at.y - 0.5) < 0.02, JSON.stringify(at));
+  await finger(0, 60); check('a stroke is an arrow', await until(async () => (await tv()).last === 'down'));
+  const set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) });
+  await set({ dark: true }); check('a film that is not shown gives its place back', await I.sees(`document.getElementById('live').hidden`)); await set({ dark: false });
+  await set({ field: { id: 5, text: 'سل', hint: 'جست‌وجو', password: false } });
+  check('a place to write in opens the writing', await I.sees(`!document.getElementById('textForm').hidden && document.getElementById('text').value === 'سل' && document.getElementById('text').placeholder === 'جست‌وجو' && document.getElementById('pad').hidden`));
+  await I.js(`{ const t = document.getElementById('text'); t.focus(); for (const v of ['سلا', 'سلام', 'سلام د', 'سلام دنیا']) { t.value = v; t.dispatchEvent(new Event('input')); } }`);
+  check('each letter is on the TV at once', await until(async () => (await tv()).field?.text === 'سلام دنیا'));
+  await I.shot('phone-writing.png'); await I.press('#textForm button');
+  check('and the last key searches', await until(async () => (await tv()).showing === 'جست‌وجو: سلام دنیا') && await I.sees(`document.getElementById('textForm').hidden && !document.getElementById('pad').hidden`));
+  await set({ field: { id: 6, text: '', hint: '', password: true } });
+  check('a password is not read out', await I.sees(`document.getElementById('text').type === 'password'`)); await set({ field: null });
+  check('and it closes when the TV is elsewhere', await I.sees(`document.getElementById('textForm').hidden`));
+  await I.js(`go('more')`); await I.press('#autoUpdate'); check('the nightly update is turned off', await until(async () => (await tv()).autoUpdate === false));
+  await I.js(`window.old = true`); await set({ version: '0.3.1' }); check('a newer box gives a newer page', await I.sees(`!window.old && state?.version === '0.3.1'`));
+  await I.js(`go('more')`); await I.sees(`document.querySelectorAll('#devices li').length === 2`); await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
+  await post('/api/key', { key: 'home' }, token);
+
   // ---- the relay
   await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}`, awayKey: 'not-the-key-at-all' }); await I.press('#awayForm button');
   check('a wrong relay key is said', await I.sees(`document.getElementById('toast').textContent.includes('کلید رله')`));
@@ -168,8 +155,4 @@ const kids = []; let relay;
   check('nobody pairs from outside', pair.status === 403);
   await I.press('#awayOff'); check('the relay is left', await I.sees(`!state.away.url && !document.getElementById('awayForm').hidden`));
 })().catch((e) => check('the run finished', false, e.stack))
-  .finally(() => {
-    kids.forEach((k) => k.kill()); relay?.closeAllConnections(); relay?.close();
-    console.log(failed ? `${failed} failed` : 'all passed');
-    setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* Chrome is still letting go of it */ } process.exit(failed ? 1 : 0); }, 500);
-  });
+  .finally(() => done('Page', () => { kids.forEach((k) => k.kill()); chrome?.close(); relay?.closeAllConnections(); relay?.close(); }));

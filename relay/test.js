@@ -26,6 +26,13 @@ test('carries a request to the box and its answer back', async (t) => {
   assert.equal(r.status, 409); assert.deepEqual(await r.json(), { error: 'نه' });
 });
 
+test('the phones\' app may ask from its own site', async (t) => {
+  const url = await relay(t), r = await fetch(`${url}/b/${ID}/api/state`, { method: 'OPTIONS' });
+  assert.equal(r.status, 204); assert.equal(r.headers.get('access-control-allow-origin'), '*'); assert.match(r.headers.get('access-control-allow-headers'), /Authorization/);
+  assert.equal((await fetch(`${url}/b/${ID}/api/state`)).headers.get('access-control-allow-origin'), '*');
+  assert.equal((await fetch(`${url}/box/hello`, { method: 'OPTIONS' })).headers.get('access-control-allow-origin'), null);
+});
+
 test('a request that comes between two waits is kept for the next', async (t) => {
   const url = await relay(t);
   await (await box(url, 'poll')).json();                       // held, then empty
