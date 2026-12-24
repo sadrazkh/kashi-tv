@@ -11,8 +11,8 @@ const home = Object.values(os.networkInterfaces()).flat().find((a) => a.family =
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(f, seconds = 8) { for (let i = 0; i < seconds * 10; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(100); } return null; }
-let failed = 0;
-const check = (what, ok, more = '') => { console.log(`${ok ? 'pass' : 'FAIL'}  ${what}  ${more}`); console.log(`::${ok ? 'notice' : 'error'} title=Line::${ok ? '' : 'FAIL '}${what} ${String(more).slice(0, 500)}`); if (!ok) failed++; };
+let failed = 0; const told = [];
+const check = (what, ok, more = '') => { told.push(`${ok ? 'pass' : 'FAIL'}  ${what}  ${String(more).slice(0, 500)}`); console.log(told.at(-1)); if (!ok) failed++; };
 const tv = (o) => fetch(`http://127.0.0.1:${SIM}/sim/tv`, o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());
 
 /** Runs in the page, with nothing but line.js there. Gives [[what, ok, more], …]. */
@@ -60,7 +60,7 @@ function startLink() {
   kids.push(k); k.stdin.write(home + '\n');
   return new Promise((yes, no) => { k.stdout.once('data', (d) => yes({ k, print: JSON.parse(d).print })); k.once('exit', (c) => no(new Error('the link ended: ' + c))); });
 }
-const newCode = async () => { await tv({ key: 'home' }); if ((await tv()).code) await tv({ key: 'back' }); return (await tv({ focus: 4 })).code; };
+const newCode = async () => { await tv({ key: 'home' }); if ((await tv()).code) await tv({ key: 'back' }); const { code } = await tv({ focus: 4 }); await tv({ ownerNext: true }); return code; };
 
 const source = () => fs.readFileSync(path.join(root, 'web/app/line.js'), 'utf8') + ';' + trial;
 let results;
@@ -125,6 +125,8 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
   const again = await startLink(); check('its certificate is the same', again.print === print);
   check('and a new line opens', await far.js(`Line.open(${JSON.stringify(box)}, 10).then((l) => l.call('api/state')).then((r) => r.status === 401)`));
 })().catch((e) => check('the run finished', false, e.stack)).finally(() => {
+  // a run's log needs a sign-in to read; its annotations do not, but only ten of them are kept
+  console.log(`::${failed ? 'error' : 'notice'} title=Line::${told.join('\n').replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
   kids.forEach((k) => k.kill()); console.log(failed ? `${failed} failed` : 'all passed');
   setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Chrome is still letting go of it */ } process.exit(failed ? 1 : 0); }, 500);
 });

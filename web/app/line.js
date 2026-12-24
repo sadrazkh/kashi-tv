@@ -19,9 +19,10 @@ class Line {
   #dc = this.#pc.createDataChannel('kashi');
   #asks = new Map();
   #last = 0;
+  #over = false;
   /** Set by who wants to know. */
   onclose = null;
-  get up() { return this.#dc.readyState === 'open'; }
+  get up() { return !this.#over && this.#dc.readyState === 'open'; }
 
   async #dial({ hosts, port, print }) {
     this.#dc.binaryType = 'arraybuffer';
@@ -44,6 +45,7 @@ class Line {
   }
 
   close() {
+    this.#over = true;
     this.#pc.close();
     for (const a of this.#asks.values()) a.no(new Error('the line closed'));
     this.#asks.clear();

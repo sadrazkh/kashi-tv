@@ -21,9 +21,6 @@ jobs:
         working-directory: link
         run: |
           set -o pipefail
-          go mod tidy 2>&1 | tee "$RUNNER_TEMP/go.log"
-          say() { local t; t="$(cat "$2")"; t="${t//'%'/%25}"; echo "::notice title=$1::${t//$'\n'/%0A}"; }
-          say go.mod go.mod; say go.sum go.sum
           go vet . 2>&1 | tee -a "$RUNNER_TEMP/go.log"; go build -race -o ../kashilink . 2>&1 | tee -a "$RUNNER_TEMP/go.log"
       - name: Chrome
         run: node tests/line.js ./kashilink
@@ -46,7 +43,7 @@ jobs:
           xcrun simctl boot "${id%% *}"
       - name: Build
         working-directory: link
-        run: go mod tidy && go build -o ../kashilink .
+        run: go build -o ../kashilink .
       - name: Wait for it
         run: xcrun simctl bootstatus "$PHONE" -b
       - name: Safari

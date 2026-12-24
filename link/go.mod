@@ -11,3 +11,10 @@ require (
 	github.com/pion/transport/v5 v5.1.7
 	golang.org/x/net v0.49.0
 )
+
+require (
+	github.com/pion/randutil v0.1.0 // indirect
+	github.com/wlynxg/anet v0.0.5 // indirect
+	golang.org/x/crypto v0.48.0 // indirect
+	golang.org/x/sys v0.41.0 // indirect
+)
