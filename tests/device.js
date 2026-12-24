@@ -317,7 +317,7 @@ const socks = net.createServer((c) => {
     let f = await until(async () => { const r = await look(0, 0); return r.field && r; }, 15);
     check('the phone is told of it', f, JSON.stringify(f)); shot('field');
     check('what the phone writes is there', (await ask('text', { text: 'سلام دنیا' })).status === 200 && await until(async () => (f = await look(0, 0)).field?.text === 'سلام دنیا', 10), JSON.stringify(f?.field)); shot('written');
-    const enter = await ask('key', { key: 'enter' }); check('its last key is pressed', sdk < 30 ? enter.status === 409 : enter.status === 200, JSON.stringify(enter));
+    const enter = await ask('key', { key: 'enter' }); check('its last key is pressed', enter.status === 200, JSON.stringify(enter));
     await ask('text', { text: '' });
   }
   await ask('key', { key: 'home' });

@@ -67,15 +67,32 @@ class RemoteKeys : AccessibilityService() {
         else -> false
     }
 
+    /**
+     * What has the focus. An app made with Compose names it only once that part of it was looked at
+     * (Android 14 does so by itself), and until then nothing, or the one before: then it is searched for.
+     */
+    private fun focused(root: AccessibilityNodeInfo? = rootInActiveWindow): AccessibilityNodeInfo? {
+        val named = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (root == null || named?.isFocused == true) return named
+        val next = ArrayDeque(listOf(root))
+        var left = 400                                  // a long page is not worth a slow answer
+        while (left-- > 0) {
+            val n = next.removeFirstOrNull() ?: break
+            if (n.isFocused) return n
+            for (i in 0 until n.childCount) n.getChild(i)?.takeIf { it.isVisibleToUser }?.let(next::add)
+        }
+        return null
+    }
+
     fun type(text: String): Boolean {
-        val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: return false
+        val field = focused()?.takeIf { it.isEditable } ?: return false
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
     /** The place on the TV one is writing in now, as {text, hint, password}; null: there is none. */
     fun field(): JSONObject? {
-        val f = runCatching { rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.takeIf { it.isEditable } ?: return null
+        val f = runCatching { focused() }.getOrNull()?.takeIf { it.isEditable } ?: return null
         val hint = f.hintText?.toString() ?: ""
         val text = if (f.isPassword || f.isShowingHintText) "" else f.text?.toString() ?: ""
         return JSONObject().put("text", text.take(500)).put("hint", hint.take(80)).put("password", f.isPassword)
@@ -83,7 +100,7 @@ class RemoteKeys : AccessibilityService() {
 
     /** What a keyboard's last key does: search, go, send. */
     fun enter(): Boolean = Build.VERSION.SDK_INT >= 30 &&
-        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true
+        focused()?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true
 
     /**
      * A finger on the phone's picture of the TV. What takes clicks there is clicked; a touch itself is
@@ -123,7 +140,7 @@ class RemoteKeys : AccessibilityService() {
 
     private fun moveFocus(direction: Int): Boolean {
         val root = rootInActiveWindow ?: return false
-        val from = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val from = focused(root)
         // a whole list has the focus until a key goes into it (a row of it, which takes clicks, may hold more to focus: not that)
         val inside = if (from == null || from.isClickable) null else (0 until from.childCount).firstNotNullOfOrNull { i -> from.getChild(i)?.let(::firstFocusable) }
         val to = if (from == null) firstFocusable(root) ?: return false else inside ?: from.focusSearch(direction)
@@ -132,7 +149,7 @@ class RemoteKeys : AccessibilityService() {
     }
 
     private fun click(): Boolean {
-        var n = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        var n = focused()
         while (n != null && !n.isClickable) n = n.parent
         return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
     }

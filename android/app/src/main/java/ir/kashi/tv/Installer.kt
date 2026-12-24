@@ -16,6 +16,8 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -83,27 +85,34 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
 
     /** Takes the whole file; the answer installs it. */
     private fun take(from: InputStream, size: Long, doing: String, quiet: Boolean): () -> Unit {
-        if (!shell.known) return write(from, size, doing, quiet)
-        val apk = File(ctx.cacheDir, "install.apk")
-        try { apk.outputStream().use { copy(from, it, size, doing) } } catch (e: Exception) { apk.delete(); throw e }
+        // the one place of ours where the shell user may look on every Android (dadb's own way of sending a file takes minutes)
+        val apk = if (shell.known) ctx.externalMediaDirs.firstOrNull()?.let { File(it, "install.apk") } else null
+        if (apk == null) return write(from, size, doing, quiet)
+        val sum = MessageDigest.getInstance("SHA-256")
+        try { DigestOutputStream(apk.outputStream(), sum).use { copy(from, it, size, doing) } } catch (e: Exception) { apk.delete(); throw e }
+        val hash = sum.digest().joinToString("") { "%02x".format(it) }
         said.value = "دارد نصب می‌شود"
         return {
             try {
-                val there = "/data/local/tmp/kashi-install.apk"
                 // a box may shut its ADB with each start: then Android's own way, with its question
-                if (runCatching { shell.push(apk, there) }.onFailure { Log.w("Installer", "push", it) }.getOrDefault(false)) byShell(there)
-                else apk.inputStream().use { write(it, apk.length(), doing, quiet) }.invoke()
+                if (!byShell(apk, hash)) apk.inputStream().use { write(it, apk.length(), doing, quiet) }.invoke()
             } finally { apk.delete() }
         }
     }
 
-    /** Through the box's own ADB, which asks nothing on the TV. */
-    private fun byShell(apk: String) {
+    /**
+     * Through the box's own ADB, which asks nothing on the TV. False: it was not even begun.
+     * Other apps may write where the file waits, so what is installed is a copy only the shell user has, and the one that was sent.
+     */
+    private fun byShell(apk: File, hash: String): Boolean {
+        val there = "/data/local/tmp/kashi-install.apk"
         // the dots: a line that says nothing for some seconds is taken for a dead one
-        val s = shell.run("(pm install -r $apk; rm -f $apk) 2>&1 & while kill -0 $! 2>/dev/null; do echo .; sleep 2; done")
-            ?: throw java.io.IOException("no line")
+        val s = runCatching {
+            shell.run("(if ! cp '${apk.path}' $there; then echo $NOT_BEGUN; elif [ \"\$(sha256sum < $there | cut -c1-64)\" = $hash ]; then pm install -r $there; else echo changed; fi; rm -f $there) 2>&1 & while kill -0 $! 2>/dev/null; do echo .; sleep 2; done")
+        }.onFailure { Log.w("Installer", "no line", it) }.getOrNull() ?: return false
         val out = s.use { it.readAll().output }
         Log.i("Installer", out)
+        if (NOT_BEGUN in out) return false
         said.value = when {
             "Success" in out -> "نصب شد"
             "UPDATE_INCOMPATIBLE" in out -> CONFLICT
@@ -111,6 +120,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
             "INSUFFICIENT_STORAGE" in out || "No space" in out -> NO_ROOM
             else -> "نصب نشد (${out.replace(Regex("[.\\s]+"), " ").trim().take(120)})"
         }
+        return true
     }
 
     private fun copy(from: InputStream, out: OutputStream, size: Long, doing: String) {
@@ -175,6 +185,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
 
     companion object {
         private const val QUIET = "quiet"
+        private const val NOT_BEGUN = "not-begun"
         private const val NEWER = "نسخه‌ی تازه‌ی کاشی آمده. «به‌روزرسانی کاشی» را بزن."
         private const val WRONG_BOX = "این فایل برای این باکس نیست"
         private const val CONFLICT = "نسخه‌ی نصب‌شده امضای دیگری دارد. اول باید حذف شود."

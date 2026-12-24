@@ -64,14 +64,9 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
     }
 
     /** Something else as the shell user, on the same line: a second one could be asked about on the TV. Null: there is no line. */
-    fun run(command: String): AdbShellStream? = onLine { it.openShell(command) }
-
-    /** Gives the shell user a file of ours, at [path]: into this app's own folders Android 11 lets nobody look. */
-    fun push(file: File, path: String): Boolean = onLine { it.push(file, path, FOR_ALL_TO_READ, file.lastModified()) } != null
-
-    private fun <T> onLine(what: (Dadb) -> T): T? {
+    fun run(command: String): AdbShellStream? {
         val a = synchronized(this) { if (adb == null && known) connect(setUp = false); adb } ?: return null
-        return try { what(a) } catch (e: Exception) { close(); throw e }
+        return try { a.openShell(command) } catch (e: Exception) { close(); throw e }
     }
 
     /** A finger at this point of the TV. */
@@ -103,10 +98,7 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             "nohup sh -c 'sleep 10; appops set $pkg REQUEST_INSTALL_PACKAGES allow; appops write-settings' >/dev/null 2>&1 &")
     }
 
-    companion object {
-        private const val TAG = "ShellKeys"
-        private const val FOR_ALL_TO_READ = 420       // 644
-    }
+    companion object { private const val TAG = "ShellKeys" }
 }
 
 /**

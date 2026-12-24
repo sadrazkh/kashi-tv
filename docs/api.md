@@ -11,7 +11,7 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | `POST /api/go` | `c`: کار لینک را انجام می‌دهد | هر کس لینک را دارد |
 | `GET /api/state` | وضعیت، کاشی‌ها، صدا، VPN، تم فعال در `theme`، `screen` (تصویر می‌دهد یا نه)، `autoUpdate`، `app`: `{url, here}` نشانی برنامه‌ی گوشی و «آدرس-گواهی» همین باکس | همه |
 | `POST /api/theme` | فیلد `theme` با عدد صحیح ۱ تا ۹ برای تلویزیون و همهٔ گوشی‌ها (پیش‌فرض ۹) | مدیر |
-| `POST /api/key` | `key`: `up down left right ok back home play volup voldown mute enter`؛ `enter` دکمه‌ی آخر کیبورد است و اندروید ۱۱ می‌خواهد | همه |
+| `POST /api/key` | `key`: `up down left right ok back home play volup voldown mute enter`؛ `enter` دکمه‌ی آخر کیبورد است و زیر اندروید ۱۱ «تنظیم خودکار» می‌خواهد | همه |
 | `POST /api/text` | `text`: همه‌ی نوشته‌ی جای نوشتن، نه فقط حرف تازه | همه |
 | `GET /api/screen?after=&field=` | منتظر می‌ماند تا تصویر از شماره‌ی `after` یا جای نوشتن از `field` جلوتر برود (تا ۲۰ ثانیه) → `n`، `jpeg` (base64، خالی: عوض نشده)، `dark` (سیاه)، `field`: `{text, hint, password}` یا `null`، `fieldId` | همه |
 | `POST /api/tap` | `x`, `y` از ۰ تا ۱، از گوشه‌ی بالا-چپ تلویزیون | همه |

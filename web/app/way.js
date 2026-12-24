@@ -38,7 +38,7 @@ window.way = new class {
     if (this.#opening) return this.#opening;
     const { ip, print } = this.box;
     // a phone's first line of the day may take long: each request gives up sooner, and the next one finds this still going on
-    const mine = this.#opening = Line.open({ hosts: [ip, `kashi-${print.slice(0, 8)}.local`], port: 8766, print }, 12)
+    const mine = this.#opening = Line.open({ hosts: [ip, `kashi-${print.slice(0, 8)}.local`], port: 8766, print }, 15)
       .then((l) => {
         if (this.box.print !== print) { l.close(); throw new Error('another box now'); }
         if (this.line?.up) { l.close(); return this.line; }
