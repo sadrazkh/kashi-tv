@@ -89,9 +89,13 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
     const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8' });
     sim('keychain', 'booted', 'add-root-cert', path.join(dir, 'ca.pem'));
     for (const [where, base, long] of [['iPhone, http', `http://localhost:${PAGE}`, false], ['iPhone, https', `https://localhost:${SAFE}`, true]]) {
-      const list = new Promise((r) => { results = r; });
-      sim('openurl', 'booted', await address(base, long));
-      said(where, await Promise.race([list, sleep(150000)]));
+      const list = new Promise((r) => { results = r; }); let got;
+      // a simulator just started may be too busy to open a page in time
+      for (let i = 0; i < 4 && !got; i++) {
+        try { sim('openurl', 'booted', await address(base, long)); } catch (e) { console.log(String(e.message).slice(0, 300)); }
+        got = await Promise.race([list, sleep(i < 3 ? 100000 : 150000)]);
+      }
+      said(where, got);
       try { sim('io', 'booted', 'screenshot', path.join(process.env.SHOTS || dir, where.replace(/\W+/g, '-') + '.png')); } catch { /* only a picture */ }
     }
     return;

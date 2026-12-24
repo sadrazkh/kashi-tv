@@ -17,12 +17,14 @@ window.way = new class {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { left = Date.now(); return; }
       // a phone lets a page's lines die while it sleeps, and tells the page much later
-      if (Date.now() - left > 4000) { this.woke = Date.now(); this.line?.close(); this.#tryAt = 0; }
+      if (Date.now() - left > 4000) { this.woke = Date.now(); this.line?.close(); this.#anew(); }
     });
-    window.addEventListener('online', () => { this.#tryAt = 0; });
+    window.addEventListener('online', () => this.#anew());
   }
 
-  keep(box) { this.box = box; localStorage.setItem('kashi-box', JSON.stringify(box)); this.line?.close(); this.away = false; this.#tryAt = 0; }
+  keep(box) { this.box = box; localStorage.setItem('kashi-box', JSON.stringify(box)); this.line?.close(); this.away = false; this.#anew(); this.#open().catch(() => {}); }
+  /** What is being tried belongs to another network, or another box. */
+  #anew() { this.#opening = null; this.#tryAt = 0; }
 
   /** What the box says of itself: its address may change, and a relay come or go. */
   learn({ app, away }) {
@@ -33,10 +35,17 @@ window.way = new class {
   }
 
   #open() {
-    this.#opening ??= Line.open({ hosts: [this.box.ip, `kashi-${this.box.print.slice(0, 8)}.local`], port: 8766, print: this.box.print }, 4)
-      .then((l) => { this.line = l; this.away = false; return l; })
-      .finally(() => { this.#opening = null; this.#tryAt = Date.now() + 10000; });
-    return this.#opening;
+    if (this.#opening) return this.#opening;
+    const { ip, print } = this.box;
+    // a phone's first line of the day may take long: each request gives up sooner, and the next one finds this still going on
+    const mine = this.#opening = Line.open({ hosts: [ip, `kashi-${print.slice(0, 8)}.local`], port: 8766, print }, 12)
+      .then((l) => {
+        if (this.box.print !== print) { l.close(); throw new Error('another box now'); }
+        if (this.line?.up) { l.close(); return this.line; }
+        this.line = l; this.away = false; return l;
+      })
+      .finally(() => { if (this.#opening === mine) { this.#opening = null; this.#tryAt = Date.now() + 10000; } });
+    return mine;
   }
 
   /** As fetch('api/' + path). */
@@ -48,7 +57,7 @@ window.way = new class {
       if (!this.away || Date.now() > this.#tryAt) {
         const opening = this.#open(); opening.catch(() => {});
         // with a relay to go by, home has a moment to answer; and once away, it is asked beside
-        if (!relay) line = await opening;
+        if (!relay) line = await Promise.race([opening, new Promise((_, no) => setTimeout(() => no(new Error('no answer yet')), 4000))]);
         else if (!this.away) line = await Promise.race([opening.catch(() => null), new Promise((r) => setTimeout(r, 1500))]);
       }
       if (!line) { this.away = true; return fetch(relay + 'api/' + path, opts); }
