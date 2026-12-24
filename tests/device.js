@@ -168,7 +168,8 @@ const socks = net.createServer((c) => {
   const apps = (await ask('apps')).apps;
   const settings = apps.find((a) => /settings/i.test(a.pkg));
   check('apps are listed', apps.length > 0, JSON.stringify(apps));
-  const app = settings || apps[0];
+  // one with a plain list to walk through: the first of all may be Live TV, whose welcome page has a single thing to press
+  const app = settings || apps.find((a) => a.pkg === 'com.android.traceur') || apps[0]; note('the app it opens: ' + app.pkg);
   check('an app has an icon', (await ask('icon?pkg=' + app.pkg)).bytes > 100);
   await ask('tiles', { tiles: [{ kind: 'app', label: 'تنظیمات تلویزیون', target: app.pkg, color: 0 }, { kind: 'link', label: 'اخبار', target: 'https://example.com', color: 2 }] });
   await sleep(1500); shot('tiles');
