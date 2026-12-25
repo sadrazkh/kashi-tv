@@ -30,12 +30,12 @@ async function carries(how, line) {
   const box = (what, body = '{}', headers = {}) => ask('/box/' + what, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Box': SECRET, ...headers }, body });
   const phone = (what, body) => ask(`/b/${ID}/${what}`, body && { method: 'POST', body });
   const hello = await box('hello'); check(`${how}: a box is let in`, hello.status === 200 && JSON.parse(hello.body).raw === true, hello.status);
-  let on = true;
+  let on = true; const answers = [];
   const living = (async () => {
-    while (on) for (const a of JSON.parse((await box('poll')).body).asks) (async () => {
+    while (on) for (const a of JSON.parse((await box('poll')).body).asks) answers.push((async () => {
       if (a.path === '/api/screen') { await sleep(1500); await box('answer', jpeg, { 'X-Ask': a.id, 'X-Status': '200', 'Content-Type': 'application/octet-stream' }); }
       else await box('answer', JSON.stringify({ id: a.id, status: 200, type: 'application/json', body: Buffer.from('{"ok":true}').toString('base64') }));
-    })().catch((e) => check(`${how}: the box answers`, false, e.message));
+    })().catch((e) => check(`${how}: the box answers`, false, e.message)));
   })().catch((e) => check(`${how}: the box waits`, false, e.message));
   await sleep(300);
   const at = Date.now(), picture = phone('api/screen?raw=1').then((r) => ({ ...r, ms: Date.now() - at }));
@@ -45,6 +45,7 @@ async function carries(how, line) {
   check(`${how}: the picture comes as it was sent`, p.status === 200 && p.type === 'application/octet-stream' && p.body.equals(jpeg) && p.ms < 2500, `${p.status} ${p.type} ${p.body.length} ${p.ms} ms`);
   check(`${how}: the phone's page is there`, String((await phone('')).body).includes('pairForm'));
   on = false; await phone('api/state'); await living;
+  await Promise.all(answers);              // start.sh holds this process next, and one still on its way would be counted late
 }
 const free = () => sh(`ss -Hltn '( sport = :80 or sport = :443 )'`) === '';
 const nothing = () => !fs.existsSync(HOME) && !UNITS.some((u) => fs.existsSync(`/etc/systemd/system/${u}.service`)) && !fs.existsSync('/var/lib/kashi-caddy') && free()
