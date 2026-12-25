@@ -20,7 +20,6 @@ button { border: none; color: inherit; font: 800 32px/1.35 Vazir, sans-serif; cu
 button img { width: 72px; height: 72px; object-fit: contain; }
 button span { max-width: 100%; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #grid .on { background: var(--active); color: var(--text); outline: 5px solid var(--ring, var(--active)); outline-offset: 4px; z-index: 1; }
-#owner { font-size: 32px; padding: 12px 40px; border-radius: 24px; background: #21484a; color: #fff4df; }
 .full { margin: auto; text-align: center; } .full b { display: block; font-size: 78px; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* One horizontal row, including pairing. */
@@ -118,15 +117,15 @@ function tileButton(tile, i, theme, focus) {
 }
 let last = '';
 function draw(s) {
-  const time = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
-  const now = JSON.stringify(s) + time; if (now === last) return; last = now;
+  const now = JSON.stringify(s); if (now === last) return; last = now;
+  const wall = new Date(s.wall + 'Z'), time = wall.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const theme = s.theme ?? 9;
   const layout = [1, 6, 9].includes(theme) ? 'cards' : [3, 4, 8].includes(theme) ? 'list' : 'row';
   tv.dataset.theme = theme;
   tv.className = s.message || s.code || s.showing ? '' : 't' + theme + ' ' + layout;
   tv.style.backgroundImage = tv.className && theme > 1 && !s.all ? 'url(/theme-' + theme + '.webp)' : 'none';
   if (s.message) return tv.replaceChildren(h('div', { className: 'full' }, (s.message.reminder ? '' : 'پیام از ') + s.message.from, h('b', { textContent: s.message.text }), 'دیدم'));
-  if (s.code) return tv.replaceChildren(h('div', { className: 'full' }, 'با گوشی این را اسکن کن', h('b', { id: 'code', textContent: s.code }), location.origin + '/#' + s.code, h('p', {}, h('button', { id: 'owner', textContent: s.ownerNext ? 'مدیر می‌شود ✓' : 'این گوشی مدیر باشد', onclick: () => send({ ownerNext: true }) }))));
+  if (s.code) return tv.replaceChildren(h('div', { className: 'full' }, 'با گوشی این را اسکن کن', h('b', { id: 'code', textContent: s.code }), location.origin + '/#' + s.code));
   if (s.showing) return tv.replaceChildren(h('div', { className: 'full' }, 'روی صفحه:', h('b', { textContent: s.showing })));
   const line = !s.network ? 'منتظر اینترنتم، یکی دو دقیقه صبر کن' : s.vpn.state === 'connecting' ? 'دارم اینترنت را آماده می‌کنم' : '';
   if (s.all) return tv.replaceChildren(h('div', { id: 'apps' }, h('b', { textContent: 'همه‌ی برنامه‌ها' }), ...s.apps.map((a) => h('button', {}, h('img', { src: '/sim/icon?pkg=' + a.pkg, alt: '' }), a.label))));
@@ -134,7 +133,7 @@ function draw(s) {
     ...[...s.tiles, { own: 4, label: 'کنترل با گوشی' }, { own: 6, label: 'همه‌ی برنامه‌ها' }].map((t, i) => tileButton(t, i, theme, s.focus)));
   if (layout === 'cards') grid.style.gridTemplateRows = `repeat(${Math.ceil(s.tiles.length / 2)}, minmax(0, 1fr)) 76px`;
   if (layout === 'cards' && s.tiles.length % 2) grid.children[s.tiles.length - 1].classList.add('wide');
-  const day = new Date().toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const day = wall.toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
   tv.replaceChildren(h('header', {},
     h('b', { className: 'brand' }, h('img', { src: '/icon.png', alt: '' }), 'کاشی'),
     h('div', { className: 'clock' }, h('b', { dir: 'ltr', textContent: time }), h('span', { textContent: day }))),

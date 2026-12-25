@@ -143,7 +143,9 @@ lay_down() {
     cp -r "$here"/{server.js,web,Caddyfile,docker-compose.yml,start.sh} "$home/"
   fi
   chmod -R u=rwX,go=rX "$home"/{server.js,web,Caddyfile,docker-compose.yml,start.sh}
-  (umask 077; printf 'DOMAIN=%s\nRELAY_KEY=%s\n' "$domain" "$key" > "$home/.env.new")
+  # closed before the key is in it, and by chmod: where /opt has an access list of its own, umask is not asked
+  : > "$home/.env.new"; chmod 600 "$home/.env.new"
+  printf 'DOMAIN=%s\nRELAY_KEY=%s\n' "$domain" "$key" > "$home/.env.new"
   mv "$home/.env.new" "$home/.env"
   if [ "$here" != "$home" ]; then rm -f "$here/.env"; fi        # where it was before 0.4
 }

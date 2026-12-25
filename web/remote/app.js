@@ -29,11 +29,14 @@ async function ask(path, body, seconds = way.away ? 20 : 6, read = (r) => r.json
   return read(res);
 }
 
+const why = (e) => (e instanceof Refused ? e.message : 'تلویزیون جواب نمی‌دهد');
 /** Ask, and say what went wrong. True when it was done. */
 async function tell(path, body, done, seconds) {
   try { await ask(path, body, seconds); if (done) toast(done); return true; }
-  catch (e) { toast(e instanceof Refused ? e.message : 'تلویزیون جواب نمی‌دهد'); return false; }
+  catch (e) { toast(why(e)); return false; }
 }
+/** A box of 0.4 or newer: its clock and its Wi-Fi can be set, and what came along with these. */
+const newer = () => !!state && 'clock' in state;
 
 let toastTimer;
 function toast(text) {
@@ -59,7 +62,7 @@ $('pairForm').onsubmit = async (e) => {
     keepToken((await ask('pair', { code: latin($('code').value), name: $('phoneName').value })).token);
     $('code').value = '';
     show();
-  } catch (err) { toast(err instanceof Refused ? err.message : 'تلویزیون جواب نمی‌دهد'); }
+  } catch (err) { toast(why(err)); }
 };
 
 /* ---------- keys ---------- */
@@ -94,7 +97,6 @@ function form(id, input, send) {
 }
 form('ytForm', 'yt', (v) => tell('link', { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(v) }, 'روی تلویزیون باز شد'));
 form('linkForm', 'link', (v) => tell('link', { url: v }, 'روی تلویزیون باز شد'));
-form('msgForm', 'msg', (v) => tell('message', { text: v }, 'پیام روی تلویزیون است'));
 form('importForm', 'config', (v) => tell('vpn/import', { text: v }, 'روی تلویزیون تأییدش کن'));
 
 /* ---------- the TV's picture: a finger on it is one on the TV, a stroke is the arrows ---------- */
@@ -348,6 +350,7 @@ function need(text, button, what) {
   return el('div', { className: 'need' }, el('p', { textContent: text }), el('button', { className: 'small', textContent: button, onclick: () => tell('setup', { what }, 'روی تلویزیون باز شد') }));
 }
 
+const autoUndone = () => !state.home || !state.keys || !state.realKeys || state.screen === false || state.fast === false;
 let drawnSetup = '';
 function drawMore() {
   const v = state.vpn;
@@ -356,14 +359,15 @@ function drawMore() {
   $('installSaid').textContent = state.install; $('installSaid').hidden = !state.install;
   $('version').textContent = 'نسخه‌ی ' + state.version;
   $('autoRow').hidden = !('autoUpdate' in state); $('autoUpdate').setAttribute('aria-checked', String(!!state.autoUpdate));
-  drawAway();
+  if (!v.config && drawnSetup === '') $('vpnMore').open = true;
+  drawAway(); drawClock(); drawWifiState();
   const now = [state.home, state.keys, state.realKeys, state.screen, state.fast, state.volume.fixed].join();
   if (now === drawnSetup) return;
   drawnSetup = now;
   const needs = [];
-  if (!state.home || !state.keys || !state.realKeys || state.screen === false || state.fast === false) needs.push(el('div', { className: 'need' },
-    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش Developer options، «USB debugging» را روشن کن (اگر «Network debugging» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. تصویر تلویزیون هم روی گوشی روان می‌شود. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون هم روی گوشی می‌آید.' }),
-    el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) refresh(); } })));
+  if (autoUndone()) needs.push(el('div', { className: 'need' },
+    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش \u2068Developer options\u2069، «\u2068USB debugging\u2069» را روشن کن (اگر «\u2068Network debugging\u2069» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون روان روی گوشی می‌آید.' }),
+    el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) { await refresh(); if ($('wifi').open) lookForWifi(); } } })));
   if (!state.home) needs.push(need('تا بعد از هر روشن شدن همین صفحه بیاید، «کاشی» را به‌عنوان صفحه‌ی اصلی انتخاب کن.', 'انتخاب صفحه‌ی اصلی روی تلویزیون', 'home'));
   if (!state.keys) needs.push(need('برای کار کردن دکمه‌ها داخل یوتیوب و بقیه‌ی برنامه‌ها، یک بار «دکمه‌های کاشی» را روی تلویزیون روشن کن.', 'باز کردن تنظیمات روی تلویزیون', 'keys'));
   if (!state.realKeys) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'اندروید این باکس ' + state.android + ' است. تا «تنظیم خودکار» انجام نشود، جهت‌نما در بعضی برنامه‌ها، مثل یوتیوب تلویزیون، کار نمی‌کند.' })));
@@ -374,13 +378,16 @@ function drawMore() {
 const toggle = (label, on, onclick) => { const b = el('button', { className: 'small', textContent: label, onclick }); b.setAttribute('aria-pressed', String(on)); return b; };
 
 async function loadMore() {
+  const asked = token;
+  if ($('wifi').open) lookForWifi();
   try {
     const [a, d, r, p, l] = await Promise.all(['apps', 'devices', 'reminders', 'photos', 'links'].map((x) => ask(x)));
+    if (asked !== token) return;
     apps = a.apps; reminders = r.reminders; photos = p.photos;
     drawApps(); drawReminders(); drawPhotos(); drawLinks(l.links);
-    $('devices').replaceChildren(...d.devices.map((p) => el('li', {}, el('span', { textContent: p.name + (p.me ? ' (همین گوشی)' : p.owner ? ' (مدیر)' : '') }),
+    $('devices').replaceChildren(...d.devices.map((p) => el('li', {}, el('span', { textContent: p.name + (p.me ? ' (همین گوشی)' : p.owner && !newer() ? ' (مدیر)' : '') }),
       ...(p.me ? [] : [el('button', { className: 'small', textContent: 'قطع کن', onclick: async () => { if (await tell('devices/remove', { id: p.id })) loadMore(); } })]))));
-  } catch (e) { toast(e instanceof Refused ? e.message : 'تلویزیون جواب نمی‌دهد'); }
+  } catch (e) { toast(why(e)); }
 }
 
 function drawApps() {
@@ -423,23 +430,181 @@ $('apk').onchange = async () => {
   toast('فایل دارد می‌رود. این صفحه را نبند.'); x.send(file);
 };
 
-/* ---------- reminders ---------- */
-let reminders = [];
-const hour = (ms) => new Date(ms).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+/* ---------- the TV's clock ---------- */
+const CITIES = { 'Asia/Tehran': 'تهران', 'Asia/Kabul': 'کابل', 'Asia/Dubai': 'دبی', 'Europe/Istanbul': 'استانبول', 'Europe/Berlin': 'برلین', 'Europe/London': 'لندن', 'America/Toronto': 'تورنتو', 'America/Los_Angeles': 'لس‌آنجلس', 'Australia/Sydney': 'سیدنی' };
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const digits = (s) => s.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
-function drawReminders() {
-  $('reminders').replaceChildren(...reminders.map((r) => el('li', {}, el('span', { textContent: digits(r.time) + '  ' + r.text }),
-    el('span', { className: 'hint', textContent: r.seen ? 'امروز ساعت ' + hour(r.seen) + ' «دیدم» را زد' : r.shown ? 'امروز هنوز «دیدم» زده نشده' : '' }),
-    el('button', { className: 'small', textContent: 'بردار', onclick: () => saveReminders(reminders.filter((x) => x !== r)) }))));
+const cityOf = (zone) => CITIES[zone] || zone.split('/').pop().replaceAll('_', ' ');
+/** As it reads on the TV's own clock. */
+const there = (ms) => new Date(ms + (newer() ? state.clock.offset : -new Date().getTimezoneOffset()) * 6e4);
+const hour = (ms) => digits(there(ms).toISOString().slice(11, 16));
+const date = (ms) => there(ms).toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+/** What it shows now, as a reminder's time is written. */
+const minute = () => there(Date.now() + ahead).toISOString().slice(11, 16);
+/** The TV and this phone go by the clocks of two places. */
+const abroad = () => newer() && state.clock.offset !== -new Date().getTimezoneOffset();
+
+let ahead = 0, clockSent = 0;                            // how far the TV's clock is from this phone's, in ms
+const wrongClock = () => Math.abs(ahead) > 6e4;
+/** After a power cut many boxes wake in the past, and reminders go by this clock: it is put right without asking. [sent]: when state was asked for; the way it took is not the clock's fault. */
+function readClock(sent) {
+  const { now } = state.clock, came = Date.now();
+  ahead = now < sent ? now - sent : now > came ? now - came : 0;
+  // a phone too old to know that Iran has no summer time any more is often put an hour off by hand
+  const old = /Tehran|Iran/.test(ZONE) && new Date().getTimezoneOffset() !== -210;
+  if (!wrongClock() || old || came - clockSent < 3e5) return;
+  clockSent = came; ask('clock', { now: came }, 20).then(refresh, () => {});
 }
-async function saveReminders(list) {
-  if (!await tell('reminders', { reminders: list })) return false;
-  reminders = (await ask('reminders')).reminders; drawReminders(); return true;
+function drawClock() {
+  $('clock').hidden = !newer(); $('sayAbroad').hidden = !newer() || !(abroad() || wrongClock());
+  if (!newer()) return;
+  const now = Date.now(), { zone } = state.clock, day = date(now);
+  $('clockNow').textContent = wrongClock() ? 'اشتباه است' : (abroad() ? cityOf(zone) + ' ' : '') + hour(now);
+  $('clockTime').textContent = hour(now + ahead); $('clockDay').textContent = date(now + ahead);
+  $('clockSaid').textContent = wrongClock() ? 'این ساعت اشتباه است. الان ' + (day === date(now + ahead) ? '' : day + '، ') + 'ساعت ' + hour(now) + ' است.'
+    : abroad() ? 'تلویزیون به وقت ' + cityOf(zone) + ' است، نه به وقت این گوشی. اگر خودش هم آنجاست، درست است؛ وگرنه دکمه‌ی پایین را بزن.' : 'درست است.';
+  $('sayAbroad').textContent = 'به ساعت تلویزیون، که الان ' + hour(now + ahead) + ' است. اگر این درست نیست، پایین همین صفحه «ساعت تلویزیون» را درست کن.';
+  if ($('clockZone').dataset.at === zone) return;
+  $('clockZone').dataset.at = zone;
+  $('clockZone').replaceChildren(...[...new Set([...Object.keys(CITIES), zone, ZONE])].map((z) => el('option', { value: z, textContent: cityOf(z) + (z === ZONE ? ' (این گوشی)' : ''), selected: z === zone })));
 }
-$('remindForm').onsubmit = async (e) => {
-  e.preventDefault();
-  if (await saveReminders([...reminders, { text: $('remindText').value, time: $('remindTime').value }])) $('remindForm').reset();
+$('clockSame').onclick = async () => { if (await tell('clock', { now: Date.now(), zone: ZONE }, 'ساعت تلویزیون با این گوشی یکی شد', 20)) refresh(); };
+$('clockZone').onchange = async () => {
+  const zone = $('clockZone').value;
+  await tell('clock', { zone }, 'تلویزیون به وقت ' + cityOf(zone) + ' شد', 20);
+  $('clockZone').dataset.at = ''; refresh();
 };
+$('clockByHand').onclick = () => tell('setup', { what: 'clock' }, 'روی تلویزیون باز شد');
+
+/* ---------- a sentence on the TV: now, or at its hour ---------- */
+let reminders = [], drawnReminders = '';
+function today(r) {
+  if (r.seen) return 'امروز ساعت ' + hour(r.seen) + ' «دیدم» را زد';
+  if (r.shown) return 'امروز آمد، هنوز «دیدم» زده نشده';
+  return newer() && r.time < minute() ? (r.once ? 'فردا می‌آید' : 'امروز نیامده') : '';
+}
+function drawReminders() {
+  const now = JSON.stringify([newer(), reminders, reminders.map(today)]);
+  if (now === drawnReminders) return;
+  drawnReminders = now;
+  $('reminders').replaceChildren(...reminders.map((r) => el('li', {}, el('span', { textContent: digits(r.time) + '  ' + r.text }),
+    el('span', { className: 'hint', textContent: [newer() && (r.once ? 'فقط یک بار' : 'هر روز'), today(r)].filter(Boolean).join('، ') }),
+    ...(newer() ? [el('button', { className: 'small', textContent: 'الان بفرست', onclick: async () => { if (await tell('reminders/now', { id: r.id }, RINGS, 20)) readReminders().catch(() => {}); } })] : []),
+    el('button', { className: 'small', textContent: 'بردار', onclick: () => saveReminders((all) => all.filter((x) => x.id !== r.id)) }))));
+}
+async function readReminders() {
+  const asked = token, all = (await ask('reminders')).reminders;
+  if (asked === token) { reminders = all; drawReminders(); }
+}
+/** The box takes the whole list: it is read anew first, for another phone may have added to it. */
+async function saveReminders(change) {
+  try { await readReminders(); await ask('reminders', { reminders: change(reminders) }); } catch (e) { toast(why(e)); return false; }
+  readReminders().catch(() => {}); return true;
+}
+const RINGS = 'روی تلویزیون آمد و صدا می‌دهد، تا «دیدم» را بزند';
+function sentence() {
+  const text = $('say').value.trim();
+  if (!text) { toast('اول بنویس چه روی تلویزیون بیاید'); $('say').focus(); }
+  return text;
+}
+$('sayForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = sentence(); if (!text) return;
+  $('sayNow').disabled = true;
+  if (await tell('message', newer() ? { text, ring: true } : { text }, newer() ? RINGS : 'پیام روی تلویزیون است', 20)) $('say').value = '';
+  $('sayNow').disabled = false;
+};
+$('sayLater').onclick = async () => {
+  const text = sentence(), time = $('sayTime').value, now = minute();
+  if (!text) return;
+  if (!time) { toast('ساعتش را هم بگذار'); return $('sayTime').focus(); }
+  if (text.length > 120) return toast('برای یادآور کوتاه‌تر بنویس');
+  $('sayLater').disabled = true;
+  if (await saveReminders((all) => [...all, newer() ? { text, time, once: $('sayOnce').checked } : { text, time }])) {
+    toast(newer() && time === now ? 'همین حالا می‌آید' : (newer() && time < now ? 'از فردا ' : '') + 'ساعت ' + digits(time) + ' روی تلویزیون می‌آید'); $('sayForm').reset();
+  }
+  $('sayLater').disabled = false;
+};
+
+/* ---------- the TV's Wi-Fi ---------- */
+let wifi = null, looksForWifi = null;                    // the TV that is looking, by its token
+function drawWifiState() {
+  $('wifi').hidden = !('wifi' in state);
+  $('wifiNow').textContent = state.wifi?.wired ? 'با کابل' : wifi?.ssid ? '\u2068' + wifi.ssid : '';
+}
+async function lookForWifi() {
+  if (looksForWifi === token || $('wifiAll').disabled) return;
+  const asked = looksForWifi = token; $('wifiAgain').disabled = true;
+  $('wifiSaid').textContent = 'تلویزیون دارد دنبال وای‌فای می‌گردد…';
+  try { const w = await ask('wifi', null, 25); if (asked === token) { wifi = w; state.wifi = { wired: w.wired }; drawWifi(); } }
+  catch (e) { if (asked === token) $('wifiSaid').textContent = why(e); }
+  if (looksForWifi === asked) { looksForWifi = null; $('wifiAgain').disabled = false; }
+}
+const WAVES = ['M12 19.5h.01', 'M8.5 15.8a5 5 0 0 1 7 0', 'M5.2 12.2a9.7 9.7 0 0 1 13.6 0', 'M2 8.7a14.3 14.3 0 0 1 20 0'];
+const LOCK = '<svg viewBox="0 0 24 24" role="img" aria-label="رمز می‌خواهد"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const quoted = (ssid) => '«\u2068' + ssid + '\u2069»';     // a Latin name keeps its own direction
+function drawWifi() {
+  const { on, ssid, wired, can, nets } = wifi, list = can === 'list';
+  const how = ssid ? 'تلویزیون به وای‌فای ' + quoted(ssid) + ' وصل است' + (wired ? '، با کابل هم.' : '.') : wired ? 'تلویزیون با کابل وصل است.' : on ? 'تلویزیون به هیچ وای‌فایی وصل نیست.' : 'وای‌فای تلویزیون خاموش است.';
+  const then = !can ? 'این تلویزیون نمی‌گذارد وای‌فایش را از اینجا تنظیم کنی. روی خود تلویزیون تنظیمش کن.' + (autoUndone() ? ' اگر «تنظیم خودکار» را بزنی، از اینجا هم می‌شود.' : '')
+    : !list ? 'فهرست وای‌فای‌ها نیامد. اسم و رمزش را بنویس.' : nets.length ? (ssid ? 'برای عوض کردنش یکی را بزن.' : 'برای وصل شدن به وای‌فای، یکی را بزن.') : 'هیچ وای‌فایی پیدا نشد.';
+  $('wifiSaid').textContent = how + ' ' + then;
+  $('wifiAgain').hidden = !can;
+  $('nets').replaceChildren(...(list ? nets.map(network) : can ? [el('li', {}, joinForm(null, true))] : []));
+  drawWifiState();
+}
+function network(n) {
+  const b = el('button', { className: 'net' }), here = n.ssid === wifi.ssid;
+  b.innerHTML = `<svg viewBox="0 0 24 24" role="img" aria-label="آنتن ${digits(String(n.level))} از ۴">${WAVES.map((d, i) => `<path d="${d}"${i < n.level ? '' : ' opacity=".25"'}/>`).join('')}</svg>`;
+  b.append(el('span', { textContent: n.ssid, dir: 'auto' }), el('small', { textContent: here ? 'وصل است' : n.known ? 'رمزش را دارد' : n.lock ? '' : 'بی‌رمز' }));
+  if (n.lock && !n.known) b.insertAdjacentHTML('beforeend', LOCK);
+  const row = el('li', {}, b);
+  b.onclick = () => {
+    const was = row.childElementCount > 1;
+    for (const f of document.querySelectorAll('#nets form')) f.remove();
+    if (here || was) return;
+    const f = joinForm(n, n.lock && !n.known); row.append(f);
+    // known or open, and nothing to say before: that tap was all of it
+    if (!f.querySelector('input') && !leaves()) f.onsubmit(); else f.querySelector('input')?.focus();
+    f.scrollIntoView({ block: 'nearest' });
+  };
+  return row;
+}
+/** The TV may go where this phone cannot see it. */
+const leaves = () => !state.wifi.wired && !!wifi.ssid && !way.away;
+/** Under the network one tapped: its password, as it is typed, and how it goes. [n]: null: its name is asked for too. */
+function joinForm(n, secret) {
+  const input = (label) => {
+    const i = el('input', { type: 'text', dir: 'ltr' });
+    for (const [k, v] of Object.entries({ autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go' })) i.setAttribute(k, v);
+    return el('label', { textContent: label }, i);
+  };
+  const said = el('p', { className: 'hint' }); said.setAttribute('role', 'status');
+  if (leaves()) said.textContent = 'اگر بعد از آن تلویزیون پیدا نشد، این گوشی را هم به همین وای‌فای وصل کن.';
+  const name = !n && input('اسم وای‌فای، درست همان‌طور که هست'), pass = secret && input(n ? 'رمز این وای‌فای' : 'رمز (اگر ندارد خالی بگذار)');
+  const f = el('form', { className: 'join' }, ...[name, pass, said, el('button', { className: 'small', textContent: 'وصل کن' })].filter(Boolean));
+  f.onsubmit = async (e) => {
+    e?.preventDefault();
+    const ssid = n ? n.ssid : name.lastChild.value.trim(), all = $('wifiAll');
+    if (all.disabled || !ssid) return;
+    if (n && pass && !pass.lastChild.value) { said.textContent = 'رمز را بنویس.'; return pass.lastChild.focus(); }
+    all.disabled = true; said.textContent = 'تلویزیون دارد وصل می‌شود. تا یک دقیقه صبر کن…';
+    const left = leaves(), asked = token;
+    let wrong = '', refused = false;
+    try { await ask('wifi', { ssid, pass: pass ? pass.lastChild.value : '' }, 50); }
+    catch (e) { refused = e instanceof Refused; wrong = refused ? e.message : left ? 'جوابی نیامد. شاید تلویزیون رفته روی ' + quoted(ssid) + ': این گوشی را هم به همان وصل کن.' : 'تلویزیون جواب نداد. کمی بعد «دوباره بگرد» را بزن.'; }
+    all.disabled = false;
+    if (asked !== token) return;
+    if (!wrong) { toast('تلویزیون به ' + quoted(ssid) + ' وصل شد'); wifi.ssid = ssid; wifi.on = true; if (n) n.known = true; return drawWifi(); }
+    // the password it knew may be an old one
+    if (refused && n?.lock && !secret) { const again = joinForm(n, true); f.replaceWith(again); again.querySelector('p').textContent = wrong; return again.querySelector('input').focus(); }
+    said.textContent = wrong;
+  };
+  return f;
+}
+$('wifi').ontoggle = () => { if ($('wifi').open) lookForWifi(); else if (!$('wifiAll').disabled) $('nets').replaceChildren(); };
+$('wifiAgain').onclick = lookForWifi;
+$('wifiThere').onclick = () => tell('setup', { what: 'wifi' }, 'روی تلویزیون باز شد');
 
 /* ---------- photos ---------- */
 let photos = [];
@@ -484,16 +649,33 @@ $('photoFiles').onchange = async () => {
 /* ---------- another city ---------- */
 function drawAway() {
   const w = state.away;
-  $('awayText').textContent = !w.url ? 'با یک رله روی سرور خودت، این صفحه از هر جایی کار می‌کند. راهنما در README است.' : w.up ? 'رله وصل است.' : 'رله جواب نمی‌دهد، باکس دوباره امتحان می‌کند.';
+  $('awayText').textContent = !w.url ? 'با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.'
+    : !w.up ? 'رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.' : way.away ? 'رله وصل است و این گوشی همین حالا از همان راه وصل است.' : 'رله وصل است. از شهر دیگر هم کار می‌کند.';
+  $('awayNow').textContent = w.url ? (w.up ? 'وصل است' : 'جواب نمی‌دهد') : '';
   $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url;
   $('fromPhone').hidden = way.away;                      // too large for the relay
   const a = state.app || {};
   // the app opens on any network and goes by the relay itself; the relay's own page is for where the app cannot be opened
-  $('appOffer').hidden = APP || !a.url || !a.here; $('appLink').href = a.url + '#k=' + token + '-' + a.here;
+  $('appOffer').hidden = APP || !a.url || !a.here; $('appLink').href = a.url + '#k=' + token + '-' + a.here + (w.url && '-' + encodeURIComponent(w.url));
   $('anywhere').hidden = APP || !w.url || way.away || !$('appOffer').hidden;
   $('anywhereLink').href = w.url + '#k=' + token;
+  $('invite').hidden = !newer() || !a.here || !appAddress();
+  $('inviteText').hidden = $('invite').hidden;
+  $('inviteText').textContent = 'لینکش فقط یک بار و تا یک روز کار می‌کند.' + (w.url ? '' : ' تا رله نداری، آن گوشی باید در خانه و روی وای‌فای تلویزیون باشد.');
 }
-$('awayForm').onsubmit = async (e) => { e.preventDefault(); if (await tell('away', { url: $('awayUrl').value.trim(), key: $('awayKey').value.trim() }, 'رله وصل شد', 25)) refresh(); };
+/** Where the phones' app is, for a phone that does not have it yet. */
+const appAddress = () => (APP ? location.origin + location.pathname : state.app?.url);
+$('invite').onclick = async () => {
+  try { const { code } = await ask('invite', {}); share(`${appAddress()}#i=${code}-${state.app.here}-${encodeURIComponent(state.away.url)}`); } catch (e) { toast(why(e)); }
+};
+$('awayForm').onsubmit = async (e) => {
+  e.preventDefault();
+  // the address and the key are one line, as the relay prints them; who has only the address is asked for the key
+  const [url, key = $('awayKey').value] = $('awayUrl').value.split('#').map((x) => x.trim());
+  if (!url) return $('awayUrl').focus();
+  if (!key.trim()) { $('awayKeyRow').hidden = false; toast('کلید رله را هم بنویس'); return $('awayKey').focus(); }
+  if (await tell('away', { url, key: key.trim() }, 'رله وصل شد', 25)) { $('awayForm').reset(); $('awayKeyRow').hidden = true; refresh(); }
+};
 $('awayOff').onclick = async () => { if (confirm('رله قطع شود؟ لینک‌ها و نشانی بیرون از خانه از کار می‌افتند.') && await tell('away', { url: '' })) refresh(); };
 
 const HINTS = { link: 'https://…', message: 'متن پیام' };
@@ -510,17 +692,17 @@ $('makeForm').onsubmit = async (e) => {
   try {
     const { code } = await ask('links', { label: $('makeLabel').value, steps, days: Number(days), once: !!once });
     $('makeLabel').value = ''; $('makeValue').value = '';
-    drawLinks((await ask('links')).links); share(code);
-  } catch (err) { toast(err instanceof Refused ? err.message : 'تلویزیون جواب نمی‌دهد'); }
+    drawLinks((await ask('links')).links); share(quick(code));
+  } catch (err) { toast(why(err)); }
 };
 function drawLinks(links) {
   $('links').replaceChildren(...links.map((l) => el('li', {}, el('span', { textContent: l.label }),
     el('span', { className: 'hint', textContent: (l.once ? 'یک بار، ' : '') + 'تا ' + new Date(l.until).toLocaleDateString('fa-IR', { day: 'numeric', month: 'long' }) }),
-    el('button', { className: 'small', textContent: 'بفرست', onclick: () => share(l.code, l.label) }),
+    el('button', { className: 'small', textContent: 'بفرست', onclick: () => share(quick(l.code)) }),
     el('button', { className: 'small', textContent: 'بردار', onclick: async () => { if (await tell('links/remove', { code: l.code })) drawLinks((await ask('links')).links); } }))));
 }
-async function share(code) {
-  const url = state.away.url + 'l#' + code;
+const quick = (code) => state.away.url + 'l#' + code;
+async function share(url) {
   if (navigator.share) { try { return await navigator.share({ url }); } catch (e) { if (e.name === 'AbortError') return; } }
   // the page of the home network is plain http, where the clipboard is not given
   const box = el('textarea', { value: url }); document.body.append(box); box.select();
@@ -535,10 +717,20 @@ $('remove').onclick = () => { if (confirm('کاشی از باکس حذف شود�
 $('vpnSwitch').onclick = async () => { await tell('vpn', { on: !state.vpn.wanted }); refresh(); };
 
 /* ---------- screens ---------- */
+/** The settings are everybody's; who has no use for them hides them on the phone in the hand. */
+const settings = () => !!state?.owner && !localStorage.getItem('kashi-plain');
+function drawTabs() {
+  $('moreTab').hidden = !settings(); $('showMore').hidden = !state?.owner || settings();
+  if (!settings() && tab === 'more') go('home');
+}
+$('hideMore').onclick = () => { localStorage.setItem('kashi-plain', '1'); drawTabs(); toast('تنظیمات روی این گوشی پنهان شد'); };
+$('showMore').onclick = () => { localStorage.removeItem('kashi-plain'); drawTabs(); go('more'); };
+
 let tab = 'home';
 function go(name) {
-  if (name === 'more' && !state?.owner) return;
+  if (name === 'more' && !settings()) return;
   if (name !== 'keys') { writing(false); grow(false); }
+  if (name !== 'more') for (const i of $('nets').querySelectorAll('input')) i.value = '';     // a password is not left behind
   tab = name;
   $('masthead').hidden = !state || tab === 'more' || misses >= 2;
   for (const t of ['home', 'keys', 'more']) $(t).hidden = t !== name;
@@ -555,14 +747,15 @@ function another(seen) {
   grow(false); writing(false);
   for (const p of pictures.values()) p.then((src) => src && URL.revokeObjectURL(src));
   pictures.clear();
-  token = way.token; state = seen; apps = []; reminders = []; photos = [];
-  drawnTiles = drawnSetup = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; black = false; showLive(false);
-  $('tiles').replaceChildren(); $('all').hidden = true; $('allApps').replaceChildren(); $('status').hidden = true;
+  token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
+  drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; black = false; showLive(false);
+  $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
+  for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets']) $(id).replaceChildren();
   if (state) { drawTheme(); drawTiles(); }
 }
 async function refresh() {
   if (!token || document.hidden) return;
-  const revision = themeRevision, asked = token;
+  const revision = themeRevision, asked = token, sent = Date.now();
   try {
     const next = await ask('state');
     if (asked !== token) return;                         // the answer of the box before this one
@@ -571,10 +764,12 @@ async function refresh() {
     if (!APP && state && state.version !== next.version) return location.reload();
     state = next;
     misses = 0;
+    if (newer()) readClock(sent);
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTiles(); drawMore(); loadApps();
-    $('moreTab').hidden = !state.owner;
-    if (!state.owner && tab === 'more') go('home');
+    drawTabs();
+    // who sent one waits for its «دیدم»
+    if (tab === 'more' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();
     look();
   } catch (e) {
@@ -598,7 +793,7 @@ function show() {
 }
 
 // An iPhone gives a page on the home screen its own empty storage: without the key in the address
-// it saves, the phone would have to pair again there, and no longer as the owner's.
+// it saves, the phone would have to pair again there.
 const saved = /^#k=([0-9a-f]{64})$/.exec(location.hash);
 if (saved && !token) keepToken(saved[1]);
 const scanned = saved || APP ? '' : latin(location.hash);

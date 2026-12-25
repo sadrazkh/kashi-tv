@@ -57,7 +57,7 @@ function startLink() {
   kids.push(k); k.stdin.write(home + '\n');
   return new Promise((yes, no) => { k.stdout.once('data', (d) => yes({ k, print: JSON.parse(d).print })); k.once('exit', (c) => no(new Error('the link ended: ' + c))); });
 }
-const newCode = async () => { await tv({ key: 'home' }); if ((await tv()).code) await tv({ key: 'back' }); const { code } = await tv({ focus: 4 }); await tv({ ownerNext: true }); return code; };
+const newCode = async () => { await tv({ key: 'home' }); if ((await tv()).code) await tv({ key: 'back' }); const { code } = await tv({ focus: 4 }); return code; };
 
 const source = () => fs.readFileSync(path.join(root, 'web/app/line.js'), 'utf8') + ';' + trial;
 let results;

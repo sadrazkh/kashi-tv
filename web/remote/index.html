@@ -54,6 +54,7 @@
     </section>
     <p id="appOffer" class="need" hidden>این صفحه یک برنامه هم دارد که همیشه باز می‌شود، حتی با وای‌فای اشتباه: <a id="appLink">بازش کن</a> و به صفحه‌ی اصلی گوشی اضافه کن.</p>
     <p id="anywhere" class="need" hidden>این صفحه نشانی همیشگی هم دارد، در خانه و بیرون از خانه: <a id="anywhereLink">بازش کن</a> و به صفحه‌ی اصلی گوشی اضافه کن.</p>
+    <button id="showMore" class="quiet" hidden>نشان دادن تنظیمات</button>
   </main>
 
   <main id="keys" class="screen" hidden>
@@ -76,67 +77,36 @@
   </main>
 
   <main id="more" class="screen" hidden>
-    <details id="themePicker" hidden>
-      <summary>تم تلویزیون و گوشی <span id="themeName"></span></summary>
-      <p class="hint">تم را انتخاب کن تا روی تلویزیون و همهٔ گوشی‌های متصل عوض شود.</p>
-      <div id="themes" role="group" aria-label="انتخاب تم"></div>
-    </details>
     <section id="setup"></section>
     <section>
-      <h2>فیلترشکن</h2>
-      <div class="row"><span id="vpnText"></span><button id="vpnSwitch" class="switch" role="switch" aria-labelledby="vpnText"></button></div>
-      <form id="importForm" class="line">
-        <label for="config">اضافه کردن کانفیگ یا لینک اشتراک</label>
-        <input id="config" dir="ltr" autocomplete="off" placeholder="vless://…  https://…">
-        <button>بفرست</button>
+      <h2>پیام و یادآور</h2>
+      <form id="sayForm" novalidate>
+        <input id="say" maxlength="300" aria-label="چه روی تلویزیون بیاید؟" placeholder="مثلاً: قرصت را خوردی؟" enterkeyhint="send" autocomplete="off">
+        <button id="sayNow" class="main">همین حالا بفرست</button>
+        <div id="sayHour">
+          <label for="sayTime">یا سر ساعت<input id="sayTime" type="time"></label>
+          <div class="pick" role="radiogroup" aria-label="چند بار">
+            <label><input type="radio" name="often" checked><span>هر روز</span></label>
+            <label><input type="radio" name="often" id="sayOnce"><span>فقط یک بار</span></label>
+          </div>
+        </div>
+        <p id="sayAbroad" class="hint" hidden></p>
+        <button id="sayLater" type="button" class="small">سر ساعت بگذار</button>
       </form>
-      <button id="vpnScreen" class="small">تنظیمات کامل فیلترشکن روی تلویزیون</button>
+      <ul id="reminders"></ul>
     </section>
     <section>
-      <h2>فرستادن به تلویزیون</h2>
-      <form id="linkForm" class="line">
-        <label for="link">لینک</label>
-        <input id="link" type="url" dir="ltr" placeholder="https://…">
-        <button>باز کن</button>
-      </form>
-      <form id="msgForm" class="line">
-        <label for="msg">پیام بزرگ روی صفحه</label>
-        <input id="msg" maxlength="300" placeholder="مثلاً: قرصت را خوردی؟">
-        <button>بفرست</button>
-      </form>
+      <div class="row"><div><h2>فیلترشکن</h2><span id="vpnText"></span></div><button id="vpnSwitch" class="switch" role="switch" aria-label="فیلترشکن"></button></div>
+      <details id="vpnMore">
+        <summary>کانفیگ فیلترشکن</summary>
+        <form id="importForm" class="line">
+          <label for="config">اضافه کردن کانفیگ یا لینک اشتراک</label>
+          <input id="config" dir="ltr" autocomplete="off" placeholder="vless://…  https://…">
+          <button>بفرست</button>
+        </form>
+        <button id="vpnScreen" class="small">تنظیمات کامل فیلترشکن روی تلویزیون</button>
+      </details>
     </section>
-    <details>
-      <summary>برنامه‌ها و کاشی‌ها</summary>
-      <p class="hint">«روی صفحه» کاشی بزرگ می‌سازد، حداکثر ۵ تا. «بدون فیلترشکن» برای برنامه‌های ایرانی است.</p>
-      <ul id="apps"></ul>
-    </details>
-    <details>
-      <summary>نصب برنامه</summary>
-      <p id="installSaid" class="need" role="status" hidden></p>
-      <div id="fromPhone">
-        <label for="apk">فایل APK از همین گوشی</label>
-        <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive">
-      </div>
-      <form id="installForm" class="line">
-        <label for="apkUrl">یا نشانی مستقیم فایل APK</label>
-        <input id="apkUrl" type="url" dir="ltr" placeholder="https://….apk">
-        <button>نصب کن</button>
-      </form>
-      <p class="hint">اگر تلویزیون پرسید، آنجا «نصب» را بزن.</p>
-      <div class="row"><span id="version"></span><button id="update" class="small">به‌روزرسانی کاشی</button></div>
-      <div id="autoRow" class="row" hidden><span id="autoText">کاشی خودش شب‌ها به‌روز شود</span><button id="autoUpdate" class="switch" role="switch" aria-labelledby="autoText"></button></div>
-    </details>
-    <details>
-      <summary>یادآور هر روز</summary>
-      <p class="hint">سر ساعت، با صدا و روی کل صفحه می‌آید و تا «دیدم» زده نشود می‌ماند.</p>
-      <ul id="reminders"></ul>
-      <form id="remindForm" class="line three">
-        <label for="remindText">یادآور تازه</label>
-        <input id="remindText" maxlength="120" placeholder="مثلاً قرص فشار" required>
-        <input id="remindTime" type="time" aria-label="ساعت" required>
-        <button>بگذار</button>
-      </form>
-    </details>
     <details>
       <summary>عکس‌های خانواده</summary>
       <div class="row"><button id="photosTile" class="small">روی صفحه</button><button id="photosShow" class="small">نشان بده</button></div>
@@ -145,11 +115,51 @@
       <div id="photos"></div>
     </details>
     <details>
-      <summary>از شهر دیگر</summary>
+      <summary>باز کردن لینک روی تلویزیون</summary>
+      <form id="linkForm" class="line">
+        <input id="link" type="url" dir="ltr" aria-label="لینک" placeholder="https://…">
+        <button>باز کن</button>
+      </form>
+    </details>
+    <details>
+      <summary>برنامه‌ها و کاشی‌ها</summary>
+      <p class="hint">«روی صفحه» کاشی بزرگ می‌سازد، حداکثر ۵ تا. «بدون فیلترشکن» برای برنامه‌های ایرانی است.</p>
+      <ul id="apps"></ul>
+    </details>
+    <details id="themePicker" hidden>
+      <summary>تم تلویزیون و گوشی <span id="themeName" class="now"></span></summary>
+      <p class="hint">تم را انتخاب کن تا روی تلویزیون و همهٔ گوشی‌های متصل عوض شود.</p>
+      <div id="themes" role="group" aria-label="انتخاب تم"></div>
+    </details>
+    <details id="wifi" hidden>
+      <summary>وای‌فای تلویزیون <span id="wifiNow" class="now"></span></summary>
+      <fieldset id="wifiAll">
+        <p id="wifiSaid" class="hint" role="status"></p>
+        <ul id="nets"></ul>
+        <button id="wifiAgain" class="small">دوباره بگرد</button>
+        <button id="wifiThere" class="small">باز کردن وای‌فای روی تلویزیون</button>
+      </fieldset>
+    </details>
+    <details id="clock" hidden>
+      <summary>ساعت تلویزیون <span id="clockNow" class="now"></span></summary>
+      <p><b id="clockTime"></b> <span id="clockDay"></span></p>
+      <p id="clockSaid" class="hint" role="status"></p>
+      <button id="clockSame" class="small">با ساعت این گوشی یکی کن</button>
+      <label>تلویزیون به وقت کدام شهر باشد؟<select id="clockZone"></select></label>
+      <button id="clockByHand" class="small">تنظیم دستی روی تلویزیون</button>
+    </details>
+    <details>
+      <summary>گوشی‌های وصل‌شده</summary>
+      <ul id="devices"></ul>
+      <button id="invite" class="small">دعوت گوشی دیگر</button>
+      <p id="inviteText" class="hint"></p>
+    </details>
+    <details>
+      <summary>از شهر دیگر <span id="awayNow" class="now"></span></summary>
       <p id="awayText" class="hint"></p>
-      <form id="awayForm">
-        <label>نشانی رله<input id="awayUrl" dir="ltr" autocomplete="off" placeholder="https://…"></label>
-        <label>کلید رله<input id="awayKey" dir="ltr" autocomplete="off"></label>
+      <form id="awayForm" novalidate>
+        <label>نشانی رله<input id="awayUrl" type="url" dir="ltr" autocomplete="off" placeholder="https://…#…"></label>
+        <label id="awayKeyRow" hidden>کلید رله<input id="awayKey" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
         <button class="small">وصل کن</button>
       </form>
       <button id="awayOff" class="small" hidden>قطع کردن رله</button>
@@ -169,8 +179,20 @@
       </div>
     </details>
     <details>
-      <summary>گوشی‌های وصل‌شده</summary>
-      <ul id="devices"></ul>
+      <summary>نصب برنامه</summary>
+      <p id="installSaid" class="need" role="status" hidden></p>
+      <div id="fromPhone">
+        <label for="apk">فایل APK از همین گوشی</label>
+        <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive">
+      </div>
+      <form id="installForm" class="line">
+        <label for="apkUrl">یا نشانی مستقیم فایل APK</label>
+        <input id="apkUrl" type="url" dir="ltr" placeholder="https://….apk">
+        <button>نصب کن</button>
+      </form>
+      <p class="hint">اگر تلویزیون پرسید، آنجا «نصب» را بزن.</p>
+      <div class="row"><span id="version"></span><button id="update" class="small">به‌روزرسانی کاشی</button></div>
+      <div id="autoRow" class="row" hidden><span id="autoText">کاشی خودش شب‌ها به‌روز شود</span><button id="autoUpdate" class="switch" role="switch" aria-labelledby="autoText"></button></div>
     </details>
     <details id="leaving">
       <summary>خروج از کاشی</summary>
@@ -179,6 +201,10 @@
       <button id="tvSettings" class="small">باز کردن تنظیمات تلویزیون</button>
       <button id="remove" class="small">حذف کاشی از باکس</button>
     </details>
+    <section>
+      <button id="hideMore" class="small">پنهان کردن تنظیمات روی این گوشی</button>
+      <p class="hint">فقط همین گوشی ساده‌تر می‌شود. دکمه‌ی برگرداندنش پایین صفحه‌ی «برنامه‌ها» است.</p>
+    </section>
   </main>
 
   <div id="strip">

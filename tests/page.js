@@ -6,7 +6,7 @@ const { spawn } = require('child_process'), fs = require('fs'), path = require('
 const { browser, check, done, sleep, until } = require('./chrome.js');
 const { createRelay } = require('../relay/server.js');
 const root = path.join(__dirname, '..'), images = process.argv.includes('--pictures') ? path.join(root, 'docs', 'images') : null;
-const PORT = 8791, DEBUG = 9391, RELAY = 8792, KEY = 'a-key-for-this-test';
+const PORT = 8791, DEBUG = 9391, RELAY = 8792, KEY = 'a-key-for-this-test', HERE = '192.168.1.5-' + 'ab'.repeat(32), SITE = 'https://example.org/kashi-tv/';
 const BOX = `http://localhost:${PORT}`;
 
 const post = (p, o, t) => fetch(BOX + p, { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {}, body: JSON.stringify(o) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
@@ -15,18 +15,17 @@ const tv = () => fetch(BOX + '/sim/tv').then((r) => r.json());
 
 const kids = []; let relay, chrome;
 (async () => {
-  kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT }, stdio: 'inherit' }));
+  kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT, HERE, SITE }, stdio: 'inherit' }));
   chrome = await browser(DEBUG, images);
   const { page, profile } = chrome;
   relay = createRelay({ key: KEY, web: path.join(root, 'web', 'remote') }).listen(RELAY);
   await until(tv);
 
-  // ---- pairing, and who the manager is
+  // ---- pairing
   const T = await page(960, 540, 1.5, false, BOX + '/tv');
   await T.shot('tv-home.png');
   await T.js(`send({ focus: 5 })`); check('the TV has a screen with every app', await T.sees(`document.querySelectorAll('#apps button').length === 6`)); await T.shot('tv-apps.png'); await T.js(`send({ key: 'back' })`);
   await T.js(`send({ focus: 4 })`);
-  check('the first pairing says it makes a manager', await T.sees(`document.getElementById('owner')?.textContent.includes('می‌شود')`));
   const P = await page(390, 844, 2, true, `${BOX}/#${(await tv()).code}`);
   await P.fill({ phoneName: 'صدرا' }); await P.press('#pairForm button');
   await P.sees(`localStorage.getItem('token')`);
@@ -43,14 +42,20 @@ const kids = []; let relay, chrome;
   check('an app put on or taken off shows at once', await P.sees(`document.getElementById('allApps').textContent.includes('آپارات') && document.querySelectorAll('.tile').length === 3`) && await T.sees(`document.querySelectorAll('#grid button').length === 5`));
   await T.shot('tv-three.png', process.env.SHOTS); await some({ apps: every }); check('and its tile comes back with it', await P.sees(`document.querySelectorAll('.tile').length === 4`));
   await P.js(`go('keys')`); check('without the picture there are the arrows', await P.js(`document.getElementById('pad').getBoundingClientRect().width > 200`));
-  await T.js(`send({ focus: 4 })`); await until(async () => (await tv()).code);
-  check('a later pairing does not', !(await tv()).ownerNext);
-  await T.sees(`document.getElementById('owner')`); await T.press('#owner'); await until(async () => (await tv()).ownerNext);
-  const token = (await post('/api/pair', { code: (await tv()).code, name: 'صدرا' })).token;
-  check('unless the TV says so', (await get('/api/state', token)).owner === true);
-  await T.js(`send({ focus: 4 })`); await until(async () => (await tv()).code);
-  const family = (await post('/api/pair', { code: (await tv()).code, name: 'مامان‌بزرگ' })).token;
-  check('the next phone is family', (await get('/api/state', family)).owner === false);
+  const pair = async (name) => { await T.js(`send({ focus: 4 })`); return (await post('/api/pair', { code: await until(async () => (await tv()).code), name })).token; };
+  const token = await pair('صدرا'), family = await pair('مامان‌بزرگ');
+  check('every phone has the settings', (await get('/api/state', token)).owner && (await get('/api/state', family)).owner);
+  // the TV's clock, put right by any page that sees it wrong
+  const right = async () => Math.abs((await tv()).slow) < 5000;
+  await P.js(`clockSent = 0`); await some({ slow: -3 * 864e5 }); check('a clock that woke in the past is put right by itself', await until(right));
+  // a box from before 0.4
+  await some({ old: true }); await P.sees(`!('clock' in state)`); await P.js(`go('more')`);
+  check('an older box keeps them for its owner', !(await get('/api/state', family)).owner && await P.js(`tab === 'more'`));
+  check('and is asked for nothing it does not know', await P.sees(`document.querySelectorAll('#reminders li').length === 1 && document.querySelectorAll('#reminders button').length === 1 && ['clock', 'wifi', 'invite', 'sayAbroad'].every((id) => document.getElementById(id).hidden)`));
+  await P.shot('old-settings.png', process.env.SHOTS);
+  await P.fill({ say: 'سلام', sayTime: '23:58' }); await P.press('#sayLater'); check('its reminder is for every day', await P.sees(`document.querySelectorAll('#reminders li').length === 2`) && (await P.js(`document.getElementById('reminders').textContent.includes('هر روز')`)) === false);
+  await P.fill({ say: 'سلام' }); await P.press('#sayNow'); check('and its message as before', await until(async () => (await tv()).message?.text === 'سلام') && !(await tv()).message.ring);
+  await P.js(`saveReminders((all) => all.filter((r) => r.text !== 'سلام'))`); await some({ old: false }); await T.js(`send({ key: 'home' })`);
   await P.js('localStorage.clear()'); await P.close();
 
   // ---- an iPhone's page on its home screen: nothing stored, the key in the address
@@ -67,7 +72,8 @@ const kids = []; let relay, chrome;
   check('the phones are listed', await I.sees(`document.querySelectorAll('#devices li').length === 3`));
   await I.shot('phone-settings.png');
   check('night gathering is the default', (await tv()).theme === 9 && await I.js("document.documentElement.dataset.theme === '9'"));
-  check('only a manager can set the theme', (await post('/api/theme', { theme: 5 }, family)).status === 403);
+  check('no phone is said to be above the others', !(await I.js(`document.body.textContent`)).includes('مدیر'));
+  check('any phone can set the theme', (await post('/api/theme', { theme: 9 }, family)).status === 200);
   check('invalid theme is refused', (await post('/api/theme', { theme: 10 }, token)).status === 400);
   await I.press('#themePicker summary');
   check('all nine previews are available', await I.js("document.querySelectorAll('#themes button').length === 9"));
@@ -77,19 +83,89 @@ const kids = []; let relay, chrome;
       await T.sees("document.getElementById('tv').dataset.theme === '" + id + "'"));
   }
   await I.press('#themePicker summary');
-  await I.js(`[...document.querySelectorAll('#devices li')].find((l) => l.innerText.includes('(مدیر)') || l.textContent.includes('(مدیر)')).querySelector('button').click()`);
+  // hidden by whom they are too much for, on that phone only
+  await I.press('#hideMore'); check('the settings can be hidden on this phone', await I.sees(`document.getElementById('moreTab').hidden && document.getElementById('more').hidden && !document.getElementById('home').hidden`));
+  await I.js(`location.reload()`); await sleep(500); check('and stay so', await I.sees(`document.querySelectorAll('.tile').length === 4 && document.getElementById('moreTab').hidden && !document.getElementById('showMore').hidden`));
+  await I.js(`document.getElementById('showMore').scrollIntoView()`); await I.shot('show-settings.png', process.env.SHOTS);
+  check('a small button at the very end brings them back', await I.js(`document.getElementById('home').lastElementChild.id === 'showMore'`)); await I.press('#showMore');
+  check('at once', await I.sees(`!document.getElementById('moreTab').hidden && !document.getElementById('more').hidden && document.getElementById('showMore').hidden && document.querySelectorAll('#devices li').length === 3`));
+
+  await I.js(`[...document.querySelectorAll('#devices li')].find((l) => l.querySelector('button')).querySelector('button').click()`);
   check('an old entry goes, the phone in the hand cannot', await I.sees(`document.querySelectorAll('#devices li').length === 2 && document.querySelectorAll('#devices button').length === 1`));
 
-  await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
-  await I.fill({ remindText: 'قطره‌ی چشم', remindTime: '21:30' }); await I.press('#remindForm button');
-  check('a reminder is added', await I.sees(`document.querySelectorAll('#reminders li').length === 2`));
-  check('and the one of the morning was seen', (await I.js(`document.querySelector('#reminders li').textContent`)).includes('«دیدم» را زد'));
-  const soon = '07:45';
-  await post('/api/reminders', { reminders: [...(await get('/api/reminders', token)).reminders, { text: 'قرص قند', time: soon }] }, token);
-  await sleep(1200); check('a reminder waits for its time', !(await tv()).message); await fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify({ clock: soon }) });      // the pretend TV's own clock: nobody waits for the next minute
-  check('it comes on the TV at its time', await until(async () => (await tv()).message?.text === 'قرص قند')); await T.shot('tv-reminder.png');
-  await post('/api/key', { key: 'ok' }, token);
-  check('and the manager sees when it was seen', (await get('/api/reminders', token)).reminders.find((r) => r.text === 'قرص قند').seen > 0);
+  // ---- a sentence on the TV: now, or at its hour
+  const set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) }), toast = (text) => I.sees(`document.getElementById('toast').textContent.includes('${text}')`);
+  const line = (text) => I.js(`[...document.querySelectorAll('#reminders li')].find((l) => l.textContent.includes('${text}'))?.textContent`), under = (text, n) => I.js(`[...document.querySelectorAll('#reminders li')].find((l) => l.textContent.includes('${text}')).querySelectorAll('button')[${n}].click()`);
+  await I.press('#sayNow'); check('nothing written is said', await toast('اول بنویس') && !(await tv()).message);
+  await I.fill({ say: 'ناهار حاضر است' }); await I.press('#sayNow');
+  check('a message comes this moment, with its sound', await until(async () => { const m = (await tv()).message; return m?.text === 'ناهار حاضر است' && m.ring; }) && await I.sees(`document.getElementById('say').value === ''`)); await post('/api/key', { key: 'ok' }, token);
+  await set({ deaf: true }); await I.fill({ say: 'سلام' }); await I.press('#sayNow');
+  check('one that did not come is not said to have', await toast('نیامد') && await I.js(`document.getElementById('say').value === 'سلام'`)); await set({ deaf: false });
+  const wall = (await tv()).wall, shift = (min) => new Date(Date.parse(wall + 'Z') + min * 6e4).toISOString().slice(11, 16), soon = shift(9);
+  await I.fill({ say: 'قرص قند', sayTime: soon }); await I.press('#sayLater');
+  check('a reminder is added', await I.sees(`document.querySelectorAll('#reminders li').length === 2`) && (await line('قرص قند')).includes('هر روز'));
+  check('and the one of the morning was seen', (await line('قرص فشار')).includes('«دیدم» را زد'));
+  await I.shot('settings-reminders.png', process.env.SHOTS);
+  await sleep(600); check('it waits for its time', !(await tv()).message);
+  await I.js(`clockSent = Date.now()`); await set({ clock: soon });      // the pretend TV's own clock: nobody waits for the next minute, nor may the page put it right
+  check('it comes on the TV at its time', await until(async () => { const m = (await tv()).message; return m?.text === 'قرص قند' && m.ring; })); await T.shot('tv-reminder.png'); await set({ slow: 0 });
+  await I.js(`readReminders()`); check('the phone says it is still there', (await line('قرص قند')).includes('هنوز'));
+  await post('/api/key', { key: 'ok' }, token); check('and, by itself, when it was seen', await until(async () => (await line('قرص قند')).includes('«دیدم» را زد')));
+  await under('قرص قند', 0); check('it can be sent again this moment', await until(async () => (await tv()).message?.text === 'قرص قند')); await post('/api/key', { key: 'ok' }, token);
+  await I.js(`document.getElementById('sayOnce').checked = true`); await I.fill({ say: 'دکتر', sayTime: (await tv()).wall.slice(11) }); await I.press('#sayLater');
+  check('one for this very minute comes now', await until(async () => (await tv()).message?.text === 'دکتر') && (await get('/api/reminders', token)).reminders.find((r) => r.text === 'دکتر').once === true); await post('/api/key', { key: 'ok' }, token);
+  check('and is for one time', await until(async () => (await line('دکتر')).includes('فقط یک بار')));
+  // another phone added one meanwhile
+  await post('/api/reminders', { reminders: [...(await get('/api/reminders', family)).reminders, { text: 'قطره‌ی چشم', time: '21:30' }] }, family);
+  await under('دکتر', 1); check('one is taken off, and that of another phone stays', await I.sees(`!document.getElementById('reminders').textContent.includes('دکتر') && document.getElementById('reminders').textContent.includes('قطره‌ی چشم')`));
+
+  // ---- the TV's clock
+  const clock = (id) => I.js(`document.getElementById('${id}').textContent`), zone = await I.js('ZONE'); await set({ zone });
+  await I.js(`document.getElementById('clock').open = true; document.getElementById('clock').scrollIntoView(); refresh()`); check('the TV\'s clock is told', await I.sees(`document.getElementById('clockSaid').textContent === 'درست است.'`));
+  await I.shot('settings-clock.png', process.env.SHOTS);
+  check('what the answer took is not its fault', await I.js(`(() => { const { now } = state.clock; state.clock.now = Date.now() - 9e4; readClock(Date.now() - 1e5); state.clock.now = now; return ahead === 0; })()`));
+  await I.js(`clockSent = Date.now()`); await set({ slow: -26 * 36e5 }); check('a wrong one is said to be wrong', await I.sees(`document.getElementById('clockSaid').textContent.includes('اشتباه است') && document.getElementById('clockNow').textContent === 'اشتباه است'`), await clock('clockSaid'));
+  await I.shot('settings-clock-wrong.png', process.env.SHOTS); check('and is not set over and over', !await right());
+  await I.press('#clockSame'); check('one press puts it right', await until(right) && await I.sees(`document.getElementById('clockSaid').textContent === 'درست است.'`));
+  await I.js(`{ const z = document.getElementById('clockZone'); z.value = 'Asia/Kabul'; z.dispatchEvent(new Event('change')); }`);
+  check('a TV in another country keeps its own', await until(async () => (await tv()).zone === 'Asia/Kabul') && await I.sees(`document.getElementById('clockSaid').textContent.includes('کابل') && !document.getElementById('sayAbroad').hidden`)); await I.shot('settings-clock-abroad.png', process.env.SHOTS);
+  await I.press('#clockSame'); check('or takes the phone\'s', await until(async () => (await tv()).zone === zone) && await I.sees(`document.getElementById('sayAbroad').hidden && document.getElementById('clockZone').value === '${zone}'`));
+  await I.press('#clockByHand'); check('or is set on the TV itself', await until(async () => (await tv()).showing === 'تنظیمات ساعت'));
+
+  // ---- its Wi-Fi
+  const net = (name) => I.js(`[...document.querySelectorAll('.net')].find((b) => b.textContent.includes('${name}')).click()`), said = (text) => I.sees(`document.querySelector('#nets [role=status]')?.textContent.includes('${text}')`);
+  const again = async (o) => { await set(o); await I.js(`{ const w = document.getElementById('wifi'); w.open = false; document.getElementById('wifiSaid').textContent = ''; setTimeout(() => { w.open = true; }, 60); }`); await I.sees(`/تلویزیون (به|با)/.test(document.getElementById('wifiSaid').textContent)`); };
+  check('it says it is on a cable', await clock('wifiNow') === 'با کابل'); check('the networks are not looked for before one asks', await I.js(`wifi === null`));
+  await again({}); check('then they are listed, the strongest first', await I.js(`document.querySelectorAll('.net').length === 4 && document.querySelector('.net').textContent.includes('Khaneh') && document.querySelectorAll('.net [aria-label="رمز می‌خواهد"]').length === 2`));
+  await net('Mehman'); check('one with a lock asks for its password, as it is typed', await I.js(`(() => { const i = document.querySelector('.join input'); return i.type === 'text' && i.getAttribute('autocomplete') === 'off' && i.getAttribute('autocapitalize') === 'none' && document.activeElement === i; })()`));
+  await I.js(`document.getElementById('wifi').scrollIntoView()`); await I.shot('settings-wifi.png', process.env.SHOTS);
+  const password = (v) => I.js(`document.querySelector('.join input').value = '${v}'; document.querySelector('.join button').click(); document.getElementById('wifiAll').disabled`);
+  check('while it connects nothing else can be pressed', await password('12345687') && await said('دارد وصل می‌شود'));
+  check('a wrong password is said, and stays to be mended', await said('رمز درست نیست') && await I.js(`document.querySelector('.join input').value === '12345687' && !document.getElementById('wifiAll').disabled`)); await I.shot('settings-wifi-wrong.png', process.env.SHOTS);
+  await password('12345678'); check('the right one connects', await until(async () => (await tv()).ssid === 'Mehman 5G') && await I.sees(`document.getElementById('wifiSaid').textContent.includes('Mehman 5G') && !document.querySelector('.join')`));
+  await net('Khaneh'); check('one it knows needs one tap', await until(async () => (await tv()).ssid === 'Khaneh'));
+  await again({ wired: false }); check('without the cable its name is there', (await clock('wifiNow')).includes('Khaneh'));
+  await net('Cafe'); check('a phone that may lose the TV is told before', await said('این گوشی را هم') && (await tv()).ssid === 'Khaneh'); await I.shot('settings-wifi-move.png', process.env.SHOTS);
+  await I.press('.join button'); check('and it goes', await until(async () => (await tv()).ssid === 'Cafe Bagh'), (await tv()).ssid); await I.sees(`!document.querySelector('.join')`);
+  await net('Khaneh'); await I.js(`{ const was = way.request; way.request = (p, o) => (p === 'wifi' && o.method === 'POST' ? Promise.reject(new TypeError('gone')) : was(p, o)); document.querySelector('.join button').click(); way.request = was; }`);
+  check('no answer from there is no failure, and is explained', await said('شاید تلویزیون رفته'));
+  await again({ can: 'name', wired: true, ssid: '' }); check('a TV that cannot list them asks for the name', await I.js(`document.querySelectorAll('.net').length === 0 && document.querySelectorAll('.join input').length === 2`)); await I.shot('settings-wifi-name.png', process.env.SHOTS);
+  await I.js(`{ const [n, p] = document.querySelectorAll('.join input'); n.value = 'Mehman 5G'; p.value = '12345678'; document.querySelector('.join button').click(); }`); check('and takes it', await until(async () => (await tv()).ssid === 'Mehman 5G')); await I.sees(`!document.getElementById('wifiAll').disabled`);
+  await I.js(`document.querySelectorAll('.join input')[1].value = '12345678'; go('home'); go('more')`); check('no password is left behind', await I.js(`[...document.querySelectorAll('#nets input')].every((i) => !i.value) && !JSON.stringify(localStorage).includes('12345678')`));
+  await I.sees(`!document.getElementById('wifiAgain').disabled`); await set({ setup: false }); await I.sees(`document.getElementById('setup').textContent.includes('تنظیم خودکار')`); await again({ can: '' });
+  check('one that does not allow it says what would', await I.sees(`document.getElementById('wifiSaid').textContent.includes('نمی‌گذارد') && document.getElementById('wifiSaid').textContent.includes('تنظیم خودکار') && document.getElementById('wifiAgain').hidden`)); await I.shot('settings-wifi-cannot.png', process.env.SHOTS);
+  await I.press('#wifiThere'); check('and opens its own page of it', await until(async () => (await tv()).showing === 'تنظیمات وای‌فای'));
+  await again({ setup: true, can: 'list', ssid: '' }); await post('/api/key', { key: 'home' }, token);
+
+  // ---- all of the settings on small phones
+  await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`); await net('Mehman');
+  for (const [w, h] of [[320, 568], [375, 549]]) {
+    await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150);
+    const out = await I.js(`[...document.querySelectorAll('#more *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth || (e.matches('button, select, summary, input:not([type=checkbox], [type=radio])') && r.height < 42)); }).map((e) => e.tagName + '#' + (e.id || e.textContent.trim().slice(0, 30))).join('; ') + (document.getElementById('more').scrollWidth > innerWidth ? ' too wide' : '')`);
+    check(`the settings fit a ${w}×${h} phone, with large targets`, !out, out);
+    for (const id of ['more', 'wifi', 'clock', 'invite', 'awayForm', 'hideMore']) { await I.js(`document.getElementById('${id}').scrollTop = 0; document.getElementById('${id}').scrollIntoView()`); await I.shot(`settings-${w}-${id}.png`, process.env.SHOTS); }
+  }
+  await I.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 
   // two pictures of this very test, one larger than a TV
   const big = path.join(profile, 'big.png'), jpg = path.join(profile, 'wide.png');
@@ -125,7 +201,6 @@ const kids = []; let relay, chrome;
   await finger(0, 0); const at = await until(async () => (await tv()).tapped);
   check('a finger on it is one on the TV', at && Math.abs(at.x - 0.75) < 0.02 && Math.abs(at.y - 0.5) < 0.02, JSON.stringify(at));
   await finger(0, 60); check('a stroke is an arrow', await until(async () => (await tv()).last === 'down'));
-  const set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) });
   // ---- the picture on the whole phone, held upright and turned
   for (const [w, h] of [[390, 844], [375, 667], [375, 549], [844, 390], [667, 375], [549, 375]]) {
     await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
@@ -167,17 +242,29 @@ const kids = []; let relay, chrome;
   check('Kashi is not removed without a yes', (await I.js(`window.asked`))?.includes('حذف شود') && (await tv()).showing === 'تنظیمات');
   await I.js(`window.confirm = () => true`); await I.press('#remove'); check('and with one the TV asks too', await until(async () => (await tv()).showing === 'حذف کاشی؟'));
   await post('/api/key', { key: 'home' }, token);
-  await I.js(`window.old = true`); await set({ version: '0.3.1' }); check('a newer box gives a newer page', await I.sees(`!window.old && state?.version === '0.3.1'`));
+  await I.js(`window.old = true`); await set({ version: '0.4.1' }); check('a newer box gives a newer page', await I.sees(`!window.old && state?.version === '0.4.1'`));
   await I.js(`go('more')`); await I.sees(`document.querySelectorAll('#devices li').length === 2`); await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
   await post('/api/key', { key: 'home' }, token);
 
+  // ---- an invitation, for a phone that is not beside the TV
+  await I.js(`navigator.share = (o) => { window.shared = o.url; return Promise.resolve(); }`);
+  const invite = async () => { await I.js(`window.shared = null; document.getElementById('invite').click()`); return I.sees('window.shared'); };
+  const near = await invite(); check('another phone is invited', new RegExp('^' + SITE + '#i=[0-9a-f]{32}-' + HERE + '-$').test(near), near); check('and it says that without a relay that is for home', (await clock('inviteText')).includes('در خانه'));
+
   // ---- the relay
-  await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}`, awayKey: 'not-the-key-at-all' }); await I.press('#awayForm button');
-  check('a wrong relay key is said', await I.sees(`document.getElementById('toast').textContent.includes('کلید رله')`));
-  await I.fill({ awayKey: KEY }); await I.press('#awayForm button');
+  await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}` }); await I.press('#awayForm button');
+  check('an address alone is asked for its key', await toast('کلید رله') && await I.js(`!document.getElementById('awayKeyRow').hidden && !state.away.url`));
+  await I.fill({ awayKey: 'not-the-key-at-all' }); await I.press('#awayForm button');
+  check('a wrong relay key is said', await toast('کلید رله درست نیست'));
+  await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}#${KEY}`, awayKey: '' }); await I.press('#awayForm button');
   check('the relay is joined', await I.sees(`state.away.up && !document.getElementById('linkMaker').hidden`, 12));
   const outside = await I.js(`document.getElementById('anywhereLink').href`);
   check('the address for everywhere carries the key after the #', outside.endsWith('#k=' + token), outside);
+  const far = await invite(), at2 = outside.split('#')[0], [, code] = /#i=([0-9a-f]{32})-/.exec(far) || [];
+  check('an invitation knows the relay too', far.endsWith(`-${HERE}-${encodeURIComponent(at2)}`), far);
+  const come = () => fetch(at2 + 'api/pair', { method: 'POST', body: JSON.stringify({ code, name: 'خاله' }) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
+  const aunt = await come(); check('and pairs from another city', /^[0-9a-f]{64}$/.test(aunt.token) && (await get('/api/state', aunt.token)).owner); check('once', (await come()).status === 403);
+  await post('/api/devices/remove', { id: (await get('/api/devices', aunt.token)).devices.find((d) => d.me).id }, token);
 
   const O = await page(390, 844, 2, true, outside);
   check('the remote works from another city', await O.sees(`document.querySelectorAll('.tile').length === 4 && document.getElementById('status').hidden`, 12));
@@ -205,8 +292,8 @@ const kids = []; let relay, chrome;
   check('one tap does it', await until(async () => { const s = await tv(); return s.showing === 'https://www.youtube.com/watch?v=abc' && s.vpn.wanted; }));
   check('and says so', await G.sees(`document.getElementById('said').textContent.includes('انجام شد')`));
   await G.press('#do'); check('a link for one time works once', await G.sees(`document.getElementById('said').textContent.includes('دیگر کار نمی‌کند')`));
-  const pair = await fetch(outside.split('#')[0] + 'api/pair', { method: 'POST', body: '{}' });
-  check('nobody pairs from outside', pair.status === 403);
+  await T.js(`send({ focus: 4 })`); const six = await until(async () => (await tv()).code);
+  check('the TV\'s six figures do not pair from outside', (await fetch(at2 + 'api/pair', { method: 'POST', body: JSON.stringify({ code: six, name: 'x' }) })).status === 403); await post('/api/key', { key: 'back' }, token);
   await I.press('#awayOff'); check('the relay is left', await I.sees(`!state.away.url && !document.getElementById('awayForm').hidden`));
 })().catch((e) => check('the run finished', false, e.stack))
   .finally(() => done('Page', () => { kids.forEach((k) => k.kill()); chrome?.close(); relay?.closeAllConnections(); relay?.close(); }));

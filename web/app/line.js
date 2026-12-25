@@ -6,13 +6,16 @@
 const HEAD = 1, BODY = 2, END = 3, STOP = 4, PIECE = 16 * 1024 - 5, AHEAD = 256 * 1024;
 
 class Line {
-  /** [box]: { hosts, port, print }. A line that is open, or an error within [seconds]. */
-  static async open(box, seconds = 5) {
-    const line = new Line();
+  /** [box]: { hosts, port, print }. A line that is open, or an error within [seconds], or when [signal] ends it. */
+  static async open(box, seconds = 5, signal) {
+    const line = new Line(), stop = () => line.close();
+    signal?.addEventListener('abort', stop);
+    // what a closed connection was asked for never comes, so it is not waited for by itself
+    line.#dial(box).catch((e) => line.#no(e));
     try {
-      await Promise.race([line.#dial(box), new Promise((_, no) => setTimeout(() => no(new Error('no answer')), seconds * 1000))]);
+      await Promise.race([line.#open, new Promise((_, no) => setTimeout(() => no(new Error('no answer')), seconds * 1000))]);
       return line;
-    } catch (e) { line.close(); throw e; }
+    } catch (e) { line.close(); throw e; } finally { signal?.removeEventListener('abort', stop); }
   }
 
   #pc = new RTCPeerConnection();
@@ -20,16 +23,22 @@ class Line {
   #asks = new Map();
   #last = 0;
   #over = false;
+  #no;
+  #open = new Promise((yes, no) => { this.#no = no; this.#dc.onopen = yes; });
   /** Set by who wants to know. */
   onclose = null;
   get up() { return !this.#over && this.#dc.readyState === 'open'; }
 
   async #dial({ hosts, port, print }) {
     this.#dc.binaryType = 'arraybuffer';
-    const open = new Promise((yes, no) => { this.#dc.onopen = yes; this.#dc.onclose = () => { no(new Error('closed')); this.close(); }; });
-    open.catch(() => {});
+    this.#dc.onclose = () => this.close();
     this.#dc.onmessage = (e) => this.#hear(e.data);
-    this.#pc.onconnectionstatechange = () => { if (/failed|closed|disconnected/.test(this.#pc.connectionState)) this.close(); };
+    this.#pc.onconnectionstatechange = () => {
+      const { connectionState: now, iceConnectionState: found } = this.#pc;
+      // something answers there, with another certificate
+      if (now === 'failed' && /connected|completed/.test(found)) this.#no(new Error('another box'));
+      if (/failed|closed|disconnected/.test(now)) this.close();
+    };
     await this.#pc.setLocalDescription(await this.#pc.createOffer());
     // new for each line, and its password too
     const name = 'kashi' + [...crypto.getRandomValues(new Uint8Array(27))].map((b) => (b % 36).toString(36)).join('');
@@ -41,12 +50,11 @@ class Line {
       'a=sctp-port:5000', 'a=max-message-size:65536',
       ...hosts.map((h, i) => `a=candidate:${i + 1} 1 udp ${2130706431 - i} ${h} ${port} typ host`), 'a=end-of-candidates', ''
     ].join('\r\n') });
-    await open;
   }
 
   close() {
     this.#over = true;
-    this.#pc.close();
+    this.#pc.close(); this.#no(new Error('closed'));
     for (const a of this.#asks.values()) a.no(new Error('the line closed'));
     this.#asks.clear();
     const said = this.onclose; this.onclose = null; said?.();

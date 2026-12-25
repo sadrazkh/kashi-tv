@@ -1,9 +1,36 @@
 /* The app's own screens; the rest is the remote's (style.css, themes.css). */
 .alone { max-width: 480px; margin: auto; padding-top: max(9vh, env(safe-area-inset-top)); display: grid; gap: 18px; text-align: center; }
-.alone .small { justify-self: center; padding: 0 22px; }
+.alone :is(h1, p) { text-wrap: balance; }
+.alone .small, #pair > .small { justify-self: center; padding: 0 22px; }
 #lost svg { width: 96px; height: 96px; justify-self: center; fill: none; stroke: var(--gold); stroke-width: 3.5; stroke-linecap: round; }
+#again:not([hidden]) + #rescan { background: var(--line); color: var(--cream); }
+#others { display: grid; gap: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
 #finder { border-radius: 24px; overflow: hidden; border: 4px solid var(--gold); aspect-ratio: 1; background: #000; }
 #finder video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tvs { display: grid; gap: 12px; }
+.tvs .line button { min-height: 54px; }
+.tv { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 76px; padding: 10px 20px; border: 2px solid var(--line); border-radius: 20px; background: var(--well); font-size: 1.25rem; font-weight: 800; text-align: start; overflow-wrap: anywhere; }
+.tv[aria-current] { border-color: var(--gold); }
+.tv[aria-current]::after { content: "باز است"; flex: none; color: var(--gold); font-size: .9rem; }
+
+/* the open TV's name, and with several the way to the others */
+#which button { min-height: 48px; max-width: 62vw; padding: 0 4px; overflow: hidden; background: none; text-overflow: ellipsis; white-space: nowrap; text-shadow: inherit; }
+.several #which button { display: flex; align-items: center; gap: 12px; padding: 0 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--well); color: var(--cream); font-size: 1.05rem; font-weight: 800; text-shadow: none; }
+.several #which button::after { content: ""; flex: none; width: 9px; height: 9px; margin-top: -6px; border: solid; border-width: 0 3px 3px 0; transform: rotate(45deg); }
+/* where the masthead makes room, for a message or on a small phone, that name stays; not beside a phone laid on its side */
+@media not all and (orientation: landscape) and (max-height: 625px) {
+  #app.several:not(.live, .full) > #status:not([hidden]) ~ #masthead:not([hidden]) { display: flex; height: 58px; padding: 0 18px; flex-direction: row; align-items: center; justify-content: center; background: none; }
+  #app.several:not(.live, .full) > #status:not([hidden]) ~ #masthead > b { display: none; }
+}
+@media (max-height: 625px) and (orientation: portrait) {
+  #app.several:not(.live, .full) > #masthead:not([hidden]) { display: flex; height: 58px; padding: 0 18px; flex-direction: row; align-items: center; justify-content: center; background: none; }
+  #app.several:not(.live, .full) > #masthead > b { display: none; }
+}
+@media (max-height: 625px) {
+  .alone, #pair { padding-top: 24px; gap: 14px; }
+  #lost svg { width: 60px; height: 60px; }
+}
+
 #install ol { margin: 0; padding-inline-start: 1.3em; display: grid; gap: 6px; }
 #install li { display: list-item; list-style: decimal; padding: 0; border: 0; }
 #install li > :first-child { flex: none; font-weight: inherit; }

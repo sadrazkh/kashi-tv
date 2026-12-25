@@ -1,36 +1,63 @@
 'use strict';
-// The phones' app as it is published (tools/site.js), in a real Chrome, with the real link and the simulator as the box:
+// The phones' app as it is published (tools/site.js), in a real Chrome, with the real link and two simulators as the boxes:
 //   node tests/app.js <jsQR.js> <kashilink>
 //   node tests/app.js                  without the two: a stand-in for the line, and no camera
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const { browser, check, done, sleep, until } = require('./chrome.js'), { film } = require('./qr.js');
 const { createRelay } = require('../relay/server.js'), { site } = require('../tools/site.js');
 const root = path.join(__dirname, '..'), [jsqr, link] = process.argv.slice(2).map((p) => path.resolve(p));
-const SIM = 8801, UDP = 8766, SITE = 8803, STAND = 8804, RELAY = 8805, DEBUG = 9398, KEY = 'a-key-for-this-test', CODE = /./;
+const SITE = 8803, RELAY = 8805, DEBUG = 9398, KEY = 'a-key-for-this-test';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-app-')), shots = process.env.SHOTS || null, films = path.join(dir, 'tv.y4m');
 const home = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address || '127.0.0.1';
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/manifest+json', png: 'image/png', webp: 'image/webp', ttf: 'font/ttf', txt: 'text/plain' };
-const tv = (o) => fetch(`http://127.0.0.1:${SIM}/sim/tv`, o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());
-const APP = `http://localhost:${SITE}/kashi-tv/`;
+/** The app's page; each name is a phone of its own, with nothing stored. */
+const app = (phone = '') => `http://${phone && phone + '.'}localhost:${SITE}/kashi-tv/`;
 
-const kids = []; let chrome, relay, web, stand, print = 'ab'.repeat(32);
-/** The box's end of the line; without the program, something that answers as it would. */
-const line = {
+const kids = []; let chrome, relay, web;
+/** A box: the simulator, and its end of the line; without the program, something that answers as it would. */
+class Tv {
+  constructor(n, at) { Object.assign(this, { at, sim: 8801 + n * 10, stand: 8804 + n * 10, udp: 8766 + n, print: ['ab', 'cd'][n].repeat(32), pem: path.join(dir, n + '.pem') }); }
+  tv(o) { return fetch(`http://127.0.0.1:${this.sim}/sim/tv`, o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json()); }
+  ask(what, o, token) { return fetch(`http://127.0.0.1:${this.sim}/api/${what}`, { method: o ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token }, body: o && JSON.stringify(o) }).then((r) => r.json()); }
+  /** What the square on it says now. */
+  async square() { await this.tv({ key: 'home' }); if ((await this.tv()).code) await this.tv({ key: 'back' }); return `https://sadrazkh.github.io/kashi-tv/#${(await this.tv({ focus: 4 })).code}-${this.at}-${this.print}`; }
+  async plug() {
+    await this.start();
+    kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT: this.sim, HERE: `${this.at}-${this.print}`, SITE: app() }, stdio: 'ignore' }));
+    await until(() => this.tv());
+  }
   async start() {
-    if (!link) { stand = http.createServer(async (q, r) => {
+    if (!link) { this.server = http.createServer(async (q, r) => {
       r.setHeader('Access-Control-Allow-Origin', '*'); r.setHeader('Access-Control-Allow-Headers', '*');
       if (q.method === 'OPTIONS') return r.end();
       const body = []; for await (const c of q) body.push(c);
-      const a = await fetch(`http://127.0.0.1:${SIM}${q.url}`, { method: q.method, headers: { Authorization: q.headers.authorization || '' }, body: q.method === 'POST' ? Buffer.concat(body) : undefined });
+      const a = await fetch(`http://127.0.0.1:${this.sim}${q.url}`, { method: q.method, headers: { Authorization: q.headers.authorization || '' }, body: q.method === 'POST' ? Buffer.concat(body) : undefined });
       r.writeHead(a.status, { 'Content-Type': a.headers.get('content-type') }); r.end(Buffer.from(await a.arrayBuffer()));
-    }).listen(STAND); return; }
-    this.child = spawn(link, ['-listen', ':' + UDP, '-http', `http://127.0.0.1:${SIM}`, '-key', path.join(dir, 'link.pem')], { stdio: ['pipe', 'pipe', 'inherit'] });
-    this.child.stdin.write(home + '\n'); print = JSON.parse(await new Promise((r) => this.child.stdout.once('data', r))).print;
-  },
-  async stop() { if (link) { this.child.stdin.end(); await new Promise((r) => this.child.once('exit', r)); } else { stand.closeAllConnections(); await new Promise((r) => stand.close(r)); } }
-};
-const STANDIN = `class Line { static async open() { await fetch('http://localhost:${STAND}/api/state'); const l = new Line(); l.up = true; return l; }
-  close() { this.up = false; } async call(p, o) { if (!p.startsWith('api/')) throw new Error('refused'); try { return await fetch('http://localhost:${STAND}/' + p, o); } catch (e) { if (e.name !== 'AbortError') this.up = false; throw e; } } }`;
+    }).listen(this.stand); return; }
+    this.child = spawn(link, ['-listen', ':' + this.udp, '-http', `http://127.0.0.1:${this.sim}`, '-key', this.pem], { stdio: ['pipe', 'pipe', 'inherit'] });
+    this.child.stdin.write(home + '\n'); this.print = JSON.parse(await new Promise((r) => this.child.stdout.once('data', r))).print;
+  }
+  async stop() { if (link) { this.child.stdin.end(); await new Promise((r) => this.child.once('exit', r)); } else { this.server.closeAllConnections(); await new Promise((r) => this.server.close(r)); } }
+}
+// one machine is both boxes: the aunt's has an address of its own only in the test, see lines()
+const A = new Tv(0, home), B = new Tv(1, '10.11.12.13'), OTHERS = '192.0.2.66';
+
+/** Ahead of the app: the page keeps its lines for the test, and the second box is found where it really is. */
+const lines = () => `window.pcs = []; { const R = RTCPeerConnection; window.RTCPeerConnection = class extends R { constructor(...a) { super(...a); pcs.push(this); }
+  setRemoteDescription(d) { return super.setRemoteDescription({ ...d, sdp: d.sdp.replaceAll('${B.at} 8766', '${home} ${B.udp}').replaceAll('kashi-${B.print.slice(0, 8)}.local 8766', 'kashi-${B.print.slice(0, 8)}.local ${B.udp}') }); } }; }`;
+/** As line.js: found by an address of the box, or by its name alone; another box at the address is seen by its certificate. */
+const STANDIN = () => `class Line {
+  static async open({ hosts, print }, seconds, signal) {
+    const { at, stand } = ${JSON.stringify(Object.fromEntries([A, B].map((b) => [b.print, { at: b.at, stand: b.stand }])))}[print], l = new Line();
+    if (hosts[0] === '${OTHERS}') throw new Error('another box');
+    await new Promise((yes, no) => { signal.addEventListener('abort', () => no(new Error('closed'))); setTimeout(yes, window.late || 0); if (hosts.length > 1 && !hosts.includes(at)) { setTimeout(no, seconds * 1000, new Error('no answer')); yes = () => {}; } });
+    l.base = 'http://localhost:' + stand + '/'; await fetch(l.base + 'api/state'); l.up = true; pcs.push(l); return l;
+  }
+  get connectionState() { return this.up ? 'connected' : 'closed'; }
+  closed = new Promise((_, no) => { this.no = no; }); constructor() { this.closed.catch(() => {}); }
+  close() { this.up = false; this.no(new Error('the line closed')); }
+  async call(p, o) { if (!p.startsWith('api/')) throw new Error('refused'); try { return await Promise.race([fetch(this.base + p, o), this.closed]); } catch (e) { if (e.name !== 'AbortError') this.up = false; throw e; } }
+}`;
 
 function serve() {
   web = http.createServer((q, r) => {
@@ -41,36 +68,35 @@ function serve() {
 }
 
 (async () => {
+  await Promise.all([A.plug(), B.plug()]);
   fs.writeFileSync(path.join(dir, 'none.js'), ''); site(path.join(dir, 'site'), jsqr || path.join(dir, 'none.js'));
-  if (!link) {
-    fs.writeFileSync(path.join(dir, 'site', 'line.js'), STANDIN);
-    const f = path.join(dir, 'site', 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", 'connect-src *'));
-  } else { const f = path.join(dir, 'site', 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", `connect-src 'self' http://127.0.0.1:${RELAY}`)); }
-  serve(); await line.start();
-  kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT: SIM, HERE: `${home}-${print}`, SITE: APP }, stdio: 'ignore' }));
-  await until(() => tv());
+  if (!link) fs.writeFileSync(path.join(dir, 'site', 'line.js'), STANDIN());
+  const f = path.join(dir, 'site', 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", link ? `connect-src 'self' http://127.0.0.1:${RELAY}` : 'connect-src *'));
+  serve();
   chrome = await browser(DEBUG, shots, '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + films);
-  const { page } = chrome;
+  const phone = (name, hash = '', before = '') => chrome.page(390, 844, 2, true, app(name) + hash, lines() + before);
+  const HOME = `document.querySelectorAll('.tile').length === 4 && !document.getElementById('app').hidden && document.getElementById('pair').hidden`;
+  const pair = async (p, names) => { await p.sees(`!document.getElementById('pair').hidden`); await p.fill(names); await p.press('#pairForm button'); };
 
   // ---- the first time: the TV is found by the camera, and only a name is asked for
+  const P = await phone('');
   // what became of each line, for a failure to tell
-  const P = await page(390, 844, 2, true, APP, `window.pcs = []; { const R = RTCPeerConnection; window.RTCPeerConnection = class extends R { constructor(...a) { super(...a); pcs.push(this); } }; }`);
-  const lines = () => P.js(`(async () => { const out = [document.getElementById('toast')?.textContent, JSON.stringify(way.box), document.getElementById('code').value];
-    for (const p of pcs) { const s = [...(await p.getStats()).values()], c = Object.fromEntries(s.map((x) => [x.id, x])); out.push([p.connectionState, p.iceConnectionState, p.sctp?.transport?.state, p.sctp?.state,
+  const tells = () => P.js(`(async () => { const out = [document.getElementById('toast')?.textContent, JSON.stringify({ ...way.box, state: undefined, token: undefined }), document.getElementById('code').value];
+    for (const p of pcs) { const s = p.getStats ? [...(await p.getStats()).values()] : [], c = Object.fromEntries(s.map((x) => [x.id, x])); out.push([p.connectionState, p.iceConnectionState, p.sctp?.transport?.state, p.sctp?.state,
       ...s.filter((x) => x.type === 'candidate-pair').map((x) => { const l = c[x.localCandidateId] || {}, r = c[x.remoteCandidateId] || {}; return [l.address, l.port, l.networkType, '>', r.address, r.port, x.state, x.nominated, x.requestsSent, x.responsesReceived, x.bytesSent, x.bytesReceived].join(' '); })].join(' | ')); }
     return out.join(' // '); })()`).catch(String);
-  check('it opens and asks for the TV', await P.sees(`!document.getElementById('scan').hidden && document.getElementById('app').hidden && document.getElementById('pair').hidden`)); await P.shot('app-scan.png');
-  await tv({ focus: 4 }); const { code } = await tv(), square = `https://sadrazkh.github.io/kashi-tv/#${code}-${home}-${print}`;
+  check('it opens and asks for the TV', await P.sees(`!document.getElementById('scan').hidden && document.getElementById('app').hidden && document.getElementById('pair').hidden && document.getElementById('pasteForm').hidden`)); await P.shot('app-scan.png');
+  const square = await A.square(), take = (p, text) => p.js(`take(way.read(${JSON.stringify(text)}))`);
   if (jsqr) {
     fs.writeFileSync(films, film('https://example.com/')); await P.press('#scanStart');
     check('a square that is no TV is said to be none', await P.sees(`document.getElementById('scanSaid').textContent.includes('مال کاشی نیست')`, 15)); await P.shot('app-camera.png');
     await P.js(`closeEye()`); fs.writeFileSync(films, film(square)); await P.press('#scanStart');
-  } else await P.js(`take(way.read(${JSON.stringify(square)}))`);
-  check('the TV is found', await P.sees(`!document.getElementById('pair').hidden && document.getElementById('scan').hidden && document.getElementById('code').closest('label').hidden`, 15)); await P.shot('app-name.png');
-  await P.fill({ phoneName: 'مامان‌بزرگ' }); await P.press('#pairForm button');
-  check('it is paired, and the remote shows', await P.sees(`document.querySelectorAll('.tile').length === 4 && !document.getElementById('app').hidden && !state.vpn.error`), await lines());
-  const first = await P.js(`localStorage.getItem('kashi-token')`);
-  await P.press('.tile'); check('a tile opens its app', await until(async () => (await tv()).showing === 'YouTube'));
+  } else await take(P, square);
+  check('the TV is found, and only this phone\'s name is asked for', await P.sees(`!document.getElementById('pair').hidden && document.getElementById('scan').hidden && document.getElementById('code').closest('label').hidden && document.getElementById('tvName').parentNode.hidden && document.getElementById('pairBack').hidden`, 15)); await P.shot('app-name.png');
+  await pair(P, { phoneName: 'مامان‌بزرگ' });
+  check('it is paired, and the remote shows', await P.sees(`${HOME} && !state.vpn.error && document.getElementById('which').textContent === 'متصل به تلویزیون'`), await tells());
+  const first = await P.js(`way.token`);
+  await P.press('.tile'); check('a tile opens its app', await until(async () => (await A.tv()).showing === 'YouTube'));
   await P.js(`go('keys')`); check('the TV shows on it', await P.sees(`!document.getElementById('live').hidden`)); await P.shot('app-live.png');
   await P.js(`go('home')`); await P.press('[data-key=home]');
 
@@ -80,55 +106,113 @@ function serve() {
   check('all of it is kept on the phone', await P.js(`navigator.serviceWorker.ready.then(async () => { const c = await caches.open((await caches.keys())[0]); return (await c.keys()).length; })`) > 20);
   web.closeAllConnections(); await new Promise((r) => web.close(r));
   await P.js(`location.reload()`); await sleep(500);
-  check('it opens without the internet', await P.sees(`document.querySelectorAll('.tile').length === 4 && !document.getElementById('app').hidden && way.line?.up`));
+  check('it opens without the internet', await P.sees(`${HOME} && way.line?.up`, 15));
 
-  // ---- another network: it says so, and finds its way back alone
-  await line.stop();
-  let t = Date.now(); check('without the TV it says so', await P.sees(`!document.getElementById('lost').hidden && document.getElementById('app').hidden`, 25), `${Date.now() - t} ms`); await P.shot('app-lost.png');
+  // ---- another network: it says so, a new scan is right there, and it finds its way back alone
+  await A.stop();
+  const LOST = `!document.getElementById('lost').hidden && document.getElementById('app').hidden`;
+  let t = Date.now(); check('without the TV it says so', await P.sees(`${LOST} && document.getElementById('lostWhat').textContent === 'به تلویزیون وصل نیستم' && document.getElementById('others').hidden`, 25), `${Date.now() - t} ms`); await P.shot('app-lost.png');
+  check('it can be scanned again from there', await P.js(`(() => { $('rescan').click(); const open = !$('scan').hidden && $('lost').hidden; $('scanStop').click(); return open && $('scan').hidden && !$('lost').hidden; })()`));
   await P.js(`location.reload()`); await sleep(500);
-  check('and opens on a wrong network too', await P.sees(`!document.getElementById('lost').hidden`, 12));
-  await line.start(); t = Date.now();
+  check('and opens on a wrong network too', await P.sees(LOST, 12));
+  await A.start(); t = Date.now();
   check('it comes back by itself', await P.sees(`document.getElementById('lost').hidden && !document.getElementById('app').hidden && way.line?.up`, 20), `${Date.now() - t} ms`);
   serve();
 
-  // ---- the same TV at another address: the square again, with no new pairing
-  await P.js(`way.keep({ ...way.box, ip: '192.0.2.7' })`); if (link) await line.stop();
-  await P.js(`take(way.read(${JSON.stringify(square)}))`); if (link) await line.start();
-  check('scanned again, it only takes the new address', await P.sees(`!document.getElementById('app').hidden && way.box.ip === '${home}' && way.line?.up`, 20) && (await P.js(`localStorage.getItem('kashi-token')`)) === first);
+  // ---- the same TV at another address
+  const moved = (...ips) => P.js(`way.saw({ ...state, app: { here: '${ips[0]}-' + way.box.print, all: ${JSON.stringify(ips)} } }); way.again(); way.box.ips.join()`);
+  check('it learns every address of the TV', await moved('192.0.2.7', '192.0.2.8') === '192.0.2.7,192.0.2.8'); if (link) await A.stop();
+  await take(P, await A.square()); if (link) await A.start();
+  check('scanned again, it only takes the new address', await P.sees(`${HOME} && way.box.ips[0] === '${home}' && way.line?.up`, 20) && (await P.js(`way.token`)) === first);
+  if (!link) { await moved(OTHERS); check('where another TV has its address now, it is found by its name', await P.sees(`way.line?.up && way.box.ips[0] === '${home}'`)); }
 
-  // ---- told on the TV to be the manager, it pairs once more
-  if ((await tv()).code) await tv({ key: 'back' }); await tv({ key: 'home' }); const { code: second } = await tv({ focus: 4 }); await tv({ ownerNext: true });
-  await P.js(`take(way.read(${JSON.stringify(square.replace('#' + code, '#m' + second))}))`);
-  check('to become the manager it pairs again', await P.sees(`!document.getElementById('pair').hidden`));
-  await P.fill({ phoneName: 'صدرا' }); await P.press('#pairForm button');
-  const token = await P.sees(`document.getElementById('pair').hidden && state?.owner && localStorage.getItem('kashi-token') !== '${first}' && localStorage.getItem('kashi-token')`);
-  check('and is it', token);
+  // ---- a box before 0.4 was told on the TV to pair this phone anew
+  const anew = (await A.square()).replace('#', '#m');
+  await take(P, anew); check('a square for pairing anew asks again', await P.sees(`!document.getElementById('pair').hidden && document.getElementById('tvName').parentNode.hidden`));
+  await P.press('#pairBack'); check('given up, the key before is still there', await P.sees(HOME) && (await P.js(`way.token`)) === first);
+  await take(P, anew); await pair(P, { phoneName: 'صدرا' });
+  const token = await P.sees(`${HOME} && way.token !== '${first}' && way.token`); check('done, there is a new one', token);
+
+  // ---- a second TV: added, never in place of the first
+  await B.tv({ version: '0.4.2' }); const VERSION = { [A.print]: (await A.ask('state', null, token)).version, [B.print]: '0.4.2' };
+  const on = (box) => `${HOME} && way.box.print === '${box.print}' && way.line?.up && state.version === '${VERSION[box.print]}'`;
+  await take(P, await B.square());
+  check('another TV is asked a name for', await P.sees(`!document.getElementById('pair').hidden && !document.getElementById('tvName').parentNode.hidden && document.getElementById('tvName').placeholder === 'تلویزیون ۲' && document.getElementById('phoneName').value === 'صدرا'`)); await P.shot('app-second.png');
+  await pair(P, { tvName: 'خانه‌ی خاله' });
+  check('it is added and open, and the first keeps its key', await P.sees(`${on(B)} && document.getElementById('which').textContent === 'خانه‌ی خاله' && way.tvs.length === 2 && way.tvs[0].token === '${token}'`, 15), await tells());
+  await P.js(`ask('theme', { theme: 3 }).then(refresh)`); await P.sees(`document.documentElement.dataset.theme === '3'`); await P.shot('app-several.png');
+  const loud = async () => [(await A.tv()).volume, (await B.tv()).volume], was = (await loud()).join(); await P.js(`press('volup')`);
+  check('its keys go to the open one only', await until(async () => { const [a, b] = await loud(); return `${a},${b - 1}` === was; }), was);
+
+  // ---- the list of them
+  await P.press('#which button'); check('the list has both, and says which is open', await P.js(`!$('tvs').hidden && $('app').hidden && [...document.querySelectorAll('#tvs .tv')].map((r) => r.textContent + r.hasAttribute('aria-current')).join() === 'تلویزیونfalse,خانه‌ی خالهtrue'`)); await P.shot('app-tvs.png');
+  check('one opens at once, as it was last seen', await P.js(`window.late = 400; document.querySelector('#tvs .tv').click(); ${HOME} && state.version === '${VERSION[A.print]}' && document.documentElement.dataset.theme === '9'`));
+  check('and then live, on the only line there is', await P.sees(`${on(A)} && misses === 0 && pcs.filter((p) => p.connectionState === 'connected').length === 1`, 15), await tells());
+  // answers and lines of the one before come late
+  check('what was asked of one is not answered to another', await P.js(`(async () => { const { n, fieldId } = await ask('screen?after=0&field=0'), asked = ask('screen?after=' + n + '&field=' + fieldId, null, 30).then(() => 'answered', () => 'let go'); await new Promise((r) => setTimeout(r, 300)); openTv('${B.print}'); return Promise.race([asked, new Promise((r) => setTimeout(r, 1500, 'waits'))]); })()`) === 'let go');
+  const mixed = await P.js(`(async () => { const bad = []; for (const p of ['${A.print}', '${B.print}', '${A.print}', '${B.print}', '${A.print}']) { openTv(p); await new Promise((r) => setTimeout(r, 120)); }
+    for (let i = 0; i < 40; i++) { if (state && state.version !== '${VERSION[A.print]}') bad.push(state.version); await new Promise((r) => setTimeout(r, 50)); } return bad.join(); })()`);
+  check('with taps back and forth it stays with the last one', mixed === '' && await P.sees(`${on(A)} && pcs.filter((p) => p.connectionState === 'connected').length === 1`, 15), mixed); await P.js(`window.late = 0`);
+  await P.press('#which button'); await P.press('#tvEdit'); await P.shot('app-edit.png');
+  await P.js(`{ const i = document.querySelector('#tvs input'); i.value = 'مامان'; i.dispatchEvent(new Event('change')); }`); await P.press('#tvEdit'); await P.press('#tvBack');
+  check('it can be given another name', await P.sees(`${HOME} && document.getElementById('which').textContent === 'مامان' && way.tvs[1].name === 'خانه‌ی خاله'`));
+
+  // ---- one of them is out of reach, or no longer takes this phone
+  await B.stop(); await P.js(`openTv('${B.print}')`);
+  check('it says which one is out of reach, with the other beside it', await P.sees(`${LOST} && document.getElementById('lostWhat').textContent.includes('«خانه‌ی خاله»') && document.querySelector('#others .tv').textContent === 'مامان'`, 12)); await P.shot('app-lost-one.png');
+  await P.press('#others .tv'); check('and that opens the other', await P.sees(on(A), 15)); await B.start();
+  const other = (await B.ask('pair', { code: /#(\d+)/.exec(await B.square())[1], name: 'خاله' })).token, { devices } = await B.ask('devices', null, other);
+  await B.ask('devices/remove', { id: devices.find((d) => !d.me).id }, other); await P.js(`openTv('${B.print}')`);
+  check('taken off a TV, the phone says so', await P.sees(`${LOST} && document.getElementById('lostWhat').textContent.includes('دیگر') && document.getElementById('again').hidden && !document.getElementById('rescan').hidden && !way.token`)); await P.shot('app-removed.png');
+  check('the other TV keeps its key', await P.js(`way.tvs[0].token === '${token}'`));
+  await P.press('#lostRemove'); check('that one is taken off the phone, and the other opens', await P.sees(`${on(A)} && way.tvs.length === 1 && document.getElementById('which').textContent === 'متصل به مامان'`, 15));
 
   // ---- from another city, by the relay
   relay = createRelay({ key: KEY, web: path.join(root, 'web', 'remote') }).listen(RELAY);
   await P.js(`ask('away', ${JSON.stringify({ url: `http://127.0.0.1:${RELAY}`, key: KEY })}, 25)`);
-  check('it learns of the relay', await P.sees(`way.box.away?.includes('/b/')`));
-  await line.stop();
+  const away = await P.sees(`way.box.away.includes('/b/') && way.box.away`); check('it learns of the relay', away);
+  await A.stop();
   check('away from home it goes by the relay', await P.sees(`way.away && document.getElementById('lost').hidden && misses === 0`, 25));
-  await P.js(`press('volup')`); const before = (await tv()).volume; await P.js(`press('volup')`); check('and its keys work there', await until(async () => (await tv()).volume > before));
-  await line.start(); check('at home it takes the straight way again', await P.sees(`!way.away && way.line?.up`, 30));
+  await P.js(`press('volup')`); const before = (await A.tv()).volume; await P.js(`press('volup')`); check('and its keys work there', await until(async () => (await A.tv()).volume > before));
 
-  // ---- an iPhone's icon: nothing stored, all of it in the address
-  const I = await page(390, 844, 2, true, 'about:blank#', null);
-  await I.cdp('Page.navigate', { url: `${APP}#k=${token}-${home}-${print}` });
-  await I.js(`localStorage.clear()`).catch(() => {}); await I.cdp('Page.reload');
-  check('an address with the key is enough', await I.sees(`document.querySelectorAll('.tile').length === 4 && way.line?.up`, 12));
-  const S = await page(390, 844, 2, true, APP, `Object.defineProperty(navigator, 'standalone', { value: false }); localStorage.setItem('kashi-token', '${token}'); localStorage.setItem('kashi-box', '${JSON.stringify({ ip: home, print })}');`);
-  check('Safari carries it in the address', (await S.js('location.hash')) === `#k=${token}-${home}-${print}`);
+  // ---- an invitation, for a phone that never saw the TV
+  const { code } = await P.js(`ask('invite', {})`), invited = `#i=${code}-${home}-${A.print}-${encodeURIComponent(away)}`;
+  const F = await phone('far', invited);
+  check('who is invited is asked for a name only', await F.sees(`!document.getElementById('pair').hidden && document.getElementById('pairText').textContent.includes('دعوت') && document.getElementById('code').closest('label').hidden && document.getElementById('tvName').parentNode.hidden`)); await F.shot('app-invited.png');
+  await pair(F, { phoneName: 'دایی' }); check('and is paired from another city', await F.sees(`${HOME} && way.away && location.hash === ''`, 12), await F.js(`document.getElementById('pairSaid').textContent`));
+  const L = await phone('late', invited); await pair(L, { phoneName: 'همسایه' });
+  check('a used one says so, and how to go on', await L.sees(`!document.getElementById('pairSaid').hidden && document.getElementById('pairSaid').textContent.includes('دعوت') && document.getElementById('pairSaid').textContent.includes('یکی دیگر') && !way.tvs.length`, 12), await L.js(`document.getElementById('pairSaid').textContent`)); await L.shot('app-used.png');
+  const nobody = away.replace(/[0-9a-f]{32}/, '0'.repeat(32));
+  await take(L, `#i=${'a'.repeat(32)}-${home}-${A.print}-${encodeURIComponent(nobody)}`); await pair(L, {});
+  check('with the box off it says that, and not that the link is used', await L.sees(`document.getElementById('pairSaid').textContent.includes('باکس خاموش است')`, 12), await L.js(`document.getElementById('pairSaid').textContent`)); await L.close();
+  await F.js(`way.saw({ ...state, away: { url: '${nobody}' } })`);
+  check('the relay is there and the box is not: it says that', await F.sees(`${LOST} && document.getElementById('lostWhy').textContent.includes('باکس خاموش است')`, 12)); await F.close();
+
+  // ---- an iPhone's icon: nothing stored, all of it in the address it was made with
+  const ICON = `#k=${token}-${home}-${A.print}-${encodeURIComponent(away)}`, STANDS = `Object.defineProperty(navigator, 'standalone', { value: true });`;
+  const I = await phone('icon', ICON, STANDS), again = async () => { await I.js(`location.reload()`); await sleep(400); await I.sees(`document.readyState === 'complete'`); };
+  check('an address with the key is enough, from another city too', await I.sees(`${HOME} && way.away && location.hash === '${ICON}'`, 12));
+  await A.start(); check('at home it takes the straight way again', await P.sees(`!way.away && way.line?.up`, 30)); await P.close();
+  await I.js(`ownScreen('scan')`); check('a link can be put into it by hand', await I.sees(`!document.getElementById('pasteForm').hidden`));
+  await I.js(`closeEye(); $('paste').value = ${JSON.stringify(await B.square())}; $('pasteForm').requestSubmit()`); await pair(I, { phoneName: 'صدرا' }); await I.sees(on(B), 15); await again();
+  check('opened again, it stays with the TV opened last', await I.sees(`${on(B)} && way.box.name === 'تلویزیون ۲' && way.tvs[0].token === '${token}'`, 15));
+  await I.js(`openTv('${A.print}'); keepToken('${'0'.repeat(64)}')`); await again();
+  check('an icon made before a new pairing does not bring the old key back', await I.sees(`way.box.print === '${A.print}' && !way.token && ${LOST}`));
+  await I.press('#lostRemove'); await again(); check('nor a TV that was taken off', await I.sees(`${on(B)} && way.tvs.length === 1`, 15));
+  await I.js(`location.hash = '#k=${other}-${B.at}-${B.print}'`); await sleep(300); check('nor does an address change the key it has', await I.js(`way.token !== '${other}'`)); await I.close();
+
+  // ---- Safari carries the open TV in its address, for the icon that is made there; this one comes from 0.3
+  const S = await phone('safari', '', `Object.defineProperty(navigator, 'standalone', { value: false }); if (!localStorage.getItem('kashi-tvs')) { localStorage.setItem('kashi-token', '${token}'); localStorage.setItem('kashi-box', '${JSON.stringify({ ip: home, print: A.print })}'); }`);
+  check('what 0.3 kept is taken over', await S.sees(`${on(A)} && !localStorage.getItem('kashi-token')`, 15));
+  check('Safari carries it in the address, with the relay', await S.sees(`location.hash === '${ICON}'`), await S.js(`location.hash.slice(-90)`));
   check('and says how to keep the app', await S.sees(`!document.getElementById('install').hidden && !document.getElementById('installIos').hidden && !document.querySelector('link[rel=manifest]')`)); await S.shot('app-iphone.png');
-
-  // an iPhone's icon always opens at the address it was made with
-  await I.js(`keepToken('${'0'.repeat(64)}')`); await I.js(`location.reload()`); await sleep(400);
-  check('an icon made before a new pairing does not bring the old key back', await I.sees(`document.readyState === 'complete' && location.hash.includes('${token}') && localStorage.getItem('kashi-token') !== '${token}'`));
-  await S.js(`forget()`); check('a phone the manager removed looks for the TV again', await S.sees(`!document.getElementById('scan').hidden && document.getElementById('pair').hidden && location.hash === ''`));
+  await take(S, await B.square()); await pair(S, { phoneName: 'صدرا' });
+  check('always that of the open TV', await S.sees(`${on(B)} && location.hash === '#k=' + way.token + '-${B.at}-${B.print}'`, 15) && await S.js(`openTv('${A.print}'); location.hash === '${ICON}'`));
+  const S2 = await phone('safari'); await S2.js(`way.remove('${A.print}')`); check('a TV taken off in another tab is gone here too', await S.sees(`${on(B)} && way.tvs.length === 1`, 15)); await S2.close();
+  await S.js(`forget()`); check('and none without a key', await S.sees(`${LOST} && document.getElementById('pair').hidden && location.hash === ''`)); await S.close();
 
   // ---- the box's own page leads a phone that was paired there to the app
-  const B = await page(390, 844, 2, true, `http://localhost:${SIM}/#k=${token}`);
-  check('the old page offers the app', await B.sees(`!document.getElementById('appOffer').hidden`) && (await B.js(`document.getElementById('appLink').href`)) === `${APP}#k=${token}-${home}-${print}`);
+  const O = await chrome.page(390, 844, 2, true, `http://localhost:${A.sim}/#k=${token}`);
+  check('the old page offers the app', await O.sees(`!document.getElementById('appOffer').hidden`) && (await O.js(`document.getElementById('appLink').href`)).startsWith(`${app()}#k=${token}-${home}-${A.print}`));
 })().catch((e) => check('the run finished', false, e.stack))
-  .finally(() => done('App', () => { kids.forEach((k) => k.kill()); line.child?.kill(); chrome?.close(); for (const s of [web, stand, relay]) { s?.closeAllConnections(); s?.close(); } }));
+  .finally(() => done('App', () => { kids.forEach((k) => k.kill()); for (const b of [A, B]) { b.child?.kill(); b.server?.closeAllConnections(); b.server?.close(); } chrome?.close(); for (const s of [web, relay]) { s?.closeAllConnections(); s?.close(); } }));

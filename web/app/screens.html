@@ -4,12 +4,31 @@
   <div id="finder" hidden><video id="eye" playsinline muted></video></div>
   <p id="scanSaid" class="need" role="status" hidden></p>
   <button id="scanStart" class="main">باز کردن دوربین</button>
+  <form id="pasteForm" class="line" hidden>
+    <label for="paste">لینک دعوت داری؟ اینجا بچسبانش</label>
+    <input id="paste" dir="ltr" autocomplete="off" required>
+    <button>باز کن</button>
+  </form>
   <button id="scanStop" class="small" hidden>برگشت</button>
 </main>
 <main id="lost" class="screen alone" hidden>
   <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 18q19-16 38 0M12 26q12-10 24 0M19 33q5-4 10 0M24 40h.1M8 6l32 36"/></svg>
-  <h1>به تلویزیون وصل نیستم</h1>
-  <p id="lostWhy">وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد.</p>
+  <h1 id="lostWhat"></h1>
+  <p id="lostWhy" role="status"></p>
   <button id="again" class="main">دوباره امتحان کن</button>
-  <button id="rescan" class="small">اسکن دوباره‌ی تلویزیون</button>
+  <button id="rescan" class="main">اسکن دوباره</button>
+  <button id="lostRemove" class="small">برداشتن این تلویزیون</button>
+  <section id="others">
+    <h2>تلویزیون‌های دیگر</h2>
+    <div class="tvs"></div>
+    <button id="lostTvs" class="small">همه‌ی تلویزیون‌ها</button>
+  </section>
+  <p id="lostTrying" class="hint">خودش هم دنبالش می‌گردد و هر وقت پیدا شد باز می‌شود.</p>
+</main>
+<main id="tvs" class="screen alone" hidden>
+  <h1>تلویزیون‌ها</h1>
+  <div class="tvs"></div>
+  <button id="tvScan" class="main">اسکن تلویزیون تازه</button>
+  <button id="tvEdit" class="small"></button>
+  <button id="tvBack" class="small">برگشت</button>
 </main>

@@ -1,30 +1,73 @@
 'use strict';
-// What the app has beside the remote itself: it opens on any network and with none (sw.js), finds the
-// TV with the phone's camera, and says how to stay on the phone. Loaded after app.js.
+// What the app has beside the remote itself: it opens on any network and with none (sw.js), finds a TV
+// with the phone's camera, keeps several of them, and says how to stay on the phone. Loaded after app.js.
 
-/* ---------- finding the TV ---------- */
+/* ---------- the app's own screens ---------- */
+/** One of them; with null, the remote or the pairing, which are for show() to choose. */
+function ownScreen(id) {
+  for (const s of ['scan', 'lost', 'tvs']) $(s).hidden = s !== id;
+  if (id) $('app').hidden = $('pair').hidden = true;
+}
+/** The page goes over to the TV that is open now: what it said last is there at once, and its live word follows. */
+function goOver() {
+  closeEye(); noWay = false;
+  try { another(way.box?.state || null); } catch { another(null); }
+  drawWhich(); ownScreen(null); show();
+}
+/** Back from one of them to what is behind it. */
+function goBack() { ownScreen(null); if (token && noWay) way.lost(true); else show(); }
+/** This page's address was read: opened again later, it must not go back to that TV. An iPhone's is seen to by show(). */
+const bareAddress = () => { if (!('standalone' in navigator)) history.replaceState(null, '', location.pathname); };
+
+/* ---------- pairing ---------- */
 /** Takes what a QR code or an address says. */
 function take(p) {
   if (p.page) { location.href = p.page; return; }
-  const same = way.box?.print === p.print;
-  way.keep({ ...(same && way.box), ip: p.ip, print: p.print });
-  $('code').value = p.code || ''; $('scan').hidden = true;
-  // the TV this phone is already paired with has only moved to another address
-  if (p.token) { keepToken(p.token); localStorage.setItem('kashi-came', p.token); } else if (!same || p.manager) keepToken(null);
-  show();
-  if (!token) $('phoneName').focus();
+  const more = way.tvs.length && !way.tvs.some((b) => b.print === p.print);
+  way.take(p); $('code').value = p.code || '';
+  $('pairText').textContent = p.invited ? 'برای کنترل این تلویزیون دعوت شده‌ای. اسم این گوشی را بنویس.' : 'تلویزیون پیدا شد. اسم این گوشی را بنویس.';
+  $('pairSaid').hidden = true; $('pairBack').hidden = !way.tvs.length;
+  $('tvName').value = ''; $('tvName').placeholder = way.box.name; $('tvName').parentNode.hidden = !more;
+  goOver();
+  if (token) bareAddress(); else if (!$('phoneName').value) $('phoneName').focus();
 }
+// a code without the rest of what the square says leads nowhere here: only the name is asked for
+$('code').closest('label').hidden = true;
+$('pairText').after(el('div', { id: 'pairSaid', className: 'need', hidden: true }));
+$('pairSaid').setAttribute('role', 'status');
+$('phoneName').value = localStorage.getItem('kashi-me') || '';      // the next TV knows this phone by the same name
+$('pairForm').querySelector('button').before(el('label', { hidden: true, textContent: 'اسم این تلویزیون، اگر خواستی' }, el('input', { id: 'tvName', maxLength: 24 })));
+$('pair').append(el('button', { className: 'small', textContent: 'اسکن دوباره', onclick: () => lookForTv() }),
+  el('button', { id: 'pairBack', className: 'small', textContent: 'برگشت', onclick: () => openTv() }));
+$('pairForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const button = $('pairForm').querySelector('button'), code = $('code').value, { print } = way.box, name = $('tvName').value.trim(), me = $('phoneName').value;
+  button.disabled = true; $('pairSaid').hidden = true;             // an invitation is good for one time only
+  try {
+    const { token: key } = await ask('pair', { code, name: me }, 25);
+    if (way.box?.print !== print) return;
+    if (name) way.rename(print, name);
+    keepToken(key); localStorage.setItem('kashi-me', me); $('code').value = ''; bareAddress(); goOver();
+  } catch (err) {
+    if (way.box?.print !== print) return;
+    const no = err instanceof Refused;
+    $('pairSaid').replaceChildren(el('b', { textContent: no ? err.message : 'تلویزیون جواب نمی‌دهد' }), el('span', { textContent: !no ? whyLost()
+      : code.length > 6 ? 'از کسی که لینک را فرستاد یکی دیگر بخواه. اگر کنار تلویزیون هستی، مربع رویش را اسکن کن.' : 'روی تلویزیون «کنترل با گوشی» را بزن و مربع تازه را اسکن کن.' }));
+    $('pairSaid').hidden = false;
+  } finally { button.disabled = false; }
+};
 
+/* ---------- finding the TV ---------- */
 let eye = null;
 async function lookForTv() {
-  $('scanSaid').hidden = true; $('lost').hidden = true; $('app').hidden = true; $('pair').hidden = true; $('scan').hidden = false;
-  $('scanStop').hidden = !token;
+  $('scanSaid').hidden = true; $('scanStop').hidden = !way.box; ownScreen('scan');
   const said = (text) => { $('scanSaid').textContent = text; $('scanSaid').hidden = !text; };
   try {
     eye = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
   } catch (e) {
     return said(e.name === 'NotAllowedError' ? 'این برنامه اجازه‌ی دوربین ندارد. در تنظیمات گوشی اجازه بده، یا با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.' : 'دوربین باز نشد. با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.');
   }
+  if ($('scan').hidden) return closeEye();
   const mine = eye, video = $('eye');
   video.srcObject = eye; $('finder').hidden = false; $('scanStart').hidden = true;
   await video.play().catch(() => {});
@@ -35,13 +78,13 @@ async function lookForTv() {
       c.width = Math.round(video.videoWidth * k); c.height = Math.round(video.videoHeight * k);
       g.drawImage(video, 0, 0, c.width, c.height);
       const text = await read(c, g).catch(() => null), p = text && way.read(text);
-      if (p) { closeEye(); return take(p); }
+      if (p) return take(p);
       if (text) said('این مربع مال کاشی نیست. روی تلویزیون «کنترل با گوشی» را بزن.');
     }
     await new Promise((r) => setTimeout(r, 120));
   }
 }
-function closeEye() { eye?.getTracks().forEach((t) => t.stop()); eye = null; $('eye').srcObject = null; $('finder').hidden = true; $('scanStart').hidden = false; $('scan').hidden = true; }
+function closeEye() { eye?.getTracks().forEach((t) => t.stop()); eye = null; $('eye').srcObject = null; $('finder').hidden = true; $('scanStart').hidden = false; }
 
 /** The phone's own reader where the browser lends it, else jsQR. */
 async function reader() {
@@ -52,22 +95,81 @@ async function reader() {
   if (!window.jsQR) await new Promise((yes, no) => document.head.append(Object.assign(document.createElement('script'), { src: 'jsqr.js', onload: yes, onerror: no })));
   return async (c, g) => jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'dontInvert' })?.data;
 }
-$('scanStart').onclick = $('rescan').onclick = lookForTv;
-$('scanStop').onclick = () => { closeEye(); show(); };
+$('scanStart').onclick = $('rescan').onclick = $('tvScan').onclick = lookForTv;
+$('scanStop').onclick = () => { closeEye(); goBack(); };
+// an iPhone opens every link in Safari, never in the app on its home screen
+$('pasteForm').hidden = !navigator.standalone;
+$('pasteForm').onsubmit = (e) => {
+  e.preventDefault();
+  const p = way.read($('paste').value.trim()); $('paste').value = '';
+  if (p) return take(p);
+  $('scanSaid').textContent = 'این لینک مال کاشی نیست.'; $('scanSaid').hidden = false;
+};
 
-// a code without the rest of what the square says leads nowhere here: only the name is asked for
-$('code').closest('label').hidden = true;
-$('pairText').textContent = 'تلویزیون پیدا شد. اسم این گوشی را بنویس.';
-$('pair').append(el('button', { className: 'small', textContent: 'اسکن دوباره', onclick: lookForTv }));
-way.find = () => { $('pair').hidden = $('app').hidden = $('lost').hidden = true; $('scan').hidden = false; };
+/* ---------- the TVs of this phone ---------- */
+/** Opens one of them; without one named, the last. */
+function openTv(print) { $('code').value = ''; way.open(print); bareAddress(); goOver(); }
+function removeTv(b) {
+  if (!confirm(`«${b.name}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`)) return false;
+  way.remove(b.print); return true;
+}
+/** With one TV this only says its name; the list behind it is for who looks for it. */
+function drawWhich() {
+  if (!way.box) return;
+  const { name } = way.box, several = way.tvs.length > 1;
+  $('app').classList.toggle('several', several);
+  const b = el('button', { textContent: several ? name : 'متصل به ' + name, onclick: () => { drawTvs(); ownScreen('tvs'); } });
+  b.setAttribute('aria-label', name + '، فهرست تلویزیون‌ها'); $('which').replaceChildren(b);
+}
+const tvRow = (b) => { const r = el('button', { className: 'tv', onclick: () => openTv(b.print) }, el('span', { textContent: b.name })); r.toggleAttribute('aria-current', b.print === way.box?.print); return r; };
+function drawTvs(edit = false) {
+  $('tvs').querySelector('.tvs').replaceChildren(...way.tvs.map((b) => {
+    if (!edit) return tvRow(b);
+    const name = el('input', { value: b.name, maxLength: 24, onchange: () => { name.value = name.value.trim() || b.name; way.rename(b.print, name.value); drawWhich(); } });
+    name.setAttribute('aria-label', 'اسم این تلویزیون');
+    return el('div', { className: 'line' }, name, el('button', { textContent: 'بردار', onclick: () => {
+      const open = b.print === way.box?.print; if (!removeTv(b)) return;
+      if (open) goOver(); else drawWhich();
+      if (way.box) { drawTvs(true); ownScreen('tvs'); }
+    } }));
+  }));
+  $('tvScan').hidden = $('tvBack').hidden = edit;
+  $('tvEdit').textContent = edit ? 'تمام شد' : 'تغییر اسم یا برداشتن'; $('tvEdit').onclick = () => drawTvs(!edit);
+}
+$('tvBack').onclick = goBack;
+// where the page has no room for the name at its top, and for who looks for it here
+$('hideMore').closest('section').before(el('section', {}, el('button', { id: 'moreTvs', className: 'small', textContent: 'تلویزیون‌های این گوشی', onclick: () => { drawTvs(); ownScreen('tvs'); } })));
+$('lostTvs').onclick = () => { drawTvs(); ownScreen('tvs'); };
 
 /* ---------- no way to the TV ---------- */
+let noWay = false;
 way.lost = (lost) => {
-  if (lost) $('lostWhy').textContent = state?.install === 'دارد نصب می‌شود' ? 'تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.' : way.away ? 'شاید باکس خاموش است یا اینترنت ندارد.' : 'وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد. اگر هست، شاید باکس خاموش است.';
-  if (lost === !$('lost').hidden || !token || !$('scan').hidden) return;
-  $('lost').hidden = !lost; $('app').hidden = lost;
+  noWay = lost; if (!lost) $('code').value = '';                      // its key is good: what the square said is of no more use
+  if (!token || !$('scan').hidden || !$('tvs').hidden) return;       // the hand is on something else
+  if (lost) { if ($('lost').hidden) drawLost(); $('lostWhy').textContent = whyLost(); }
+  else if (!$('lost').hidden) { ownScreen(null); $('app').hidden = false; }
 };
-$('again').onclick = async () => { $('again').disabled = true; way.keep(way.box); await refresh(); $('again').disabled = false; };
+/** What may be in the way, as far as a phone can tell. */
+function whyLost() {
+  if (state?.install === 'دارد نصب می‌شود') return 'تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.';
+  if (!navigator.onLine) return 'این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.';
+  if (way.off) return 'باکس خاموش است یا اینترنت ندارد.';
+  if (way.box?.away) return 'نه در خانه پیدایش کردم، نه از راه دور. اینترنت این گوشی را نگاه کن.';
+  if (navigator.connection?.type === 'cellular') return 'این گوشی الان به وای‌فای وصل نیست. به وای‌فای خانه‌ی تلویزیون وصلش کن.';
+  return 'وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد. اگر هست و باکس هم روشن است، مربع روی تلویزیون را دوباره اسکن کن.';
+}
+/** The TV that is open is out of reach, or no longer takes this phone. */
+function drawLost() {
+  const b = way.box, name = b.name === 'تلویزیون' ? b.name : `«${b.name}»`, others = way.tvs.filter((x) => x.print !== b.print);
+  $('lostWhat').textContent = b.token ? `به ${name} وصل نیستم` : `این گوشی دیگر به ${name} وصل نیست`;
+  $('lostWhy').textContent = b.token ? whyLost() : 'روی تلویزیون «کنترل با گوشی» را بزن و مربعش را اسکن کن.' + (b.away ? ' اگر کنارش نیستی، از کسی که گوشی‌اش وصل است لینک دعوت بخواه.' : '');
+  $('again').hidden = $('lostTrying').hidden = !b.token; $('lostRemove').hidden = !!b.token;
+  $('others').hidden = !others.length; $('others').querySelector('.tvs').replaceChildren(...others.map(tvRow));
+  ownScreen('lost');
+}
+way.find = () => { if (way.box) drawLost(); else { $('scanStop').hidden = true; ownScreen('scan'); } };
+$('again').onclick = async () => { $('again').disabled = true; $('again').textContent = 'دارم می‌گردم…'; way.again(); await refresh(); $('again').disabled = false; $('again').textContent = 'دوباره امتحان کن'; };
+$('lostRemove').onclick = () => { if (removeTv(way.box)) goOver(); };
 
 /* ---------- staying on the phone ---------- */
 const ios = 'standalone' in navigator, kept = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -102,14 +204,10 @@ if ('serviceWorker' in navigator) {
 /** Takes what this page's address says, if it is news. */
 function arrived() {
   const p = way.read(location.href);
-  // the address of an iPhone's icon stays as it was made, while the box may have moved since, or this phone been paired anew
-  if (!p || p.page || (p.token && (p.token === localStorage.getItem('kashi-came') || p.token === token))) return false;
-  if (token && way.box.print !== p.print && !confirm('این لینک مال تلویزیون دیگری است. به‌جای تلویزیون خودت به آن وصل شوم؟')) return false;
+  if (!p || p.page || (p.token && !way.news(p.token))) return false;
   take(p); return true;
 }
-{
-  // what was last seen is there at once; the box's word follows
-  try { state = token && JSON.parse(localStorage.getItem('kashi-state')); if (state) { drawTheme(); drawTiles(); } } catch { state = null; }
-  if (!arrived()) show();
-}
+if (!arrived()) goOver();
 window.addEventListener('hashchange', arrived);
+// another tab of the app paired this TV anew, or took it off the phone
+window.addEventListener('storage', (e) => { if (e.key !== 'kashi-tvs' || !token || way.token === token) return; if (!way.box) way.open(way.tvs[0]?.print || null); goOver(); });
