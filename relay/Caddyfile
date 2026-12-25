@@ -1,0 +1,17 @@
+# https in front of the relay: Caddy gets the certificate and renews it by itself. start.sh gives it both names.
+{
+	# nobody changes it while it runs: start.sh starts it anew
+	admin off
+	# HTTP/3 would need a port of its own open, and many lines block it
+	servers {
+		protocols h1 h2
+	}
+	# a request that failed would be written there whole, the code of a one-tap link with it
+	log {
+		exclude http.log http.handlers.reverse_proxy
+	}
+}
+
+{$DOMAIN} {
+	reverse_proxy {$RELAY}
+}

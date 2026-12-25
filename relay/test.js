@@ -1,17 +1,26 @@
 'use strict';
 // node --test relay/test.js — a pretend box, a phone and the real relay between them.
-const test = require('node:test'), assert = require('node:assert'), path = require('path'), crypto = require('crypto');
-const { createRelay } = require('./server');
+const test = require('node:test'), assert = require('node:assert'), http = require('http'), path = require('path'), crypto = require('crypto');
+const { createRelay, who } = require('./server');
 const KEY = 'a key of the relay', SECRET = crypto.randomBytes(32).toString('hex');
 const ID = crypto.createHash('sha256').update(SECRET).digest('hex').slice(0, 32);
 
 async function relay(t, opts) {
-  const s = createRelay({ key: KEY, web: path.join(__dirname, '..', 'web', 'remote'), hold: 300, answer: 700, ...opts });
+  const s = createRelay({ key: KEY, web: path.join(__dirname, '..', 'web', 'remote'), hold: 300, gone: 400, answer: 700, ...opts });
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   t.after(() => { s.closeAllConnections(); s.close(); });
   return `http://127.0.0.1:${s.address().port}`;
 }
 const box = (url, what, body = {}, key = KEY, secret = SECRET) => fetch(`${url}/box/${what}`, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Box': secret }, body: JSON.stringify(body) });
+/** An answer as a box of 0.4 sends it: the bytes as they are. */
+const raw = (url, ask, status, type, bytes) => fetch(`${url}/box/answer`, { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'X-Box': SECRET, 'X-Ask': ask, 'X-Status': String(status), 'Content-Type': type }, body: bytes });
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+/** A box that waits all the time and answers each request by [say]: [status, type, bytes]. */
+function living(t, url, say) {
+  let on = true; t.after(() => { on = false; });
+  (async () => { while (on) for (const a of (await (await box(url, 'poll')).json()).asks) Promise.resolve(say(a)).then((r) => r && raw(url, a.id, ...r)).catch(() => {}); })().catch(() => {});
+  return nap(50);
+}
 
 test('carries a request to the box and its answer back', async (t) => {
   const url = await relay(t);
@@ -73,6 +82,97 @@ test('outlives rude requests', async (t) => {
   await raw(`POST /b/${ID}/api/key HTTP/1.1\r\nHost: x\r\nContent-Length: 50\r\n\r\n{`);
   assert.equal((await box(url, 'hello', undefined)).status, 200);
   assert.equal((await fetch(url)).status, 200);
+});
+
+test('takes an answer as it is, and hands it on so', async (t) => {
+  const url = await relay(t), bytes = Buffer.concat([Buffer.from('{"n":1}\n'), crypto.randomBytes(200000)]);
+  assert.deepEqual(await (await box(url, 'hello')).json(), { box: ID, raw: true });
+  await living(t, url, () => [200, 'application/octet-stream', bytes]);
+  const r = await fetch(`${url}/b/${ID}/api/screen?raw=1`);
+  assert.equal(r.headers.get('content-type'), 'application/octet-stream'); assert.equal(r.headers.get('content-length'), String(bytes.length));
+  assert.ok(Buffer.from(await r.arrayBuffer()).equals(bytes));
+});
+
+test('nothing a box says is a page here, or leaves a phone waiting', async (t) => {
+  const url = await relay(t); let next;
+  await living(t, url, () => next);
+  const ask = async (...a) => { next = a; const r = await fetch(`${url}/b/${ID}/api/x`); return [r.status, r.headers.get('content-type')]; };
+  for (const type of ['text/html', 'image/svg+xml', 'text/javascript', 'application/xhtml+xml', 'application/jsonp', 'x, text/html']) assert.deepEqual(await ask(200, type, 'x'), [200, 'text/plain'], type);
+  assert.deepEqual(await ask(200, 'application/json; charset=utf-8', '{}'), [200, 'application/json']);
+  assert.deepEqual(await ask(409, 'image/png', 'x'), [409, 'image/png']);
+  for (const status of ['', 'abc', 99, 101, 1000]) assert.equal((await ask(status, 'image/png', 'x'))[0], 502, String(status));
+  assert.equal((await ask(204, 'image/png', ''))[0], 204);
+});
+
+test('a long wait for a picture holds up no key', async (t) => {
+  const url = await relay(t, { answer: 5000 }), at = Date.now();
+  await living(t, url, async (a) => { if (a.path === '/api/screen') await nap(700); return [200, 'application/json', '{}']; });
+  const pictures = [1, 2, 3].map(() => fetch(`${url}/b/${ID}/api/screen`).then(() => Date.now() - at));
+  for (let i = 0; i < 5; i++) await fetch(`${url}/b/${ID}/api/key`, { method: 'POST', body: '{}' });
+  assert.ok(Date.now() - at < 600, 'the keys waited');
+  for (const p of pictures) assert.ok(await p >= 700);
+});
+
+test('a box whose line broke is waited for a little, one that went off is not', async (t) => {
+  const url = await relay(t, { hold: 5000, answer: 5000 }), cut = new AbortController();
+  const line = fetch(`${url}/box/poll`, { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'X-Box': SECRET }, signal: cut.signal }).catch(() => {});
+  await nap(500); cut.abort(); await line; await nap(50);
+  const phone = fetch(`${url}/b/${ID}/api/state`), gaveUp = new AbortController();
+  const left = fetch(`${url}/b/${ID}/api/key`, { method: 'POST', body: '{}', signal: gaveUp.signal }).catch(() => {});
+  await nap(100); gaveUp.abort(); await left; await nap(50);
+  const { asks } = await (await box(url, 'poll')).json();
+  assert.deepEqual(asks.map((a) => a.path), ['/api/state']);           // not what the phone no longer wants
+  await raw(url, asks[0].id, 200, 'application/json', '{}'); assert.equal((await phone).status, 200);
+  const at = Date.now(), r = await fetch(`${url}/b/${ID}/api/state`);
+  assert.equal(r.status, 503); assert.match((await r.json()).error, /وصل نیست/); assert.ok(Date.now() - at < 1000);
+});
+
+test('a phone is paired through it by the box alone, and guessing ends', async (t) => {
+  const url = await relay(t);
+  await living(t, url, (a) => a.path === '/api/pair' ? (JSON.parse(Buffer.from(a.body, 'base64')).code === 'right' ? [200, 'application/json', '{"token":"t"}'] : [403, 'application/json', '{}']) : [a.path === '/api/go' ? 404 : 200, 'application/json', '{}']);
+  const from = (ip, path, body) => fetch(`${url}/b/${ID}/api/${path}`, { method: 'POST', headers: { 'X-Forwarded-For': ip }, body: JSON.stringify(body) }).then((r) => r.status);
+  assert.equal(await from('203.0.113.1', 'pair', { code: 'right' }), 200);
+  for (let i = 0; i < 100; i += 10) await Promise.all(Array.from({ length: 10 }, (_, n) => from('203.0.113.1', n % 2 ? 'pair' : 'go', { code: 'wrong' })));
+  assert.equal(await from('203.0.113.1', 'pair', { code: 'right' }), 429);
+  assert.equal(await from('203.0.113.1', 'go', {}), 429);
+  assert.equal(await from('203.0.113.1', 'state', {}), 200);           // the paired phones of that address
+  assert.equal(await from('203.0.113.2', 'pair', { code: 'right' }), 200);
+});
+
+test('guessing the key ends too, but not for a box that is known', async (t) => {
+  const url = await relay(t);
+  const from = (ip, key, secret = SECRET, what = 'hello') => fetch(`${url}/box/${what}`, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Box': secret, 'X-Forwarded-For': ip }, body: '{}' }).then((r) => r.status);
+  await from('203.0.113.1', KEY, SECRET, 'poll');
+  for (let i = 0; i < 100; i += 10) await Promise.all(Array.from({ length: 10 }, () => from('203.0.113.1', 'wrong', 'a'.repeat(64))));
+  assert.equal(await from('203.0.113.1', KEY, 'a'.repeat(64)), 429);
+  assert.equal(await from('203.0.113.1', KEY), 200);
+  assert.equal(await from('203.0.113.1', 'wrong'), 401);
+  assert.equal(await from('203.0.113.2', KEY, 'a'.repeat(64)), 200);
+});
+
+test('whose guess it is, only the proxy beside us may say', () => {
+  const by = (near, said) => who({ socket: { remoteAddress: near }, headers: { 'x-forwarded-for': said } });
+  assert.equal(by('127.0.0.1', '203.0.113.1'), '203.0.113.1');
+  assert.equal(by('::ffff:172.18.0.3', '1.1.1.1, 203.0.113.1'), '203.0.113.1');   // what came first is the asker's own word
+  assert.equal(by('203.0.113.9', '203.0.113.1'), '203.0.113.9');
+  assert.equal(by('::ffff:203.0.113.9'), '203.0.113.9');
+  assert.equal(by('::1', '2001:db8:1:2:3:4:5:6'), by('::1', '2001:db8:1:2::9'));
+  assert.notEqual(by('::1', '2001:db8:1:2::9'), by('::1', '2001:db8:1:3::9'));
+  for (const nobody of [by('127.0.0.1'), by('172.18.0.3', '172.18.0.1'), by(undefined)]) assert.equal(nobody, '');
+});
+
+test('says no in words, and goes on', async (t) => {
+  const url = await relay(t); await living(t, url, () => [200, 'application/json', '{}']);
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 }); t.after(() => agent.destroy());
+  const ask = (method, path, headers, body) => new Promise((ok, no) => { const r = http.request(url + path, { method, headers, agent }, (a) => { a.resume(); a.on('end', () => ok(a.statusCode)); }); r.on('error', no); r.end(body); });
+  const api = `/b/${ID}/api/photo`, large = Buffer.alloc((3 << 20) + 1);
+  assert.equal(await ask('POST', api, {}, large), 413);
+  assert.equal(await ask('POST', api, { 'Transfer-Encoding': 'chunked' }, large), 413);
+  assert.equal(await ask('POST', api, { Expect: '100-continue' }, 'x'), 200);
+  assert.equal(await ask('HEAD', '/'), 200);
+  assert.equal(await ask('HEAD', api), 405); assert.equal(await ask('DELETE', api), 405);
+  assert.equal(await ask('POST', '/box/poll', { Authorization: 'Bearer no' }, large), 401);
+  assert.equal(await ask('GET', '/'), 200);
 });
 
 test('refuses to start with a short key', () => { assert.throws(() => createRelay({ key: 'short', web: '.' })); });

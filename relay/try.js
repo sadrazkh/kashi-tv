@@ -1,0 +1,85 @@
+'use strict';
+// sudo node relay/try.js kashi-relay.zip — the download as a person uses it: unpacked and started, with Docker and
+// without it, and a pretend box and phone behind its https. For a throwaway server only (the workflow's): it takes
+// ports 80 and 443, installs packages and removes the relay that is there. The tests of server.js itself: test.js.
+const { spawnSync } = require('child_process'), crypto = require('crypto'), fs = require('fs'), http = require('http'), https = require('https'), os = require('os'), path = require('path');
+const { check, done, sleep, until } = require('../tests/chrome.js');
+const NAME = 'tv.localhost', HOME = '/opt/kashi-relay', UNITS = ['kashi-relay', 'kashi-caddy'];
+const SECRET = crypto.randomBytes(32).toString('hex'), ID = crypto.createHash('sha256').update(SECRET).digest('hex').slice(0, 32);
+const zip = path.resolve(process.argv[2]), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-relay-'));
+
+const sh = (command) => { const r = spawnSync('bash', ['-c', command], { encoding: 'utf8' }); return (r.stdout + r.stderr).trim(); };
+/** Unpacks the download over what is there, and runs its start.sh. The line for the phone is in [line]. */
+function start(...args) {
+  sh(`unzip -qo ${zip} -d ${dir}`);
+  const r = spawnSync('bash', [path.join(dir, 'kashi-relay', 'start.sh'), ...args], { encoding: 'utf8' }), said = r.stdout + r.stderr;
+  console.log(`\n$ start.sh ${args.join(' ')}\n${said}`);
+  return { ok: r.status === 0, said: said.trim().slice(-600), line: /^https:\/\/\S+#\S+$/m.exec(r.stdout)?.[0] };
+}
+const ask = (where, { method = 'GET', headers, body } = {}) => new Promise((ok, no) => {
+  const r = https.request({ host: '127.0.0.1', servername: NAME, path: where, method, headers: { Host: NAME, ...headers }, rejectUnauthorized: false, agent: false, timeout: 40000 }, (a) => {
+    const parts = []; a.on('data', (c) => parts.push(c)); a.on('end', () => ok({ status: a.statusCode, type: a.headers['content-type'], body: Buffer.concat(parts) }));
+  });
+  r.on('timeout', () => r.destroy(new Error('timeout'))).on('error', no); r.end(body);
+});
+
+/** A box and its phone, by the line start.sh gave. */
+async function carries(how, line) {
+  if (!line) throw new Error(`${how}: no line for the phone, nothing more to try`);
+  const key = String(line).split('#')[1], jpeg = crypto.randomBytes(150000);
+  const box = (what, body = '{}', headers = {}) => ask('/box/' + what, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Box': SECRET, ...headers }, body });
+  const phone = (what, body) => ask(`/b/${ID}/${what}`, body && { method: 'POST', body });
+  const hello = await box('hello'); check(`${how}: a box is let in`, hello.status === 200 && JSON.parse(hello.body).raw === true, hello.status);
+  let on = true;
+  const living = (async () => {
+    while (on) for (const a of JSON.parse((await box('poll')).body).asks) (async () => {
+      if (a.path === '/api/screen') { await sleep(1500); await box('answer', jpeg, { 'X-Ask': a.id, 'X-Status': '200', 'Content-Type': 'application/octet-stream' }); }
+      else await box('answer', JSON.stringify({ id: a.id, status: 200, type: 'application/json', body: Buffer.from('{"ok":true}').toString('base64') }));
+    })().catch((e) => check(`${how}: the box answers`, false, e.message));
+  })().catch((e) => check(`${how}: the box waits`, false, e.message));
+  await sleep(300);
+  const at = Date.now(), picture = phone('api/screen?raw=1').then((r) => ({ ...r, ms: Date.now() - at }));
+  const pressed = await phone('api/key', '{"key":"ok"}'), ms = Date.now() - at;
+  check(`${how}: a key goes at once, a picture on its way or not`, pressed.status === 200 && ms < 1000, `${pressed.status} ${ms} ms`);
+  const p = await picture;
+  check(`${how}: the picture comes as it was sent`, p.status === 200 && p.type === 'application/octet-stream' && p.body.equals(jpeg) && p.ms < 2500, `${p.status} ${p.type} ${p.body.length} ${p.ms} ms`);
+  check(`${how}: the phone's page is there`, String((await phone('')).body).includes('pairForm'));
+  on = false; await phone('api/state'); await living;
+}
+const free = () => sh(`ss -Hltn '( sport = :80 or sport = :443 )'`) === '';
+const nothing = () => !fs.existsSync(HOME) && !UNITS.some((u) => fs.existsSync(`/etc/systemd/system/${u}.service`)) && !fs.existsSync('/var/lib/kashi-caddy') && free()
+  && sh('docker ps -aq --filter label=com.docker.compose.project=kashi-relay; docker volume ls -q --filter label=com.docker.compose.project=kashi-relay') === '';
+
+(async () => {
+  // ---- what is wrong is said before anything is done
+  const other = http.createServer().listen(80); await sleep(300);
+  let r = start(NAME); check('a taken port is told of, and by whom', !r.ok && /دست برنامه‌ی دیگری است: \S/.test(r.said) && !fs.existsSync(HOME), r.said);
+  other.close(); await sleep(300);
+  r = start('kashi.invalid'); check('so is a name that leads nowhere', !r.ok && r.said.includes('به هیچ سروری نمی‌رسد') && !fs.existsSync(HOME), r.said);
+
+  // ---- with Docker
+  const first = start(NAME); check('Docker: it starts', first.ok && first.line && sh('systemctl is-active kashi-relay') !== 'active', first.said);
+  await carries('Docker', first.line);
+  check('Docker: it is found healthy', await until(() => sh('docker ps --filter label=com.docker.compose.service=relay --format "{{.Status}}"').includes('(healthy)'), 45), sh('docker ps'));
+  let again = start(); check('Docker: again, and the key stays', again.ok && again.line === first.line, again.said);
+  await carries('Docker again', again.line);
+  r = start('--remove'); check('Docker: all of it goes away', r.ok && nothing(), r.said + sh('ls /opt; docker ps -a; docker volume ls'));
+
+  // ---- without it
+  const plain = start('--no-docker', NAME); check('no Docker: it starts', plain.ok && plain.line && plain.line !== first.line, plain.said + sh('systemctl status kashi-relay kashi-caddy --no-pager | tail -n 40'));
+  await carries('no Docker', plain.line);
+  const pid = () => sh('systemctl show -p MainPID --value kashi-relay'), user = sh(`ps -o user= -p ${pid()}`);
+  check('no Docker: it runs without rights, and only root reads the key', user && user !== 'root' && sh(`stat -c '%a %U' ${HOME}/.env`) === '600 root', user + sh(`ls -la ${HOME}`));
+  check('no Docker: it listens to nobody outside', !/(0\.0\.0\.0|\*|\[::\]):8797/.test(sh('ss -Hltn')), sh('ss -Hltn'));
+  check('no Docker: both start with the server', UNITS.every((u) => sh(`systemctl is-enabled ${u}`) === 'enabled'));
+  for (const u of UNITS) sh(`systemctl kill -s KILL ${u}`);
+  check('no Docker: what falls stands up again', await until(async () => String((await ask('/')).body) === 'Kashi relay', 20));
+  again = start(); check('no Docker: again, the same way, and the key stays', again.ok && again.line === plain.line && fs.existsSync('/etc/systemd/system/kashi-relay.service'), again.said);
+  await carries('no Docker again', again.line);
+  r = start('--remove'); check('no Docker: all of it goes away', r.ok && nothing(), r.said + sh('ls /opt /var/lib; ss -Hltnp'));
+
+  // ---- from the one to the other
+  const docker = start(NAME), moved = start('--no-docker'); check('from Docker to none the key stays', docker.ok && moved.ok && moved.line === docker.line && sh('systemctl is-active kashi-relay') === 'active', moved.said);
+  await carries('moved', moved.line);
+  start('--remove'); check('and nothing is left', nothing());
+})().catch((e) => check('the run finished', false, e.stack)).finally(() => done('Relay', () => fs.rmSync(dir, { recursive: true, force: true })));

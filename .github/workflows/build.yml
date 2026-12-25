@@ -164,7 +164,7 @@ jobs:
       - name: Pack the relay
         run: |
           mkdir -p pack/kashi-relay out
-          cp relay/server.js relay/docker-compose.yml relay/start.sh pack/kashi-relay/
+          cp relay/server.js relay/docker-compose.yml relay/Caddyfile relay/start.sh pack/kashi-relay/
           cp -r web/remote pack/kashi-relay/web
           (cd pack && zip -qr ../out/kashi-relay.zip kashi-relay)
           # as the download is used: unpacked, on its own, with its page beside it
@@ -174,6 +174,27 @@ jobs:
           curl -fsS "http://127.0.0.1:8099/b/$(printf '0%.0s' {1..32})/" | grep -q pairForm
       - uses: actions/upload-artifact@v4
         with: { name: kashi-relay, path: out, if-no-files-found: error }
+
+  # That download on a server of its own, as a person starts it: with Docker, and without it.
+  relay:
+    needs: page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: kashi-relay }
+      # as with the libraries: Docker Hub may fail for a moment
+      - name: Fetch the images
+        run: |
+          unzip -q kashi-relay.zip -d images
+          for i in $(sed -n 's/^ *image: *//p' images/kashi-relay/docker-compose.yml); do
+            for wait in 10 40 0; do docker pull -q "$i" && break; sleep "$wait"; done
+          done
+      # sudo keeps nothing of the run's own, and the script speaks in annotations only there
+      - name: Start it, both ways
+        run: sudo env GITHUB_ACTIONS=true "$(command -v node)" relay/try.js kashi-relay.zip
 
   # The phones' app and its straight line to the box, in Chrome; and the app's page as it goes out.
   app:
@@ -260,7 +281,7 @@ jobs:
   # Runs no build tool and holds no key.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, device, page, app]
+    needs: [android, device, page, app, relay]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
