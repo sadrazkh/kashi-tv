@@ -226,6 +226,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private fun start(i: Intent, by: Context? = null): String? {
         val from = by ?: starter() ?: (if (byShell()) HomeActivity.live else null) ?: return NOT_ALLOWED
         return try {
+            RemoteKeys.opened = SystemClock.elapsedRealtime()
             from.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             null
         } catch (e: Exception) { "برنامه‌ای برای باز کردن این پیدا نشد" }

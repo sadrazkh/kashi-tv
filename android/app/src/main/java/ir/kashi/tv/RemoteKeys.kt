@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Display
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
@@ -52,8 +53,11 @@ class RemoteKeys : AccessibilityService() {
             val shown = rootInActiveWindow?.packageName?.toString()
             if (live !== this) return@postDelayed
             if (shown == null) { if (tries > 0) onward(tries - 1) }
-            else if (shown in others && !Kashi.left && !Kashi.of(this).box.isHome())
-                runCatching { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            else if (shown in others && !Kashi.left && !Kashi.of(this).box.isHome()) {
+                // what a phone has just opened takes a while to show, and Kashi must not come over it
+                if (SystemClock.elapsedRealtime() - opened < 3_000) onward(tries)
+                else runCatching { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
         }, 350)
     }
     override fun onInterrupt() {}
@@ -174,6 +178,8 @@ class RemoteKeys : AccessibilityService() {
         /** Whether the running service may see the screen. */
         val canLook get() = Build.VERSION.SDK_INT >= 30 && live != null
         val REAL_KEYS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        /** When Kashi last opened something. */
+        @Volatile var opened = 0L
         /** The running service; null until the permission is given. */
         @Volatile var live: RemoteKeys? = null
             private set
