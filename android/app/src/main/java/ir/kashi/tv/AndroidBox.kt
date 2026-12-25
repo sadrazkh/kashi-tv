@@ -204,6 +204,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private fun goHome(sure: Boolean = false): Boolean = HomeActivity.live != null ||
         (starter() != null && start(Intent(ctx, HomeActivity::class.java)) == null && (!sure || shows())) || byShell()
 
+    /** Our own screen is there, and not on its way out: while another app opens over it, it is told of that a moment late. */
+    private fun stays(): Boolean = HomeActivity.live != null && run { Thread.sleep(600); HomeActivity.live != null }
+
     private fun shows(): Boolean {
         repeat(20) { if (HomeActivity.live != null) return true; Thread.sleep(200) }
         return false
@@ -315,7 +318,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     /** Over whatever is on the TV, this moment. What cannot come there is not left lying, to appear hours later unasked. */
     @Synchronized private fun say(m: Kashi.Message): String? {
         val before = Kashi.message.value
-        m.over = HomeActivity.live == null || before?.over == true
+        m.over = !stays() || before?.over == true
         Kashi.message.value = m
         if (!goHome(sure = true)) {
             Kashi.message.compareAndSet(m, before)
@@ -335,7 +338,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         if (waiting == null && (on == null || covered)) waiting = clock().let { (day, minute) -> parts.reminders.due(day, minute) }?.let { message(it) }
         val m = waiting ?: return
         if (on !== m) { if (on != null && !covered) return; Kashi.message.value = m }
-        if (HomeActivity.live == null) {
+        if (!stays()) {
             val now = SystemClock.elapsedRealtime()
             if (now - tried < 20_000 || !power.isInteractive) return
             tried = now
