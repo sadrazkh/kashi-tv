@@ -6,11 +6,12 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 
 | درخواست | بدنه | کی |
 |---|---|---|
-| `POST /api/pair` | `code`, `name` → `token` | تا وقتی تلویزیون کد را نشان می‌دهد، فقط در خانه |
+| `POST /api/pair` | `code`, `name` → `token`. `code` یا شش رقم روی تلویزیون است (فقط در خانه، تا وقتی تلویزیون نشانش می‌دهد) یا کد دعوت (۳۲ رقم hex، یک بار مصرف، تا یک روز، از راه رله هم) | هر کس کد را دارد |
+| `POST /api/invite` | → `code`: دعوت برای یک گوشی تازه | همه |
 | `GET /api/go?c=` | `label` لینک یک‌ضربه‌ای؛ کاری نمی‌کند | هر کس لینک را دارد |
 | `POST /api/go` | `c`: کار لینک را انجام می‌دهد | هر کس لینک را دارد |
-| `GET /api/state` | وضعیت، کاشی‌ها، صدا، VPN، تم فعال در `theme`، `screen` (تصویر می‌دهد یا نه)، `fast` (تصویر از راه ADB می‌آید: روان و تا ۱۵ بار در ثانیه)، `apps` (عددی که با هر تغییر فهرست برنامه‌ها عوض می‌شود)، `autoUpdate`، `app`: `{url, here}` نشانی برنامه‌ی گوشی و «آدرس-گواهی» همین باکس | همه |
-| `POST /api/theme` | فیلد `theme` با عدد صحیح ۱ تا ۹ برای تلویزیون و همهٔ گوشی‌ها (پیش‌فرض ۹) | مدیر |
+| `GET /api/state` | وضعیت، کاشی‌ها، صدا، VPN، تم فعال در `theme`، `screen` (تصویر می‌دهد یا نه)، `fast` (تصویر از راه ADB می‌آید: روان و تا ۱۵ بار در ثانیه)، `apps` (عددی که با هر تغییر فهرست برنامه‌ها عوض می‌شود)، `autoUpdate`، `app`: `{url, here, all}` نشانی برنامه‌ی گوشی، «آدرس-گواهی» همین باکس و همه‌ی آدرس‌هایش در خانه (کابل و وای‌فای)، `clock`: `{now, zone, offset}` ساعت کاشی (میلی‌ثانیه از ۱۹۷۰)، منطقه‌ی زمانی و فاصله‌اش از UTC به دقیقه، `wifi`: `{wired}` با کابل وصل است یا نه. از `0.4.0` هر گوشی وصل‌شده همه‌ی کارها را می‌کند و `owner` همیشه `true` است؛ باکس‌های قبلی بدون `clock` و `wifi` هستند | همه |
+| `POST /api/theme` | فیلد `theme` با عدد صحیح ۱ تا ۹ برای تلویزیون و همهٔ گوشی‌ها (پیش‌فرض ۹) | همه |
 | `POST /api/key` | `key`: `up down left right ok back home play volup voldown mute enter`؛ `enter` دکمه‌ی آخر کیبورد است و زیر اندروید ۱۱ «تنظیم خودکار» می‌خواهد | همه |
 | `POST /api/text` | `text`: همه‌ی نوشته‌ی جای نوشتن، نه فقط حرف تازه | همه |
 | `GET /api/screen?after=&field=&raw=1` | منتظر می‌ماند تا تصویر از شماره‌ی `after` یا جای نوشتن از `field` جلوتر برود (تا ۲۰ ثانیه) → `n`، `jpeg` (base64، خالی: عوض نشده)، `dark` (سیاه)، `field`: `{text, hint, password}` یا `null`، `fieldId`. با `raw=1` جواب `application/octet-stream` است: یک خط JSON با همین‌ها، بدون `jpeg`، بعد خود تصویر JPEG تا آخر (خالی: عوض نشده). باکس‌های قبل از `0.3.0` همیشه JSON می‌دهند | همه |
@@ -18,34 +19,49 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | `GET /api/apps`، `GET /api/icon?pkg=` | همه‌ی برنامه‌های باکس، به ترتیبی که روی تلویزیون است؛ و آیکون یکی‌شان | همه |
 | `POST /api/open` | `pkg` | همه |
 | `POST /api/link` | `url` (فقط http و https) | همه |
-| `POST /api/message` | `text` | همه |
+| `POST /api/message` | `text`، `ring` (با صدا، تا «دیدم» زده شود). اگر روی تلویزیون نیامد خطا می‌دهد | همه |
+| `POST /api/clock` | `now` (میلی‌ثانیه، ساعت گوشی)، `zone` (مثل `Asia/Tehran`)؛ هر کدام نبود همان می‌ماند | همه |
+| `GET /api/wifi` | تا ۱۵ ثانیه → `on`، `ssid` (وصل به کدام؛ خالی: هیچ)، `wired`، `can`: `list` (فهرست دارد)، `name` (فقط با نوشتن اسم وصل می‌شود) یا خالی (باکس اجازه نمی‌دهد: تنظیمات خود تلویزیون)، `nets`: `[{ssid, level: ۰ تا ۴, lock, known}]`، قوی‌ترین اول | همه |
+| `POST /api/wifi` | `ssid`، `pass` (خالی: باز یا رمزش را می‌داند)؛ تا ۴۰ ثانیه، وقتی وصل شد جواب می‌دهد | همه |
 | `POST /api/photos/show` | | همه |
-| `POST /api/vpn` | `on` | روشن: همه، خاموش: مدیر |
-| `POST /api/vpn/import` | `text` (روی تلویزیون تأیید می‌خواهد) | مدیر |
-| `POST /api/vpn/bypass` | `pkg`, `bypass` | مدیر |
-| `POST /api/tiles` | `tiles`: `[{kind: app یا link یا photos, label, target, color}]`، حداکثر ۵ | مدیر |
-| `POST /api/setup` | `what`: `keys`، `home`، `vpn`، `settings` (تنظیمات تلویزیون)، `leave` (صفحه‌ی خود باکس؛ تا «خانه»ی گوشی، باز کردن کاشی یا روشن شدن بعدی)، `remove` (حذف کاشی، با سؤال روی تلویزیون)، یا `auto` (همه از راه ADB، تا یک دقیقه) | مدیر |
-| `POST /api/install` | `url` فایل APK؛ حالش در `state.install` | مدیر |
-| `POST /api/install/file` | بدنه خود APK است | مدیر، فقط در خانه |
-| `POST /api/update` | تازه‌ترین نسخه‌ی نهایی کاشی | مدیر |
-| `POST /api/update/auto` | `on`: شب‌ها خودش به‌روز شود | مدیر |
-| `GET /api/reminders` | `reminders`: `[{id, text, time, shown, seen}]` برای امروز | مدیر |
-| `POST /api/reminders` | همه‌ی فهرست: `[{id, text, time: "21:30"}]`، حداکثر ۱۲ | مدیر |
-| `GET /api/photos`، `GET /api/photo?name=&small=1` | نام‌ها؛ خود عکس | مدیر |
-| `POST /api/photo` | بدنه JPEG است، حداکثر ۳ مگابایت | مدیر |
-| `POST /api/photos/remove` | `name` | مدیر |
-| `GET /api/links` | لینک‌های یک‌ضربه‌ای | مدیر |
-| `POST /api/links` | `label`, `days`, `once`, `steps`: `[{kind: vpn، app، link، photos یا message, value}]`، حداکثر ۳ → `code` | مدیر |
-| `POST /api/links/remove` | `code` | مدیر |
-| `POST /api/away` | `url`, `key` رله؛ `url` خالی: قطع | مدیر |
-| `GET /api/devices` | فهرست: `id`, `name`, `owner`, `me` | مدیر |
-| `POST /api/devices/remove` | `id` (نه گوشی خود درخواست‌دهنده) | مدیر |
+| `POST /api/vpn` | `on` | همه |
+| `POST /api/vpn/import` | `text` (روی تلویزیون تأیید می‌خواهد) | همه |
+| `POST /api/vpn/bypass` | `pkg`, `bypass` | همه |
+| `POST /api/tiles` | `tiles`: `[{kind: app یا link یا photos, label, target, color}]`، حداکثر ۵ | همه |
+| `POST /api/setup` | `what`: `keys`، `home`، `vpn`، `settings` (تنظیمات تلویزیون)، `wifi` و `clock` (همان صفحه‌ی تنظیمات تلویزیون)، `leave` (صفحه‌ی خود باکس؛ تا «خانه»ی گوشی، باز کردن کاشی یا روشن شدن بعدی)، `remove` (حذف کاشی، با سؤال روی تلویزیون)، یا `auto` (همه از راه ADB، تا یک دقیقه) | همه |
+| `POST /api/install` | `url` فایل APK؛ حالش در `state.install` | همه |
+| `POST /api/install/file` | بدنه خود APK است | همه، فقط در خانه |
+| `POST /api/update` | تازه‌ترین نسخه‌ی نهایی کاشی | همه |
+| `POST /api/update/auto` | `on`: شب‌ها خودش به‌روز شود | همه |
+| `GET /api/reminders` | `reminders`: `[{id, text, time, once, shown, seen}]`؛ `shown` و `seen` برای امروز | همه |
+| `POST /api/reminders/now` | `id`: همین حالا نشانش بده، با صدا؛ «دیدم»ش هم ثبت می‌شود | همه |
+| `POST /api/reminders` | همه‌ی فهرست: `[{id, text, time: "21:30", once}]`، حداکثر ۱۲. `once`: فقط یک بار، نه هر روز. ساعتِ همین دقیقه یعنی همین حالا | همه |
+| `GET /api/photos`، `GET /api/photo?name=&small=1` | نام‌ها؛ خود عکس | همه |
+| `POST /api/photo` | بدنه JPEG است، حداکثر ۳ مگابایت | همه |
+| `POST /api/photos/remove` | `name` | همه |
+| `GET /api/links` | لینک‌های یک‌ضربه‌ای | همه |
+| `POST /api/links` | `label`, `days`, `once`, `steps`: `[{kind: vpn، app، link، photos یا message, value}]`، حداکثر ۳ → `code` | همه |
+| `POST /api/links/remove` | `code` | همه |
+| `POST /api/away` | `url`, `key` رله؛ `url` خالی: قطع | همه |
+| `GET /api/devices` | فهرست: `id`, `name`, `owner`, `me` | همه |
+| `POST /api/devices/remove` | `id` (نه گوشی خود درخواست‌دهنده) | همه |
 
 ## خط مستقیم
 
 برنامه‌ی گوشی یک صفحه‌ی https است و مرورگر نمی‌گذارد به `http://192.168…` درخواست بفرستد. پس با WebRTC وصل می‌شود، بدون هیچ سروری در میان: QR هر چه لازم است را دارد.
 
-- **QR:** `https://sadrazkh.github.io/kashi-tv/#<کد شش‌رقمی>-<آدرس باکس>-<sha256 گواهی، ۶۴ رقم hex>`. آدرسی که روی گوشی می‌ماند همین است با `k=<token>` به‌جای کد. `m` پیش از کد یعنی «این گوشی مدیر باشد»: گوشی وصل‌شده هم از نو وصل می‌شود.
+- **QR:** `https://sadrazkh.github.io/kashi-tv/#<کد شش‌رقمی>-<آدرس باکس>-<sha256 گواهی، ۶۴ رقم hex>`. آدرسی که روی گوشی می‌ماند همین است با `k=<token>` به‌جای کد، و اگر باکس رله دارد آخرش `-<نشانی باکس در رله، با encodeURIComponent>`: آیکون آیفون حافظه‌ی خودش را دارد و باید از بیرون خانه هم راه را بداند. `m` پیش از کد یعنی «این گوشی مدیر باشد»: گوشی وصل‌شده هم از نو وصل می‌شود.
+- **لینک دعوت:** همان نشانی با `#i=<کد دعوت>-<آدرس باکس>-<گواهی>-<نشانی باکس در رله، با encodeURIComponent؛ بدون رله خالی>`. گوشی تازه را بدون دیدن تلویزیون وصل می‌کند.
 - **باکس** (`link/main.go`، پورت UDP `8766`): یک طرف «ice-lite» با گواهی ثابت. اگر آدرسش عوض شود، به اسم `kashi-<هشت رقم اول گواهی>.local` هم جواب می‌دهد (mDNS).
 - **گوشی** (`web/app/line.js`): جواب SDP را خودش می‌نویسد. `ufrag` و `pwd` یک اسم تصادفی تازه برای هر خط است که با `kashi` شروع می‌شود.
 - **روی خط** یک data channel است و هر پیامش `[نوع: ۱ بایت][شماره‌ی درخواست: ۴ بایت][داده]`: نوع ۱ سرآیند JSON (رفت: `m p t c n` یعنی متد، مسیر، توکن، نوع، طول؛ برگشت: `s c n`)، ۲ تکه‌ای از بدنه، ۳ پایان، ۴ لغو یا شکست. فقط مسیرهای `/api/` رد می‌شوند.
+
+## رله
+
+باکس با سرآیندهای `Authorization: Bearer <کلید رله>` و `X-Box: <راز باکس، ۶۴ رقم hex>` سه درخواست می‌فرستد:
+
+- `POST /box/hello` → `{box, raw}`. `raw: true` یعنی این رله جواب خام هم می‌گیرد (از `0.4.0`).
+- `POST /box/poll` → `{asks: [{id, method, path, query, token, body}]}`؛ تا ۲۵ ثانیه نگه داشته می‌شود. `body` با base64 است.
+- `POST /box/answer`: یا JSON `{id, status, type, body}` با `body` در base64، یا خام: سرآیندهای `X-Ask: <id>`، `X-Status: <وضعیت>`، `Content-Type` و بدنه همان‌طور که هست. خام یک‌سوم سبک‌تر است، برای تصویر زنده مهم است.
+
+نشانی و کلید رله یکجا: `https://tv.example.com#<کلید>`؛ `start.sh` همین را چاپ می‌کند و گوشی همین را می‌گیرد.

@@ -12,6 +12,12 @@ window.way = new class {
   /** The box this app belongs to: { print, ip, away }. */
   box = JSON.parse(localStorage.getItem('kashi-box') || 'null');
 
+  /** This phone's key to that box. */
+  token = localStorage.getItem('kashi-token');
+  keepToken(t) { this.token = t; if (t) localStorage.setItem('kashi-token', t); else localStorage.removeItem('kashi-token'); }
+  /** The box's own word of itself, each time it comes. */
+  saw(state) { this.learn(state); localStorage.setItem('kashi-state', JSON.stringify(state)); }
+
   constructor() {
     let left = 0;
     document.addEventListener('visibilitychange', () => {

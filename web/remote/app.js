@@ -5,8 +5,8 @@ const MAX_TILES = 5;
 /** The way to the box. The phones' app brings its own (web/app/way.js); else this page came from the box itself, or from the relay. */
 const way = window.way || { request: (path, opts) => fetch('api/' + path, opts), away: location.pathname.startsWith('/b/') };
 const APP = !!window.way;
-const NAME = APP ? 'kashi-token' : 'token';          // the app shares its site with others
-let token = localStorage.getItem(NAME);
+/** This phone's key to the box. The app may know several boxes, and keeps the key of each (web/app/way.js). */
+let token = APP ? way.token : localStorage.getItem('token');
 let state = null;
 let apps = [];
 
@@ -14,7 +14,7 @@ let apps = [];
 class Refused extends Error {}
 
 async function ask(path, body, seconds = way.away ? 20 : 6, read = (r) => r.json()) {
-  const ctl = new AbortController();
+  const ctl = new AbortController(), asked = token;
   const timer = setTimeout(() => ctl.abort(), seconds * 1000);
   let res;
   try {
@@ -24,7 +24,7 @@ async function ask(path, body, seconds = way.away ? 20 : 6, read = (r) => r.json
       body: body && JSON.stringify(body)
     });
   } finally { clearTimeout(timer); }
-  if (res.status === 401) { forget(); throw new Refused('این گوشی باید دوباره وصل شود'); }
+  if (res.status === 401) { if (asked === token) forget(); throw new Refused('این گوشی باید دوباره وصل شود'); }
   if (!res.ok) throw new Refused((await res.json()).error);
   return read(res);
 }
@@ -50,7 +50,7 @@ function el(tag, props, ...children) {
 /* ---------- pairing ---------- */
 const latin = (s) => s.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).replace(/\D/g, '');
 
-function keepToken(t) { token = t; if (t) localStorage.setItem(NAME, t); else localStorage.removeItem(NAME); }
+function keepToken(t) { token = t; if (APP) way.keepToken(t); else if (t) localStorage.setItem('token', t); else localStorage.removeItem('token'); }
 function forget() { grow(false); keepToken(null); show(); }
 
 $('pairForm').onsubmit = async (e) => {
@@ -550,24 +550,35 @@ function go(name) {
 document.querySelector('nav').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
 
 let misses = 0;
+/** The app goes over to another box: nothing of the one before stays on the page. [seen]: what this one said last, or null. */
+function another(seen) {
+  grow(false); writing(false);
+  for (const p of pictures.values()) p.then((src) => src && URL.revokeObjectURL(src));
+  pictures.clear();
+  token = way.token; state = seen; apps = []; reminders = []; photos = [];
+  drawnTiles = drawnSetup = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; black = false; showLive(false);
+  $('tiles').replaceChildren(); $('all').hidden = true; $('allApps').replaceChildren(); $('status').hidden = true;
+  if (state) { drawTheme(); drawTiles(); }
+}
 async function refresh() {
   if (!token || document.hidden) return;
-  const revision = themeRevision;
+  const revision = themeRevision, asked = token;
   try {
     const next = await ask('state');
+    if (asked !== token) return;                         // the answer of the box before this one
     if (revision !== themeRevision) next.theme = state.theme;
     // the box has a newer page than this one
     if (!APP && state && state.version !== next.version) return location.reload();
     state = next;
     misses = 0;
-    if (APP) { way.learn(state); way.lost(false); localStorage.setItem('kashi-state', JSON.stringify(state)); }
+    if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTiles(); drawMore(); loadApps();
     $('moreTab').hidden = !state.owner;
     if (!state.owner && tab === 'more') go('home');
     $('status').textContent = trouble();
     look();
   } catch (e) {
-    if (e instanceof Refused || Date.now() - way.woke < 1000) return;
+    if (e instanceof Refused || asked !== token || Date.now() - way.woke < 1000) return;
     if (++misses >= 2) grow(false);
     if (APP) return way.lost(true);
     if (misses < 2) return;
