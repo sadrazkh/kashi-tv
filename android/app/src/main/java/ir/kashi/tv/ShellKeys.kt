@@ -1,6 +1,7 @@
 package ir.kashi.tv
 
 import android.hardware.input.InputManager
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
@@ -11,8 +12,14 @@ import dadb.AdbKeyPair
 import dadb.AdbShellPacket
 import dadb.AdbShellStream
 import dadb.Dadb
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.ConnectException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 /**
  * Real key presses below Android 13, by the box's own ADB: with "USB debugging" on, many boxes also
@@ -69,6 +76,34 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
         return try { a.openShell(command) } catch (e: Exception) { close(); throw e }
     }
 
+    /**
+     * All that a command says; null: there is no line, or it took longer than this. [ask] is a line for it to
+     * read: what comes from outside goes that way, never into the command. The keys go on meanwhile.
+     */
+    fun output(command: String, seconds: Long, ask: String? = null): String? {
+        val stream = AtomicReference<AdbShellStream>()
+        val said = CompletableFuture<String?>()
+        thread(name = "shell", isDaemon = true) {
+            said.complete(runCatching {
+                run(command)?.let { s -> stream.set(s); if (ask != null) s.write("$ask\n"); all(s) }
+            }.onFailure { Log.w(TAG, "$command: $it") }.getOrNull())
+        }
+        return try { said.get(seconds, TimeUnit.SECONDS) } catch (e: TimeoutException) { Log.w(TAG, "$command: too long"); null }
+        finally { runCatching { stream.get()?.close() } }
+    }
+
+    /** As bytes first: a letter may come in two packets. */
+    private fun all(s: AdbShellStream): String {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            when (val p = s.read()) {
+                is AdbShellPacket.StdOut -> out.write(p.payload)
+                is AdbShellPacket.StdError -> Log.w(TAG, String(p.payload))
+                is AdbShellPacket.Exit -> return String(out.toByteArray())
+            }
+        }
+    }
+
     /** A finger at this point of the TV. */
     fun tap(x: Int, y: Int): Boolean = send("$x $y")
 
@@ -87,11 +122,14 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
 
     private fun permissions(): List<String> {
         val keys = "$pkg/$pkg.RemoteKeys"
-        return listOf(
+        return listOfNotNull(
             "appops set $pkg ACCESS_RESTRICTED_SETTINGS allow",
             "old=$(settings get secure enabled_accessibility_services); case \"\$old\" in *$keys*) ;; null|'') settings put secure enabled_accessibility_services $keys ;; *) settings put secure enabled_accessibility_services \"\$old:$keys\" ;; esac; settings put secure accessibility_enabled 1",
             "cmd package set-home-activity $pkg/.HomeActivity",
             "appops set $pkg ACTIVATE_VPN allow",
+            "appops set $pkg SYSTEM_ALERT_WINDOW allow",        // a message over a film: from Android 10 on only such an app may open a screen over another
+            // to see the Wi-Fi nets (Wifi); later Androids leave them to the shell user
+            "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION".takeIf { Build.VERSION.SDK_INT <= Build.VERSION_CODES.P },
             "dumpsys deviceidle whitelist +$pkg",
             "appops write-settings",                    // Android 14 would keep them for half an hour in memory only
             // Android 11 stops an app it gives this to. It is back in a moment, but the phone must have its answer first

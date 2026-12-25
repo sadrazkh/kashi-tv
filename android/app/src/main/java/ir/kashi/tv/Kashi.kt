@@ -6,16 +6,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import java.io.File
 import java.security.SecureRandom
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.ZoneOffset
-import java.util.TimeZone
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -25,8 +23,11 @@ import java.util.concurrent.FutureTask
 object Kashi {
     const val PORT = 8765
 
-    /** [over]: it came over another app, which is gone back to after it. [reminder]: the one it is of. */
-    class Message(val from: String, val text: String, val over: Boolean = false, val reminder: String? = null)
+    /** [ring]: with a sound, until it is seen. [reminder]: the one it is of. [at]: when it was made, by Kashi's clock. */
+    class Message(val from: String, val text: String, val ring: Boolean, val reminder: String? = null, val at: Long = 0) {
+        /** It came over another app, which is gone back to after it. */
+        @Volatile var over = false
+    }
 
     val message = MutableStateFlow<Message?>(null)
     val step = MutableStateFlow(VpnKeeper.Step.NOTHING)
@@ -42,14 +43,10 @@ object Kashi {
     /** The ways out of Kashi are on the screen. */
     val leaving = MutableStateFlow(false)
     /**
-     * The owner went out to the box's own home screen: Home leads there too, until Kashi is opened again.
+     * Somebody went out to the box's own home screen: Home leads there too, until Kashi is opened again.
      * Not kept: after a power cut the TV is grandmother's again.
      */
     @Volatile var left = false
-
-    /** Iran has had no summer time since 2022; an Android from before still puts its clock forward in spring. */
-    val zone: ZoneId get() = TimeZone.getDefault().id.let { if (it == "Asia/Tehran" || it == "Iran") ZoneOffset.ofHoursMinutes(3, 30) else ZoneId.systemDefault() }
-    fun now(): LocalDateTime = LocalDateTime.now(zone)
 
     @Volatile private var made: Parts? = null
 
@@ -60,14 +57,14 @@ object Kashi {
         )
         val theme = activeTheme.asStateFlow()
 
-        /** Keep the saved and visible choices in step even when two owners change them at once. */
+        /** Keep the saved and visible choices in step even when two phones change them at once. */
         @Synchronized fun saveTheme(id: Int) {
             require(id in Api.THEMES)
             prefs.edit().putInt("theme", id).commit()          // the power may go the next moment
             activeTheme.value = id
         }
 
-        /** The owner wants the VPN up — kept, so it comes back by itself after a power cut. */
+        /** The VPN is to be up — kept, so it comes back by itself after a power cut. */
         var vpnWanted: Boolean
             get() = prefs.getBoolean("vpnWanted", false)
             set(v) { prefs.edit().putBoolean("vpnWanted", v).apply() }
@@ -82,11 +79,15 @@ object Kashi {
             get() = prefs.getLong("lookedForNew", 0)
             set(v) { prefs.edit().putLong("lookedForNew", v).apply() }
 
-        val pairing = Pairing(prefs.getString("devices", null), { prefs.edit().putString("devices", it).apply() })
+        val clock = BoxClock(prefs.getString("clock", null), { prefs.edit().putString("clock", it).apply() },
+            Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0), SystemClock::elapsedRealtime)
+        val pairing = Pairing(prefs.getString("devices", null), { prefs.edit().putString("devices", it).apply() }, clock::ms)
         val reminders = Reminders(prefs.getString("reminders", null)) { prefs.edit().putString("reminders", it).apply() }
-        private val links = QuickLinks(prefs.getString("links", null), { prefs.edit().putString("links", it).apply() })
+        private val links = QuickLinks(prefs.getString("links", null), { prefs.edit().putString("links", it).apply() }, clock::ms)
         val photos = Photos(File(ctx.filesDir, "photos"))
         val shell = ShellKeys(ctx.filesDir, ctx.applicationInfo.sourceDir, ctx.packageName)
+        val systemTime = SystemTime(shell)
+        val wifi = Wifi(ctx, shell)
         val screen = Screen(ctx, shell)
         val link = Link(ctx)
         val box = AndroidBox(ctx, this)

@@ -43,7 +43,7 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | `POST /api/links` | `label`, `days`, `once`, `steps`: `[{kind: vpn، app، link، photos یا message, value}]`، حداکثر ۳ → `code` | همه |
 | `POST /api/links/remove` | `code` | همه |
 | `POST /api/away` | `url`, `key` رله؛ `url` خالی: قطع | همه |
-| `GET /api/devices` | فهرست: `id`, `name`, `owner`, `me` | همه |
+| `GET /api/devices` | فهرست: `id`, `name`, `me` | همه |
 | `POST /api/devices/remove` | `id` (نه گوشی خود درخواست‌دهنده) | همه |
 
 ## خط مستقیم
@@ -63,5 +63,9 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 - `POST /box/hello` → `{box, raw}`. `raw: true` یعنی این رله جواب خام هم می‌گیرد (از `0.4.0`).
 - `POST /box/poll` → `{asks: [{id, method, path, query, token, body}]}`؛ تا ۲۵ ثانیه نگه داشته می‌شود. `body` با base64 است.
 - `POST /box/answer`: یا JSON `{id, status, type, body}` با `body` در base64، یا خام: سرآیندهای `X-Ask: <id>`، `X-Status: <وضعیت>`، `Content-Type` و بدنه همان‌طور که هست. خام یک‌سوم سبک‌تر است، برای تصویر زنده مهم است.
+
+نوع‌های `application/json`، `application/octet-stream`، `image/png`، `image/jpeg` و `image/webp` همان‌طور به گوشی می‌رسند و هر چیز دیگر `text/plain` می‌شود. از گوشی فقط `GET` و `POST` رد می‌شود.
+
+جواب‌های خود رله، همه با `{"error": …}`: `503` یعنی باکس وصل نیست (بعد از ۱۵ ثانیه) یا سرش شلوغ است، `504` یعنی باکس تا ۶۰ ثانیه جواب نداد، `413` یعنی بدنه بزرگ است (از گوشی ۳ و از باکس ۱۲ مگابایت)، و `429` یعنی از یک نشانی در ده دقیقه ۱۰۰ کلید یا کد اشتباه آمده. باکسی که رله می‌شناسد و گوشی وصل‌شده هیچ‌وقت `429` نمی‌گیرند.
 
 نشانی و کلید رله یکجا: `https://tv.example.com#<کلید>`؛ `start.sh` همین را چاپ می‌کند و گوشی همین را می‌گیرد.

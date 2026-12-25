@@ -11,6 +11,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
@@ -26,6 +28,8 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.text.Collator
+import java.time.Instant
+import java.time.ZonedDateTime
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -34,6 +38,7 @@ import kotlin.concurrent.thread
 class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box {
     private val pm = ctx.packageManager
     private val audio = ctx.getSystemService(AudioManager::class.java)
+    private val power = ctx.getSystemService(PowerManager::class.java)
     val installer = Installer(ctx, parts.shell) { start(it) }
 
     override fun state(): JSONObject {
@@ -50,7 +55,10 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("fast", parts.shell.known)                         // the quick way to the picture (Screen)
             .put("apps", Kashi.apps.value.hashCode())               // another number: the list is another
             // the phones' app: its page, and what it needs to know this box
-            .put("app", JSONObject().put("url", if (parts.link.site) Link.SITE else "").put("here", parts.link.here() ?: ""))
+            .put("app", JSONObject().put("url", if (parts.link.site) Link.SITE else "").put("here", parts.link.here() ?: "")
+                .put("all", JSONArray(Link.homeAddresses())))
+            .put("clock", parts.clock.json())
+            .put("wifi", JSONObject().put("wired", parts.wifi.wired()))
             .put("install", installer.said.value)
             .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up))
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
@@ -192,16 +200,28 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         return start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(there), by)?.also { Kashi.left = false }
     }
 
-    private fun goHome(): Boolean = HomeActivity.live != null || start(Intent(ctx, HomeActivity::class.java)) == null
+    /** Our own screen before all else. [sure]: true only once it is there, as Android drops a start it does not allow without a word. */
+    private fun goHome(sure: Boolean = false): Boolean = HomeActivity.live != null ||
+        (starter() != null && start(Intent(ctx, HomeActivity::class.java)) == null && (!sure || shows())) || byShell()
+
+    private fun shows(): Boolean {
+        repeat(20) { if (HomeActivity.live != null) return true; Thread.sleep(200) }
+        return false
+    }
 
     /**
      * From Android 10 a service may not open a screen over another app — unless it is the key
-     * service, or our own screen is the one showing. Android drops such a start without a word, so
-     * it is said here.
+     * service, our own screen is the one showing, or the app may draw over others.
      */
+    private fun starter(): Context? = RemoteKeys.live ?: HomeActivity.live
+        ?: ctx.takeIf { Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(ctx) }
+
+    /** Brings our own screen up as a computer on the box's ADB would: that is let through from anywhere. Not for the main thread, which that screen needs. */
+    private fun byShell(): Boolean = Looper.myLooper() != Looper.getMainLooper() &&
+        parts.shell.output("am start -n ${ctx.packageName}/.HomeActivity", 5) != null && shows()
+
     private fun start(i: Intent, by: Context? = null): String? {
-        val from: Context = by ?: RemoteKeys.live ?: HomeActivity.live
-            ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return NOT_ALLOWED else ctx
+        val from = by ?: starter() ?: (if (byShell()) HomeActivity.live else null) ?: return NOT_ALLOWED
         return try {
             from.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             null
@@ -275,29 +295,88 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         get() = parts.theme.value
         set(value) { parts.saveTheme(value) }
 
-    override fun message(from: String, text: String) = say(from, text, null)
+    // ---- messages and reminders
 
-    private fun say(from: String, text: String, reminder: String?) {
-        Kashi.message.value = Kashi.Message(from, text, HomeActivity.live == null, reminder)
-        goHome()
+    /** A reminder with no way onto the TV yet, or put aside unseen by a message: it is on the home screen as soon as that shows, and is tried again. */
+    @Volatile private var waiting: Kashi.Message? = null
+    private var tried = 0L
+
+    override fun message(from: String, text: String, ring: Boolean): String? = say(Kashi.Message(from, text, ring))
+
+    override fun remind(r: Reminders.Reminder): String? {
+        val m = message(r)
+        say(m)?.let { return it }
+        shown(m, Reminders.LATE)
+        return null
     }
 
-    /** Called every few seconds. One at a time: a message still on the screen is not written over. */
-    fun remind() {
-        if (Kashi.message.value != null || System.currentTimeMillis() < BuildConfig.BUILT_AT) return
-        val (day, minute) = clock()
-        parts.reminders.due(day, minute)?.let { say("یادآور", it.text, it.id) }
+    private fun message(r: Reminders.Reminder) = Kashi.Message("یادآور", r.text, ring = true, r.id, parts.clock.ms())
+
+    /** Over whatever is on the TV, this moment. What cannot come there is not left lying, to appear hours later unasked. */
+    @Synchronized private fun say(m: Kashi.Message): String? {
+        val before = Kashi.message.value
+        m.over = HomeActivity.live == null || before?.over == true
+        Kashi.message.value = m
+        if (!goHome(sure = true)) {
+            Kashi.message.compareAndSet(m, before)
+            return if (power.isInteractive) "روی تلویزیون نیامد. «تنظیم خودکار» را بزن، یا با کنترل تلویزیون برو به خانه."
+            else "تلویزیون خاموش است. روشن که شد دوباره بفرست."
+        }
+        if (before?.reminder != null && before.reminder != m.reminder) waiting = before
+        else if (waiting?.reminder == m.reminder) waiting = null
+        return null
     }
+
+    /** Called every few seconds. One at a time: what is on the screen and not seen yet is not written over. */
+    @Synchronized fun remind() {
+        if (parts.clock.ms() < BuildConfig.BUILT_AT) return
+        val on = Kashi.message.value                // before [waiting]: see seen()
+        val covered = HomeActivity.live == null     // one that was left there unseen holds up no other
+        if (waiting == null && (on == null || covered)) waiting = clock().let { (day, minute) -> parts.reminders.due(day, minute) }?.let { message(it) }
+        val m = waiting ?: return
+        if (on !== m) { if (on != null && !covered) return; Kashi.message.value = m }
+        if (HomeActivity.live == null) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - tried < 20_000 || !power.isInteractive) return
+            tried = now
+            m.over = true
+            if (!goHome(sure = true)) { m.over = false; return }
+        }
+        shown(m, Int.MAX_VALUE)
+        waiting = null
+    }
+
+    /** «دیدم» was pressed. */
+    fun seen(m: Kashi.Message) {
+        if (m.reminder != null) {
+            if (waiting === m) { shown(m, Int.MAX_VALUE); waiting = null }
+            parts.reminders.seen(m.reminder, clock().first, parts.clock.ms())
+        }
+        Kashi.message.compareAndSet(m, null)
+    }
+
+    private fun shown(m: Kashi.Message, late: Int) = clock().let { (day, minute) -> parts.reminders.shown(m.reminder!!, day, minute, m.at, late) }
 
     /** Called every few minutes: once a night, with nothing playing, a new version is looked for. */
     fun nightly() {
-        val now = Kashi.now()
-        if (System.currentTimeMillis() < BuildConfig.BUILT_AT || now.hour !in 3..5 || audio.isMusicActive) return
-        val day = now.toLocalDate().toEpochDay()
+        val t = now()
+        if (parts.clock.ms() < BuildConfig.BUILT_AT || t.hour !in 3..5 || audio.isMusicActive) return
+        val day = t.toLocalDate().toEpochDay()
         if (parts.lookedForNew != day && installer.updateQuietly()) parts.lookedForNew = day
     }
 
-    override fun clock(): Pair<Long, Int> = Kashi.now().let { it.toLocalDate().toEpochDay() to it.hour * 60 + it.minute }
+    private fun now(): ZonedDateTime = Instant.ofEpochMilli(parts.clock.ms()).atZone(parts.clock.zone)
+    override fun clock(): Pair<Long, Int> = now().let { it.toLocalDate().toEpochDay() to it.hour * 60 + it.minute }
+
+    override fun setClock(now: Long?, zone: String?): Boolean {
+        if (zone == null && now != null && Math.abs(now - parts.clock.ms()) < 5_000) return true
+        if (!parts.clock.set(now, zone)) return false
+        parts.systemTime.apply(now, zone)
+        return true
+    }
+
+    override fun wifi(): JSONObject = parts.wifi.json()
+    override fun joinWifi(ssid: String, pass: String): String? = parts.wifi.join(ssid, pass)
 
     override fun setup(what: String): String? = when (what) {
         "keys" -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -305,6 +384,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         "vpn" -> start(vpnScreen())
         "auto" -> parts.shell.connect(setUp = true)
         "settings" -> start(Intent(Settings.ACTION_SETTINGS))
+        "wifi" -> start(Intent(Settings.ACTION_WIFI_SETTINGS))
+        "clock" -> start(Intent(Settings.ACTION_DATE_SETTINGS))
         "leave" -> leave()
         // Android asks on the TV before it does so
         "remove" -> start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ctx.packageName}")))
@@ -324,12 +405,15 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         if (parts.photos.list().isEmpty()) return "هنوز عکسی فرستاده نشده"
         Kashi.message.value = null
         Kashi.slides.value = true
-        return if (goHome()) null else NOT_ALLOWED
+        if (goHome(sure = true)) return null
+        Kashi.slides.value = false
+        return NOT_ALLOWED
     }
 
     override fun away(url: String, key: String): String? {
         val place = if (url.isEmpty()) null else Away.Place(url, key)
         if (place != null) parts.away.check(place)?.let { return it }
+        if (place != parts.place) parts.away.up = false           // another one is greeted first
         parts.place = place
         return null
     }

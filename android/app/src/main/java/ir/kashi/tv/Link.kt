@@ -59,12 +59,15 @@ class Link(private val ctx: Context) {
         const val SITE = "https://sadrazkh.github.io/kashi-tv/"
 
         /** The address the phones reach this box at: its Wi-Fi's or cable's, never the VPN's own. */
-        fun homeAddress(): String? = runCatching {
+        fun homeAddress(): String? = homeAddresses().firstOrNull()
+
+        /** All of them, that one first: with both a cable and Wi-Fi the box has two. */
+        fun homeAddresses(): List<String> = runCatching {
             NetworkInterface.getNetworkInterfaces().toList()
                 .filter { it.isUp && !it.isLoopback && !it.isPointToPoint && !it.name.startsWith("tun") }
                 .sortedBy { if (it.name.startsWith("eth")) 0 else if (it.name.startsWith("wlan")) 1 else 2 }
                 .flatMap { it.inetAddresses.toList() }
-                .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
-        }.getOrNull()
+                .filter { it is Inet4Address && it.isSiteLocalAddress }.mapNotNull { it.hostAddress }
+        }.getOrDefault(emptyList())
     }
 }

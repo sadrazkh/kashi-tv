@@ -109,8 +109,8 @@ function jpegSize(b) {
 }
 const look = (after = 0, field = 0) => ask(`screen?after=${after}&field=${field}`, null, BOX, token, 40);
 /** As the phones ask for it: one line about the picture, and the picture. A box from before 0.3 has both in JSON. */
-async function lookRaw(after = 0, field = 0) {
-  const r = await fetch(`${BOX}/api/screen?after=${after}&field=${field}&raw=1`, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(40000) });
+async function lookRaw(after = 0, field = 0, base = BOX) {
+  const r = await fetch(`${base}/api/screen?after=${after}&field=${field}&raw=1`, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(40000) });
   if ((r.headers.get('content-type') || '').includes('json')) { const o = await r.json(); return { ...o, jpeg: Buffer.from(o.jpeg, 'base64') }; }
   const b = Buffer.from(await r.arrayBuffer()), end = b.indexOf(10);
   return { ...JSON.parse(b.subarray(0, end)), raw: true, jpeg: b.subarray(end + 1) };
@@ -131,6 +131,11 @@ async function still(how = look) {
   for (let i = 0; i < 12; i++) { const next = how(r.n, r.fieldId), got = await Promise.race([next, sleep(1500)]); if (!got) return { r, next }; r = got; }
   return { r, next: how(r.n, r.fieldId) };
 }
+const kashi = async () => { sh(`am start -n ${PKG}/.HomeActivity`); return until(() => top().startsWith(PKG), 10); };
+/** The app, opened over Kashi: from there Android lets it be opened whatever Kashi may do else. */
+const cover = async (pkg) => { await kashi(); await ask('open', { pkg }); return until(() => top().startsWith(pkg), 10); };
+/** Whether this sentence is over the whole TV within these seconds. */
+const says = async (text, seconds) => { let read = ''; const there = await until(async () => top().startsWith(PKG) && (read = (await screen()).text).includes(text), seconds); if (!there) note(`not on the TV: ${text}; ${top()} read: ${read}`); return !!there; };
 /** A finger on the phone's picture, at the middle of what the TV has there. */
 async function touch(node) {
   const [w, h] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number), [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number);
@@ -176,7 +181,8 @@ const socks = net.createServer((c) => {
   if (!check('the TV shows a code', code.length === 6, pairing.text)) throw new Error('no code');
   token = (await ask('pair', { code, name: 'صدرا' })).token;
   const s = await state();
-  check('the first phone is the manager', s.owner === true, JSON.stringify(s));
+  check('the TV\'s Wi-Fi can be set from there too', pairing.text.includes('تنظیم وای‌فای'), pairing.text);
+  check('the phone is let in, to everything', s.owner === true && s.clock?.now > 0 && typeof s.wifi?.wired === 'boolean' && Array.isArray(s.app?.all), JSON.stringify(s));
   check('the initial theme is night gathering', s.theme === 9);
   check('the themed page has its assets', (await Promise.all(['themes.css', 'header-9.webp', 'previews.webp', 'theme-9.webp'].map((f) => fetch(BOX + '/' + f)))).every((r) => r.ok));
   check('the TV went back to its home screen', await until(async () => (await screen()).text.includes('کنترل با گوشی')));
@@ -206,6 +212,16 @@ const socks = net.createServer((c) => {
   await ask('key', { key: 'left' }); await ask('key', { key: 'right' }); await ask('key', { key: 'ok' });
   check('OK on a tile opens its app', await until(() => top().startsWith(app.pkg)), top());
 
+  // ---- before any permission is given
+  if (sdk >= 29) {
+    sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
+    const no = await ask('message', { text: 'این نباید بیاید' });
+    check('a message with no way onto the TV is said to have none', no.status === 409 && no.error && top().startsWith(app.pkg), JSON.stringify(no) + top());
+    await kashi(); const later = (await screen()).text;
+    check('and does not come later, unasked', later.includes('کنترل با گوشی') && !later.includes('نباید'), later);
+    await cover(app.pkg);
+  }
+
   // ---- keys inside another app
   // a box with no ADB to turn on: below Android 13 the accessibility service moves the focus by itself
   if (sdk < 33) {
@@ -234,16 +250,30 @@ const socks = net.createServer((c) => {
   // the last permission comes ten seconds later, and Android 11 restarts the app for it
   await sleep(12000); check('apps may be installed after it', /allow/.test(await until(() => sh(`appops get ${PKG} REQUEST_INSTALL_PACKAGES`), 5)), quiet(() => sh(`appops get ${PKG}`)));
   // the Android 11 emulator cannot write down the key that "Always" gave it (its log says so): there the app's next line asks again
-  if (sdk < 33 && /Error writing key/.test(quiet(() => sh('logcat -d -s AdbDebuggingManager')))) {
+  const forgets = sdk < 33 && /Error writing key/.test(quiet(() => sh('logcat -d -s AdbDebuggingManager')));
+  if (forgets) {
     note('this emulator cannot keep the ADB key: ' + quiet(() => sh('ls -lZ /data/misc/adb 2>&1')).replace(/\n/g, ' '));
     for (let i = 0; i < 6 && !(await state()).realKeys; i++) { if (/USB debugging/i.test((await screen()).text)) await tap(/^(OK|ALLOW)$/i); await sleep(3000); }
   }
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
+  await require('./net.js').net({ sh, adb, quiet, ask, state, until, sleep, check, note, shot, top, tap, screen, sdk, PKG }).catch((e) => check('the clock and Wi-Fi part finished', false, e.stack));
   if (sdk < 33 && quick.status === 200) {
     await keyService(false);
     await ask('open', { pkg: app.pkg }); sh(`am start -n ${PKG}/.HomeActivity`); await until(() => top().startsWith(PKG));
     await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg)); await sleep(1500);
     await goesDown('ADB keys alone move the focus in another app', app.pkg);
+  }
+  // a message needs no key service: the app may draw over others now, and where even that is taken away the ADB line opens Kashi
+  if (quick.status === 200) {
+    await keyService(false);
+    for (const [way, how] of [['allow', 'by its permission to be over other apps'], ['deny', 'by its ADB line']]) {
+      if (way === 'deny' && (sdk < 29 || forgets)) continue;
+      sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW ${way}`); await cover(app.pkg);
+      const text = way === 'allow' ? 'چای حاضر است' : 'شام حاضر است', t = Date.now(), sent = await ask('message', { text }), ms = Date.now() - t;
+      check('with no key service a message comes over another app, ' + how, sent.status === 200 && await says(text, 10), JSON.stringify(sent) + top()); note(`${how}: ${ms} ms`);
+      await ask('key', { key: 'ok' }); check('and OK leads back to it', await until(() => top().startsWith(app.pkg), 10), top());
+    }
+    sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`);
   }
   check('the key service starts', await keyService(true));
   await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
@@ -272,6 +302,10 @@ const socks = net.createServer((c) => {
   sh(`am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${PKG}/.HomeActivity`); await until(() => top().startsWith(PKG)); await homeKey();
   check('and opening Kashi ends that', await until(() => top().startsWith(PKG)), top());
   const st = await ask('setup', { what: 'settings' }); check('the phone opens the TV\'s settings', st.status === 200 && await until(() => /settings/i.test(top()), 10), JSON.stringify(st) + top());
+  for (const what of ['wifi', 'clock']) {
+    await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
+    const o = await ask('setup', { what }); check(`and its page for the ${what}`, o.status === 200 && await until(() => /settings/i.test(top()), 10), JSON.stringify(o) + top()); note(`${what}: ${top()}`);
+  }
   await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
   const rm = await ask('setup', { what: 'remove' });
   check('removing it is asked on the TV', rm.status === 200 && await until(() => /install/i.test(top()), 10) && await until(async () => (await screen()).text.includes('کاشی'), 10), JSON.stringify(rm) + top()); shot('remove');
@@ -324,28 +358,44 @@ const socks = net.createServer((c) => {
   }
 
   // ---- the nightly update
-  check('it is on, and the manager may turn it off', (await state()).autoUpdate === true && (await ask('update/auto', { on: false })).status === 200 && (await state()).autoUpdate === false);
+  check('it is on, and a phone may turn it off', (await state()).autoUpdate === true && (await ask('update/auto', { on: false })).status === 200 && (await state()).autoUpdate === false);
   await ask('update/auto', { on: true });
 
   // ---- a message over another app
-  await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
-  await ask('message', { text: 'قرصت را خوردی؟' });
+  await cover(app.pkg);
+  const told = await ask('message', { text: 'قرصت را خوردی؟', ring: true });
   // reading the screen cuts the accessibility line for a moment; done while a window is just opening, that window is never told of again
-  await until(() => top().startsWith(PKG)); await sleep(2000);
-  let read = ''; check('a message comes over another app', await until(async () => (read = (await screen()).text).includes('قرصت را خوردی؟')), `${top()} read: ${read}`);
+  await sleep(2000);
+  check('a message comes over another app', told.status === 200 && await says('قرصت را خوردی؟', 20), JSON.stringify(told));
   shot('message');
   await ask('key', { key: 'ok' });
   check('and OK goes back to that app', await until(() => top().startsWith(app.pkg)), top());
 
-  // ---- a reminder, over the same app
-  const [h, m] = sh('date +%H:%M').split(':').map(Number), next = (h * 60 + m + 1) % 1440;
-  const time = [next / 60 | 0, next % 60].map((x) => String(x).padStart(2, '0')).join(':');
-  check('a reminder is kept', (await ask('reminders', { reminders: [{ text: 'قرص فشار', time }] })).status === 200);
-  const came = await until(() => top().startsWith(PKG), 80); let shows = '';
-  check('it comes at its time', came && await until(async () => (shows = (await screen()).text).includes('قرص فشار'), 5), `${top()} read: ${shows}`);
-  shot('reminder');
+  // ---- the clock: three hours ahead and back, and nothing else goes with it
+  const rest = async () => { const { theme, tiles, autoUpdate, vpn, clock } = await state(); return JSON.stringify([theme, tiles, autoUpdate, vpn, clock.zone, clock.offset, (await ask('reminders')).reminders]); };
+  const before = await rest(), off = async () => (await state()).clock.now - Date.now(), dated = () => Math.abs(Number(sh('date +%s')) * 1000 - Date.now());
+  const moved = await ask('clock', { now: Date.now() + 3 * 3600e3 });
+  check('a phone puts the clock three hours ahead', moved.status === 200 && Math.abs(await off() - 3 * 3600e3) < 5000, JSON.stringify([moved, await off()]));
+  check('and nothing else', await rest() === before, `${await rest()} / ${before}`);
+  await sleep(4000);                                      // the box's own clock goes after it where it may
+  await ask('clock', { now: Date.now() }); await until(async () => Math.abs(await off()) < 35000 && dated() < 35000, 10);
+  if (dated() > 35000) quiet(() => sh('cmd alarm set-time ' + Date.now()));
+  check('and back again', Math.abs(await off()) < 35000 && await rest() === before, `${await off()} ${await rest()}`);
+
+  // ---- reminders, over the same app: for this very minute, for the next, and when a phone asks
+  const { clock } = await state(), minute = Math.floor(clock.now / 60000 + clock.offset) % 1440, at = (m) => [m % 1440 / 60 | 0, m % 60].map((x) => String(x).padStart(2, '0')).join(':');
+  const EYE = 'قطره‌ی چشم', reminder = async (text) => (await ask('reminders')).reminders.find((r) => r.text === text) || {};
+  check('reminders are kept', (await ask('reminders', { reminders: [{ text: 'قرص فشار', time: at(minute), once: true }, { text: EYE, time: at(minute + 1) }] })).status === 200);
+  check('one for this very minute comes at once', await says('قرص فشار', 15)); shot('reminder');
   await ask('key', { key: 'ok' });
-  check('and the manager sees that it was seen', await until(async () => (await ask('reminders')).reminders[0].seen > 0, 10));
+  check('and the phones see that it was seen', await until(async () => { const r = await reminder('قرص فشار'); return r.once && r.shown && r.seen > 0; }, 10), JSON.stringify(await reminder('قرص فشار')));
+  await until(() => top().startsWith(app.pkg), 5);
+  check('the other comes at its time', await says(EYE, 90)); await ask('key', { key: 'ok' });
+  const once = await until(async () => { const r = await reminder(EYE); return r.seen > 0 && r; }, 10) || {}; await until(() => top().startsWith(app.pkg), 10);
+  const again = await ask('reminders/now', { id: once.id });
+  check('a phone shows it once more, this moment', again.status === 200 && await says(EYE, 10) && (await reminder(EYE)).seen === 0, JSON.stringify([again, await reminder(EYE)]));
+  await ask('key', { key: 'ok' }); check('and it is seen anew', await until(async () => (await reminder(EYE)).seen > once.seen, 10), JSON.stringify([once, await reminder(EYE)]));
+  await ask('reminders', { reminders: [] }); await cover(app.pkg);
 
   // ---- photos
   check('a photo is taken', (await ask('photo', fs.readFileSync(path.join(__dirname, 'photo.jpg')))).status === 200);
@@ -363,7 +413,13 @@ const socks = net.createServer((c) => {
   const outside = (await state()).away.url.replace(/\/$/, '').replace('10.0.2.2', '127.0.0.1');
   check('a paired phone reaches the box from outside', (await ask('state', null, outside)).owner === true);
   check('a stranger does not', (await ask('state', null, outside, 'x')).status === 401);
-  check('nobody pairs from outside', (await ask('pair', { code: '123456' }, outside)).status === 403);
+  const six = await ask('pair', { code: '123456' }, outside); check('six digits pair nobody from outside', six.status === 403 && /فقط در خانه/.test(six.error), JSON.stringify(six));
+  const far = await lookRaw(0, 0, outside); check('the TV\'s picture gets there as it is', far.raw && far.jpeg.length > 100 && jpegSize(far.jpeg), JSON.stringify({ ...far, jpeg: far.jpeg.length }));
+  const { code: invited } = await ask('invite', {}), second = await ask('pair', { code: invited, name: 'مامان' }, outside, '');
+  check('a phone in another city pairs by an invitation', /^[0-9a-f]{32}$/.test(invited) && second.status === 200 && second.token, JSON.stringify(second));
+  check('and that works once', (await ask('pair', { code: invited }, outside, '')).status === 403);
+  check('it may do all that the first may', (await ask('theme', { theme: 4 }, outside, second.token)).status === 200 && (await state()).theme === 4 && (await ask('devices', null, outside, second.token)).devices?.length === 2); await ask('theme', { theme: 9 });
+  const other = (await ask('devices')).devices.find((d) => !d.me); check('and be taken off by it', (await ask('devices/remove', { id: other?.id })).status === 200 && (await ask('state', null, outside, second.token)).status === 401);
   const link = await ask('links', { label: 'سلام', steps: [{ kind: 'message', value: 'سلام از شیراز' }], days: 1, once: true });
   check('a one-tap link says what it does', (await ask('go?c=' + link.code, null, outside, '')).label === 'سلام', JSON.stringify(link));
   check('and does it', (await ask('go', { c: link.code }, outside, '')).status === 200 && await until(async () => (await screen()).text.includes('سلام از شیراز')));
@@ -420,7 +476,7 @@ const socks = net.createServer((c) => {
   fs.writeFileSync(path.join(shots, `${sdk}-log-1.txt`), quiet(() => adb('logcat', '-d', '-t', '6000', '*:I')));
 
   // ---- a power cut
-  check('the manager can switch themes', (await ask('theme', { theme: 8 })).status === 200);
+  check('a phone can switch themes', (await ask('theme', { theme: 8 })).status === 200);
   adb('reboot'); await sleep(5000);
   adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240);
   forward();

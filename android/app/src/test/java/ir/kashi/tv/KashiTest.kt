@@ -18,7 +18,8 @@ import java.util.concurrent.TimeUnit
 
 class PairingTest {
     private var saved: String? = null
-    private fun pairing(stored: String? = null) = Pairing(stored, { saved = it }, { 1L })
+    private var now = 1L
+    private fun pairing(stored: String? = null) = Pairing(stored, { saved = it }, { now })
 
     @Test fun nothingPairsWhileTheTvShowsNoCode() {
         val p = pairing()
@@ -27,16 +28,13 @@ class PairingTest {
         assertNull(p.pair(code, "a"))
     }
 
-    @Test fun theFirstPhoneIsTheOwnerAndTheCodeWorksOnce() {
+    @Test fun theCodeWorksOnce() {
         val p = pairing()
         p.open(); val code = p.code.value!!
-        val t1 = p.pair(code, "صدرا")!!
-        assertTrue(p.device(t1)!!.owner)
+        val t = p.pair(code, "صدرا")!!
         assertNull(p.pair(code, "b"))
-        p.open()
-        assertFalse(p.device(p.pair(p.code.value!!, "مامان‌بزرگ")!!)!!.owner)
-        assertFalse(saved!!.contains(t1))                       // only the hash is kept
-        assertEquals("صدرا", pairing(saved).device(t1)!!.name)  // and it outlives a restart
+        assertFalse(saved!!.contains(t))                        // only the hash is kept
+        assertEquals("صدرا", pairing(saved).device(t)!!.name)   // and it outlives a restart
     }
 
     @Test fun fiveWrongGuessesChangeTheCode() {
@@ -47,16 +45,52 @@ class PairingTest {
         assertFalse(p.code.value == code && p.pair(code, "x") != null)
     }
 
-    @Test fun theOwnersPhoneComesBackAfterTheAddressChanged() {
+    @Test fun aPhoneIsRemovedByAnyOtherButNotByItself() {
         val p = pairing()
-        p.open(); val old = p.device(p.pair(p.code.value!!, "صدرا"))!!
-        p.open(); p.makeNextOwner()
-        val back = p.device(p.pair(p.code.value!!, "صدرا"))!!
-        assertTrue(back.owner)
-        assertFalse(p.remove(back.id, back))                    // not the phone in the hand
-        assertTrue(p.remove(old.id, back))
-        p.open()                                                // and it was for that one phone only
-        assertFalse(p.device(p.pair(p.code.value!!, "b"))!!.owner)
+        fun phone(name: String): Pairing.Device { p.open(); return p.device(p.pair(p.code.value!!, name))!! }
+        val a = phone("a"); val b = phone("b")
+        assertFalse(p.remove(b.id, b))
+        assertTrue(p.remove(a.id, b))
+        assertEquals(listOf(b), p.devices())
+    }
+
+    @Test fun thePhonesOfAnOlderVersionAreStillPaired() {
+        val token = "ab".repeat(32)
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString("") { "%02x".format(it) }
+        fun old(id: String, owner: Boolean, hash: String) = """{"id":"$id","name":"$id","owner":$owner,"hash":"$hash","since":5}"""
+        val p = pairing("[" + old("manager", true, "00") + "," + old("family", false, hash) + "]")
+        assertEquals("family", p.device(token)!!.id)
+        p.invite()                                              // written anew, and read again
+        assertEquals(listOf("manager", "family"), pairing(saved).devices().map { it.id })
+        assertTrue(pairing("what is this?").devices().isEmpty())
+    }
+
+    @Test fun anInvitationPairsOnePhoneWithinADay() {
+        val code = pairing().invite()
+        assertTrue(Pairing.isInvitation(code))
+        assertFalse(saved!!.contains(code))                     // it too is kept as its hash
+        val p = pairing(saved)                                  // and outlives a restart
+        val t = p.pair(code, "مامان")!!                         // the TV shows nothing
+        assertEquals("مامان", pairing(saved).device(t)!!.name)
+        assertNull(p.pair(code, "b")); assertNull(pairing(saved).pair(code, "b"))
+        val late = p.invite(); now += 86_400_001
+        assertNull(p.pair(late, "b"))
+    }
+
+    @Test fun onlySoManyInvitationsWaitAndTheOldestGoes() {
+        val p = pairing()
+        val codes = List(Pairing.MAX_INVITATIONS + 1) { p.invite() }
+        assertNull(p.pair(codes.first(), "a"))
+        for (c in codes.drop(1)) assertNotNull(p.pair(c, "a"))
+    }
+
+    @Test fun aWrongInvitationIsNoGuessAtTheTvsCode() {
+        val p = pairing()
+        p.open(); val code = p.code.value!!
+        repeat(Pairing.MAX_MISSES * 2) { assertNull(p.pair("0".repeat(32), "x")) }
+        assertNotNull(p.pair(p.invite(), "a"))
+        assertEquals(code, p.code.value)                        // it is still there for the phone before the TV
+        assertNotNull(p.pair(code, "b"))
     }
 }
 
@@ -132,7 +166,8 @@ class ApiTest {
         override fun vpnBypass(pkg: String, bypass: Boolean) {}
         override fun tiles() = emptyList<Tile>()
         override fun saveTiles(tiles: List<Tile>) {}
-        override fun message(from: String, text: String) { asked += "$from: $text" }
+        override fun message(from: String, text: String, ring: Boolean): String? = (if (tvFree) null else "روی تلویزیون نیامد").also { asked += "$from: $text" + if (ring) "!" else "" }
+        override fun remind(r: Reminders.Reminder): String? = null.also { asked += "remind ${r.text}" }
         override fun setup(what: String): String? = null
         override fun vpnUp(seconds: Int) = vpnWorks
         override fun install(url: String): String? = null
@@ -145,8 +180,12 @@ class ApiTest {
         override fun showPhotos(): String? = null
         override fun away(url: String, key: String): String? = null.also { asked += "away $url" }
         override fun clock() = 20_000L to 600
+        override fun setClock(now: Long?, zone: String?) = (zone != "Mars").also { asked += "clock $now $zone" }
+        override fun wifi() = JSONObject().put("on", true)
+        override fun joinWifi(ssid: String, pass: String): String? = null.also { asked += "wifi $ssid $pass" }
     }
     private var vpnWorks = true
+    private var tvFree = true
     private val pairing = Pairing(null, {})
     private val links = QuickLinks(null, {})
     private val api = Api(box, pairing, Reminders(null) {}, links)
@@ -162,38 +201,82 @@ class ApiTest {
         assertTrue(asked.isEmpty())
     }
 
-    @Test fun theFamilyCanTurnTheVpnOnAndOnlyTheOwnerOff() {
-        val owner = phone("صدرا"); val family = phone("مامان‌بزرگ")
-        assertEquals(200, post("/api/vpn", family, "on" to true))
-        assertEquals(403, post("/api/vpn", family, "on" to false))
-        assertEquals(200, post("/api/vpn", owner, "on" to false))
-        for (p in listOf("/api/tiles", "/api/vpn/import", "/api/vpn/bypass", "/api/setup", "/api/devices/remove", "/api/install", "/api/away", "/api/links", "/api/reminders", "/api/photo")) assertEquals(p, 403, post(p, family))
-        assertEquals(403, api.installFile(family, ByteArrayInputStream(ByteArray(3)), 3).status)
-        assertEquals(listOf("vpn true", "vpn false"), asked)
+    @Test fun everyPhoneMayDoEverything() {
+        val first = phone("صدرا"); val second = phone("مامان‌بزرگ")
+        fun get(path: String) = api.handle("GET", path, emptyMap(), second, ByteArray(0))
+        assertEquals(200, post("/api/vpn", second, "on" to false))
+        assertEquals(200, post("/api/update/auto", second, "on" to false))
+        assertEquals(200, api.installFile(second, ByteArrayInputStream(ByteArray(3)), 3).status)
+        assertEquals(401, api.installFile("guess", ByteArrayInputStream(ByteArray(3)), 3).status)
+        assertEquals(listOf("vpn false", "auto false", "install 3"), asked)
+        assertTrue(JSONObject(String(get("/api/state").body)).getBoolean("owner"))         // for the phone apps from before 0.4
+        for (p in listOf("photos", "reminders", "links", "devices", "wifi")) assertEquals(p, 200, get("/api/$p").status)
+        val phones = JSONObject(String(get("/api/devices").body)).getJSONArray("devices").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        assertEquals(listOf(false, true), phones.map { it.getBoolean("me") })
+        assertEquals(409, post("/api/devices/remove", second, "id" to phones[1].getString("id")))
+        assertEquals(200, post("/api/devices/remove", second, "id" to phones[0].getString("id")))
+        assertEquals(401, post("/api/key", first, "key" to "ok"))
     }
 
-    @Test fun theThemeIsSharedAndOnlyTheOwnerCanChangeIt() {
-        val owner = phone("صدرا"); val family = phone("خانواده")
+    @Test fun anyPhoneInvitesAnother() {
+        assertEquals(401, post("/api/invite", null))
+        val code = JSONObject(String(send("/api/invite", phone("a")).body)).getString("code")
+        val token = JSONObject(String(send("/api/pair", null, "code" to code, "name" to "b").body)).getString("token")
+        assertEquals(200, post("/api/invite", token))
+        assertEquals(403, post("/api/pair", null, "code" to code))
+    }
+
+    @Test fun aMessageThatDidNotComeIsNoDone() {
+        val t = phone("صدرا")
+        assertEquals(200, post("/api/message", t, "text" to "سلام", "ring" to true)); assertEquals("صدرا: سلام!", asked.last())
+        tvFree = false
+        assertEquals(409, post("/api/message", t, "text" to "سلام")); assertEquals("صدرا: سلام", asked.last())
+    }
+
+    @Test fun theClockAndTheWifi() {
+        val t = phone("a")
+        assertEquals(200, post("/api/clock", t, "now" to 1_800_000_000_000L)); assertEquals("clock 1800000000000 null", asked.last())
+        assertEquals(200, post("/api/clock", t, "zone" to "Asia/Tehran")); assertEquals("clock null Asia/Tehran", asked.last())
+        for (bad in listOf<Array<Pair<String, Any>>>(arrayOf(), arrayOf("now" to "10:00"), arrayOf("zone" to 3), arrayOf("zone" to "Mars"))) assertEquals(400, post("/api/clock", t, *bad))
+        asked.clear()
+        // 16 letters of two bytes each fill a name; a WPA key has 8 to 63
+        for ((ssid, pass) in listOf("خانه" to "", "ا".repeat(16) to "12345678", " a" to "x".repeat(63))) assertEquals(200, post("/api/wifi", t, "ssid" to ssid, "pass" to pass))
+        assertEquals("wifi  a " + "x".repeat(63), asked.last())
+        for ((ssid, pass) in listOf("" to "", "ا".repeat(17) to "", "a" to "1234567", "a" to "x".repeat(64))) assertEquals(400, post("/api/wifi", t, "ssid" to ssid, "pass" to pass))
+        assertEquals(3, asked.size)
+    }
+
+    @Test fun aReminderOnThisVeryMoment() {
+        val t = phone("a")
+        fun list() = JSONObject(String(api.handle("GET", "/api/reminders", emptyMap(), t, ByteArray(0)).body)).getJSONArray("reminders")
+        assertEquals(200, post("/api/reminders", t, "reminders" to JSONArray(listOf(JSONObject().put("text", "قرص").put("time", "09:00").put("once", true)))))
+        assertTrue(list().getJSONObject(0).getBoolean("once"))
+        assertFalse(list().getJSONObject(0).getBoolean("shown"))        // it is ten o'clock, and that is tomorrow's
+        assertEquals(200, post("/api/reminders/now", t, "id" to list().getJSONObject(0).getString("id"))); assertEquals("remind قرص", asked.last())
+        assertEquals(404, post("/api/reminders/now", t, "id" to "x"))
+    }
+
+    @Test fun theThemeIsSharedAndAnyPhoneCanChangeIt() {
+        val first = phone("صدرا"); val second = phone("خانواده")
         fun active(): Int {
-            val response = api.handle("GET", "/api/state", emptyMap(), family, ByteArray(0))
+            val response = api.handle("GET", "/api/state", emptyMap(), first, ByteArray(0))
             return JSONObject(String(response.body)).getInt("theme")
         }
         assertEquals(9, active())
         for (id in 9 downTo 1) {
-            assertEquals(200, post("/api/theme", owner, "theme" to id))
+            assertEquals(200, post("/api/theme", second, "theme" to id))
             assertEquals(id, active())
         }
         assertEquals(401, post("/api/theme", null, "theme" to 4))
-        assertEquals(403, post("/api/theme", family, "theme" to 4))
-        assertEquals(400, post("/api/theme", owner))
+        assertEquals(400, post("/api/theme", second))
         for (bad in listOf(0, -1, 10, 2.5, 4294967298L, "4", true, JSONObject.NULL)) {
-            assertEquals(400, post("/api/theme", owner, "theme" to bad))
+            assertEquals(400, post("/api/theme", second, "theme" to bad))
         }
         assertEquals(1, active())
     }
 
     @Test fun aFingerOnThePictureAndTheWaitForTheNextOne() {
-        val family = phone("مامان‌بزرگ").let { phone("b") }
+        val family = phone("مامان‌بزرگ")
         assertEquals(200, post("/api/tap", family, "x" to 0.5, "y" to 1))
         assertEquals(listOf("tap 0.5 1.0"), asked.toList())
         assertEquals(400, post("/api/tap", family, "x" to 1.5, "y" to 0))
@@ -207,7 +290,6 @@ class ApiTest {
         val end = raw.indexOf(10)
         assertEquals(8, JSONObject(String(raw, 0, end)).getInt("n"))
         assertArrayEquals(byteArrayOf(-1, 10, 7), raw.copyOfRange(end + 1, raw.size))
-        assertEquals(403, post("/api/update/auto", family, "on" to false))
     }
 
     @Test fun whatIsANewerVersion() {
@@ -218,14 +300,15 @@ class ApiTest {
     }
 
     @Test fun aOneTapLinkNeedsNoPhoneAndDoesOnlyItsOwn() {
-        val owner = phone("صدرا")
+        val phone = phone("صدرا")
         val steps = JSONArray(listOf(JSONObject().put("kind", "vpn"), JSONObject().put("kind", "message").put("value", "سلام")))
-        val r = api.handle("POST", "/api/links", emptyMap(), owner, JSONObject().put("label", "سلام").put("steps", steps).put("once", true).toString().toByteArray())
+        val r = api.handle("POST", "/api/links", emptyMap(), phone, JSONObject().put("label", "سلام").put("steps", steps).put("once", true).toString().toByteArray())
         val code = JSONObject(String(r.body)).getString("code")
         assertEquals(200, api.handle("GET", "/api/go", mapOf("c" to code), null, ByteArray(0)).status)
         assertTrue(asked.isEmpty())                                  // looking at it does nothing: messengers open links by themselves
         vpnWorks = false; assertEquals(409, post("/api/go", null, "c" to code)); assertEquals(listOf("vpn true"), asked)
-        vpnWorks = true; assertEquals(200, post("/api/go", null, "c" to code)); assertEquals("صدرا: سلام", asked.last())
+        vpnWorks = true; tvFree = false; assertEquals(409, post("/api/go", null, "c" to code))      // it did not come: the link still works
+        tvFree = true; assertEquals(200, post("/api/go", null, "c" to code)); assertEquals("صدرا: سلام", asked.last())
         assertEquals(404, post("/api/go", null, "c" to code))        // once
         assertEquals(404, post("/api/go", null, "c" to ""))
     }
@@ -272,17 +355,107 @@ class RemindersTest {
     private var saved: String? = null
     private fun one(time: String, text: String = "قرص", id: String = "") = JSONObject().put("time", time).put("text", text).put("id", id)
 
+    private fun Reminders.set(day: Long, minute: Int, vararg r: JSONObject) = assertTrue(put(JSONArray(r.toList()), day, minute))
+    /** What comes at that moment, as the box does it: due, and then on the TV. */
+    private fun Reminders.comes(day: Long, minute: Int): String? = due(day, minute)?.also { shown(it.id, day, minute, 0) }?.text
+    private fun Reminders.look(day: Long, minute: Int) = json(day, minute).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+
     @Test fun onceADayAtItsTime() {
         val r = Reminders(null) { saved = it }
-        assertTrue(r.put(JSONArray(listOf(one("09:00"), one("21:30", "قطره"))), 100, 600))     // it is ten o'clock
-        assertNull(r.due(100, 600))                                 // nine was an hour before this one was made
-        assertNull(r.due(100, 1289))
+        r.set(100, 600, one("09:00"), one("21:30", "قطره"))         // it is ten o'clock
+        assertNull(r.comes(100, 600))                               // nine was an hour before this one was made
+        assertFalse(r.look(100, 600)[0].getBoolean("shown"))        // and nobody says that it came
+        assertNull(r.comes(100, 1289))
         assertEquals("قطره", r.due(100, 1290)!!.text)
-        assertNull(r.due(100, 1291))
-        assertEquals("قرص", r.due(101, 540 + Reminders.LATE)!!.text)  // the box was off at nine
-        assertNull(r.due(102, 541 + Reminders.LATE))                // too late to be of use
-        r.seen(r.due(102, 1290)!!.id, 7)
-        assertEquals(7L, Reminders(saved) {}.json(102).getJSONObject(1).getLong("seen"))
+        assertFalse(r.look(100, 1290)[1].getBoolean("shown"))       // not on the TV yet: it stays due
+        assertEquals("قطره", r.comes(100, 1291)); assertNull(r.comes(100, 1291))
+        assertTrue(r.look(100, 1291)[1].getBoolean("shown"))
+        assertEquals("قرص", r.comes(101, 540 + Reminders.LATE))     // the box was off at nine
+        assertNull(r.comes(102, 541 + Reminders.LATE))              // too late to be of use
+        val id = r.due(102, 1290)!!.id; r.shown(id, 102, 1290, 5); r.seen(id, 102, 7)
+        val again = Reminders(saved) {}.look(102, 1300)[1]
+        assertEquals(7L, again.getLong("seen")); assertTrue(again.getBoolean("shown"))
+        assertEquals(0L, r.look(103, 5)[1].getLong("seen"))
+    }
+
+    @Test fun oneForThisMinuteComesAtOnce() {
+        val r = Reminders(null) {}
+        r.set(100, 600, one("10:00")); assertEquals("قرص", r.comes(100, 600)); assertNull(r.comes(100, 601))
+        assertEquals("قرص", r.comes(101, 600))
+        r.set(100, 601, one("10:00")); assertEquals("قرص", r.comes(100, 601))          // the minute ended on the way
+        r.set(100, 602, one("10:00")); assertNull(r.comes(100, 602)); assertEquals("قرص", r.comes(101, 600))
+        r.set(100, 0, one("23:59")); assertEquals("قرص", r.comes(100, 0)); assertEquals("قرص", r.comes(100, 1439))
+    }
+
+    @Test fun lateOverMidnight() {
+        val r = Reminders(null) {}
+        r.set(100, 600, one("23:30"))
+        assertEquals("قرص", r.comes(101, 15)); assertNull(r.comes(101, 16))             // the power was gone at half past eleven
+        assertEquals("قرص", r.comes(101, 1410))
+    }
+
+    @Test fun oneTimeOnly() {
+        val r = Reminders(null) { saved = it }
+        r.set(100, 600, one("11:00").put("once", true), one("12:00", "قطره"))
+        val shownThen = r.look(100, 600)
+        assertEquals("قرص", r.comes(100, 660))
+        assertEquals(2, r.look(100, 1439).size)                     // the phones see that day that it was seen
+        assertEquals(listOf("قطره"), r.look(101, 0).map { it.getString("text") })
+        assertNull(r.comes(101, 660))
+        r.set(101, 700, *shownThen.toTypedArray())                  // a phone that still has the old list in hand
+        assertEquals(listOf("قطره"), Reminders(saved) {}.look(101, 700).map { it.getString("text") })
+        r.set(101, 700, one("11:00").put("once", true))             // made at 11:40 for eleven: tomorrow, and still there then
+        assertEquals(1, r.look(102, 0).size); assertEquals("قرص", r.comes(102, 660)); assertEquals(0, r.look(103, 0).size)
+    }
+
+    @Test fun shownNowItKeepsTheTurnStillToCome() {
+        val r = Reminders(null) {}
+        r.set(100, 480, one("09:00"))
+        val id = r.look(100, 480)[0].getString("id")
+        r.shown(id, 100, 500, 50); r.seen(id, 100, 60)
+        r.look(100, 500)[0].let { assertTrue(it.getBoolean("shown")); assertEquals(60L, it.getLong("seen")) }
+        assertEquals("قرص", r.due(100, 540)!!.text)
+        r.shown(id, 100, 540, 70); assertEquals(0L, r.look(100, 540)[0].getLong("seen"))  // that «دیدم» was for the other
+        r.seen(id, 100, 80); r.shown(id, 100, 541, 75); assertEquals(80L, r.look(100, 541)[0].getLong("seen"))
+        assertNull(r.due(100, 541))
+        // asked for just as its time comes, that was its turn
+        r.shown(id, 101, 540, 90); assertNull(r.due(101, 540)); assertNotNull(r.due(102, 540))
+        assertNull(r.find("x")); assertEquals("قرص", r.find(id)!!.text)
+    }
+
+    @Test fun theClockIsPutRight() {
+        fun at(day: Long, minute: Int, vararg time: String) = Reminders(null) { saved = it }.also { r -> r.set(day, minute, *time.map { one(it, it) }.toTypedArray()) }
+        // back: what came today does not come again, on whatever day that is now
+        for ((day, minute) in listOf(100L to 510, 99L to 545, 70L to 545, 99L to 1430)) {
+            val r = at(100, 530, "09:00"); assertEquals("09:00", r.comes(100, 540))
+            assertNull("$day $minute", r.comes(day, minute))
+            if (day == 100L) assertNull(r.comes(100, 540))
+        }
+        // and what did not come yet still does: that same day, and all of it the next
+        val r = at(99, 0, "09:00", "12:00"); r.comes(99, 540); r.comes(99, 720); assertEquals("09:00", r.comes(100, 545))
+        assertNull(r.comes(70, 560)); assertEquals("12:00", r.comes(70, 720)); assertEquals("09:00", r.comes(71, 540))
+        // over a midnight only an hour away: its day keeps what it had
+        val m = at(100, 5, "00:10", "23:45"); assertEquals("00:10", m.comes(100, 10)); assertNull(m.comes(99, 1410))
+        assertEquals("23:45", m.comes(99, 1425)); assertNull(m.comes(100, 10))
+        // forward to another day loses nothing
+        val f = at(100, 530, "09:00", "21:00"); f.comes(100, 540)
+        assertEquals("09:00", f.comes(101, 545)); assertEquals("21:00", f.comes(101, 1260))
+        // the box was an hour and a half ahead: made "at ten" for nine o'clock, which is still to come
+        val w = at(100, 600, "09:00"); assertNull(w.comes(100, 510)); assertEquals("09:00", w.comes(100, 540))
+        // years ahead when it last came, and right only after a restart
+        val a = at(3_000, 530, "09:00"); a.comes(3_000, 540)
+        assertEquals("09:00", Reminders(saved) {}.comes(100, 540))
+    }
+
+    @Test fun theListOfAnOlderVersion() {
+        fun old(id: String, minute: Int, day: Long, seen: Long) = """{"id":"$id","text":"$id","minute":$minute,"day":$day,"seen":$seen}"""
+        val r = Reminders("[" + listOf(old("seen", 540, 100, 7), old("later", 550, 100, 0), old("new", 700, 0, 0)).joinToString(",") + "]") {}
+        val l = r.look(100, 600)
+        assertEquals(listOf("seen", "later", "new"), l.map { it.getString("id") })
+        assertEquals(listOf(true, false, false), l.map { it.getBoolean("shown") })     // made at ten for a time before: that never came
+        assertEquals(7L, l[0].getLong("seen")); assertFalse(l[0].getBoolean("once"))
+        assertNull(r.comes(100, 600)); assertEquals("new", r.comes(100, 700))
+        assertEquals("seen", r.comes(101, 545)); assertEquals("later", r.comes(101, 550))
     }
 
     @Test fun refusesWhatIsNotOne() {
@@ -294,17 +467,24 @@ class RemindersTest {
 }
 
 class AwayTest {
-    /** A relay with one request waiting. */
+    /** A relay with one request waiting. [raw]: whether it takes an answer as it is. */
     private class Relay : NanoHTTPD("127.0.0.1", 0) {
-        val answers = LinkedBlockingQueue<JSONObject>()
+        class Answer(val id: String, val status: Int, val type: String, val body: ByteArray, val raw: Boolean) { val json get() = JSONObject(String(body, Charsets.UTF_8)) }
+        val answers = LinkedBlockingQueue<Answer>()
         val asks = LinkedBlockingQueue<JSONObject>()
+        @Volatile var raw = false
         override fun serve(s: IHTTPSession): Response {
             val body = ByteArray(s.headers["content-length"]!!.toInt()).also { java.io.DataInputStream(s.inputStream).readFully(it) }
             if (s.headers["authorization"] != "Bearer key") return newFixedLengthResponse(Response.Status.UNAUTHORIZED, "text/plain", "")
             val out = when (s.uri) {
-                "/box/hello" -> JSONObject().put("box", Away.idOf(s.headers["x-box"]!!))
+                "/box/hello" -> JSONObject().put("box", Away.idOf(s.headers["x-box"]!!)).apply { if (raw) put("raw", true) }
                 "/box/poll" -> JSONObject().put("asks", JSONArray(listOfNotNull(asks.poll())))
-                else -> { answers.add(JSONObject(String(body, Charsets.UTF_8))); JSONObject() }
+                else -> {
+                    val id = s.headers["x-ask"]
+                    answers.add(if (id != null) Answer(id, s.headers["x-status"]!!.toInt(), s.headers["content-type"]!!, body, true)
+                    else JSONObject(String(body, Charsets.UTF_8)).let { Answer(it.getString("id"), it.getInt("status"), it.getString("type"), Base64.getDecoder().decode(it.getString("body")), false) })
+                    JSONObject()
+                }
             }
             return newFixedLengthResponse(Response.Status.OK, "application/json", out.toString())
         }
@@ -319,18 +499,28 @@ class AwayTest {
             val away = Away(api, "s".repeat(64)); val place = Away.Place("http://127.0.0.1:${relay.listeningPort}", "key")
             assertNull(away.check(place))
             assertNotNull(away.check(place.copy(key = "other")))
-            fun ask(id: String, method: String, path: String, token: String, body: JSONObject): JSONObject {
-                relay.asks.add(JSONObject().put("id", id).put("method", method).put("path", path).put("query", JSONObject()).put("token", token)
+            fun ask(id: String, method: String, path: String, token: String, body: JSONObject, query: JSONObject = JSONObject()): Relay.Answer {
+                relay.asks.add(JSONObject().put("id", id).put("method", method).put("path", path).put("query", query).put("token", token)
                     .put("body", Base64.getEncoder().encodeToString(body.toString().toByteArray())))
                 away.wait(place)
-                return relay.answers.poll(5, TimeUnit.SECONDS)!!
+                return relay.answers.poll(5, TimeUnit.SECONDS)!!.also { assertEquals(id, it.id) }
             }
-            assertEquals(403, ask("1", "POST", "/api/pair", "", JSONObject().put("code", code)).getInt("status"))   // only before the TV
-            val token = pairing.pair(code, "صدرا")!!
-            val r = ask("2", "POST", "/api/message", token, JSONObject().put("text", "سلام"))
-            assertEquals("2", r.getString("id")); assertEquals(200, r.getInt("status"))
-            assertEquals(401, ask("3", "GET", "/api/state", "guess", JSONObject()).getInt("status"))
+            // the TV's own digits only before the TV; an invitation from anywhere
+            for (no in listOf(code, "0".repeat(32))) assertEquals(403, ask("1", "POST", "/api/pair", "", JSONObject().put("code", no)).status)
+            val token = ask("2", "POST", "/api/pair", "", JSONObject().put("code", pairing.invite()).put("name", "صدرا")).json.getString("token")
+            assertEquals(200, ask("3", "POST", "/api/message", token, JSONObject().put("text", "سلام")).status)
+            assertEquals(401, ask("4", "GET", "/api/state", "guess", JSONObject()).status)
             assertTrue(away.up)
+            val look = JSONObject().put("raw", "1")
+            val packed = ask("5", "GET", "/api/screen", token, JSONObject(), look); assertFalse(packed.raw)
+            // a relay of 0.4 in its place: known by its next hello
+            relay.raw = true; away.up = false
+            val whole = ask("6", "GET", "/api/screen", token, JSONObject(), look); assertTrue(whole.raw)
+            assertArrayEquals(packed.body, whole.body); assertEquals("application/octet-stream", whole.type); assertEquals(200, whole.status)
+            val no = ask("7", "GET", "/api/nothing", token, JSONObject()); assertTrue(no.raw); assertEquals(404, no.status); assertTrue(no.json.has("error"))
+            // and an older one again
+            relay.raw = false; away.up = false
+            assertFalse(ask("8", "GET", "/api/state", token, JSONObject()).raw)
         } finally { relay.stop() }
     }
 

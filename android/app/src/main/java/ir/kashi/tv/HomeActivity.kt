@@ -91,6 +91,7 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.irnetfree.vpn.vpn.ConnState
 import com.irnetfree.vpn.vpn.VpnState
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Date
 import kotlinx.coroutines.delay
@@ -112,7 +113,7 @@ class HomeActivity : ComponentActivity() {
         askVpn(intent)
     }
 
-    /** The owner went out: Home leads past this screen then, and only opening Kashi itself ends that. */
+    /** Somebody went out: Home leads past this screen then, and only opening Kashi itself ends that. */
     private fun came(i: Intent) {
         if (!Kashi.left) return
         if (i.hasCategory(Intent.CATEGORY_HOME)) Kashi.of(this).box.leave(by = this)
@@ -205,8 +206,7 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
     val screen = LocalContext.current as ComponentActivity
     fun seen() {
         val m = Kashi.message.value ?: return
-        Kashi.message.value = null
-        m.reminder?.let { parts.reminders.seen(it, System.currentTimeMillis()) }
+        parts.box.seen(m)
         if (m.over && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
     }
 
@@ -296,12 +296,12 @@ private val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
                             Say(info, 19, Modifier.fillMaxWidth(), color = CREAM, center = true, lines = 2)
                         }
                     } else {
-                        if (id == 2 || compact) Clock(look.header, id)
+                        if (id == 2 || compact) Clock(parts.clock, look.header, id)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(painterResource(R.drawable.ic_kashi), null, Modifier.size(if (compact) 34.dp else 43.dp))
                             Say("کاشی", if (compact) 25 else 29, color = look.header, bold = true)
                         }
-                        if (id != 2 && !compact) Clock(look.header, id)
+                        if (id != 2 && !compact) Clock(parts.clock, look.header, id)
                     }
                 }
                 val isRow = look.layout == ArrangementKind.ROW
@@ -466,12 +466,14 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
     }
 }
 
-@Composable private fun Clock(color: Color, id: Int) {
-    val now by produceState(Date()) { while (true) { value = Date(); delay(10_000) } }
-    val (time, day) = remember {
+@Composable private fun Clock(clock: BoxClock, color: Color, id: Int) {
+    // the minute and the zone: one set from a phone shows at once, and nothing is drawn anew in between
+    val at by produceState(clock.ms() / 60_000 to clock.zone) { while (true) { delay(1_000); value = clock.ms() / 60_000 to clock.zone } }
+    val (time, day) = remember(at.second) {
         val fa = ULocale("fa_IR@calendar=persian")
-        listOf(DateFormat.getPatternInstance("Hm", fa), SimpleDateFormat("EEEE d MMMM", fa)).onEach { it.timeZone = zone() }
+        listOf(DateFormat.getPatternInstance("Hm", fa), SimpleDateFormat("EEEE d MMMM", fa)).onEach { it.timeZone = icu(at.second) }
     }
+    val now = Date(at.first * 60_000)
     val dayText = if (now.time >= BuildConfig.BUILT_AT) fa(day.format(now)) else ""
     if (id == 2 || id == 4 || id == 5) {
         Column(horizontalAlignment = if (id == 2) Alignment.Start else Alignment.End) {
@@ -486,7 +488,7 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
     }
 }
 
-private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.getTimeZone("GMT" + it.id) else TimeZone.getTimeZone(it.id) }
+private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneOffset) "GMT" + zone.id else zone.id)
 
 /** One plain sentence about the internet; nothing when all is well. */
 @Composable private fun statusLine(parts: Kashi.Parts): String {
@@ -505,16 +507,18 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
 
 @Composable private fun PairScreen(parts: Kashi.Parts, code: String) {
     val pairing = parts.pairing
-    val owner by pairing.ownerNext.collectAsState()
-    val address by produceState<String?>(null) { while (true) { value = withContext(Dispatchers.IO) { Link.homeAddress() }; delay(3_000) } }
-    val url = address?.let { "http://$it:${Kashi.PORT}/" }
+    // null: not looked yet; empty: the box has none
+    val address by produceState<String?>(null) { while (true) { value = withContext(Dispatchers.IO) { Link.homeAddress() ?: "" }; delay(3_000) } }
+    val alone = address == ""
+    val url = address?.takeIf { it.isNotEmpty() }?.let { "http://$it:${Kashi.PORT}/" }
+    var trouble by remember { mutableStateOf<String?>(null) }
     // the app, which opens on any network from then on; the box's own page where this home's internet does not reach it
     val here by produceState<String?>(null) { while (true) { value = withContext(Dispatchers.IO) { if (parts.link.site) parts.link.here() else null }; delay(1_000) } }
     Row(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Say("با گوشی این را اسکن کن", 38, bold = true)
+            Say(if (alone) "تلویزیون به شبکه وصل نیست" else "با گوشی این را اسکن کن", 38, bold = true)
             Spacer(Modifier.height(12.dp))
-            Say(if (url == null) "تلویزیون هنوز به وای‌فای یا کابل شبکه وصل نیست." else "دوربین گوشی را باز کن و روی مربع بگیر. گوشی باید به همین وای‌فای وصل باشد.", 24)
+            Say(trouble ?: if (alone) "کابل را وصل کن یا وای‌فای را تنظیم کن." else "دوربین گوشی را باز کن و روی مربع بگیر. گوشی باید به همین وای‌فای وصل باشد.", 24)
             if (url != null) {
                 Spacer(Modifier.height(20.dp))
                 Say("کد", 20)
@@ -523,13 +527,12 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
             }
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                BigButton("بستن") { pairing.close() }
-                BigButton(if (owner) "مدیر می‌شود ✓" else "این گوشی مدیر باشد", first = false) { pairing.makeNextOwner() }
+                BigButton("بستن", first = !alone) { pairing.close() }
+                BigButton("تنظیم وای‌فای", first = alone) { trouble = parts.box.setup("wifi") }
             }
         }
         Spacer(Modifier.width(40.dp))
-        val again = owner && pairing.devices().isNotEmpty()          // a phone that is paired already pairs once more, to be the manager
-        val qr = remember(url, code, here, again) { url?.let { qr(if (here != null) "${Link.SITE}#${if (again) "m" else ""}$code-$here" else "$it#$code") } }
+        val qr = remember(url, code, here) { url?.let { qr(if (here != null) "${Link.SITE}#$code-$here" else "$it#$code") } }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (qr != null) {
                 Image(qr.asImageBitmap(), "QR", Modifier.size(340.dp).clip(TV_SHAPE).background(Color.White).padding(10.dp), filterQuality = FilterQuality.None)
@@ -577,7 +580,7 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
 }
 
 @Composable private fun MessageScreen(m: Kashi.Message, onSeen: () -> Unit) {
-    if (m.reminder != null) LaunchedEffect(m) {
+    if (m.ring) LaunchedEffect(m) {
         val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() ?: return@LaunchedEffect
         try { while (true) { repeat(3) { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); delay(900) }; delay(180_000) } } finally { tone.release() }
     }
@@ -590,7 +593,7 @@ private fun zone(): TimeZone = Kashi.zone.let { if (it is ZoneOffset) TimeZone.g
     }
 }
 
-/** Light while it is the one OK presses. [first]: it is that one when the screen opens. */
+/** Light while it is the one OK presses. [first]: it is that one when the screen opens, or from the moment this is so. */
 @Composable private fun BigButton(label: String, first: Boolean = true, onClick: () -> Unit) {
     val look = LocalLook.current
     val me = remember { FocusRequester() }
