@@ -189,6 +189,10 @@ function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER, brid
     if (b.asks.length >= WAITING) return json(res, 503, { error: 'تلویزیون سرش شلوغ است، کمی صبر کن' });
     const body = await read(req, PHONE_BODY), query = Object.fromEntries(url.searchParams);
     if (name === 'api/line') {
+      // open to whoever knows the box's address here, and each makes the box write to where it is told
+      const from = who(req), calls = from && 'line ' + id + from;
+      if (tired(calls)) return json(res, 429, {});
+      wrong(calls);
       const line = JSON.parse(body.toString('utf8') || '{}').line;
       if (!bridge || !LINE.test(line)) return json(res, 404, {});
       if (!bridge.expect(line, id)) return json(res, 503, {});

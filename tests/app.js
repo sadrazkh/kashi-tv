@@ -23,9 +23,9 @@ class Tv {
   async square() { await this.tv({ key: 'home' }); if ((await this.tv()).code) await this.tv({ key: 'back' }); return `https://sadrazkh.github.io/kashi-tv/#${(await this.tv({ focus: 4 })).code}-${this.at}-${this.print}`; }
   async plug() {
     await this.start();
-    kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT: this.sim, HERE: `${this.at}-${this.print}`, SITE: app(), LINE: link ? `http://127.0.0.1:${this.sim + 2}` : '' }, stdio: 'ignore' }));
+    kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT: this.sim, HERE: `${this.at}-${this.print}`, SITE: app(), LINE: link ? `http://127.0.0.1:${this.sim + 5}` : '' }, stdio: 'ignore' }));
     // a phone from afar: the box's app hands its call to the link and its answer back (Link.kt)
-    if (link) this.calls = http.createServer((q, r) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { if (this.child.exitCode !== null) return r.end('{}'); this.child.stdout.once('data', (l) => r.end(l)); this.child.stdin.write(b + '\n'); }); }).listen(this.sim + 2);
+    if (link) this.calls = http.createServer((q, r) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { if (this.child.exitCode !== null) return r.end('{}'); this.child.stdout.once('data', (l) => r.end(l)); this.child.stdin.write(b + '\n'); }); }).listen(this.sim + 5);
     await until(() => this.tv());
   }
   async start() {

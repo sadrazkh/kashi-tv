@@ -1,6 +1,7 @@
 'use strict';
 // How the app reaches a TV: by the straight line at home (line.js), else by such a line from wherever the
-// phone is, that the owner's relay only introduces; and where a network lets neither through, by the relay itself. It knows every TV of this phone and speaks with the one that is open. app.js asks here for
+// phone is, that the owner's relay only introduces; and where a network lets neither through, by the relay
+// itself. It knows every TV of this phone and speaks with the one that is open. app.js asks here for
 // what the box's own page asks the box itself.
 window.way = new class {
   /** Ends when another TV is opened, and with it all that was going on with this one. */
@@ -45,7 +46,9 @@ window.way = new class {
     });
     // a line from afar may live on through a change of network, and the new one be the TV's own
     const moved = () => { this.#anew(); this.#homeAt = 0; };
-    window.addEventListener('online', moved); navigator.connection?.addEventListener?.('change', moved);
+    window.addEventListener('online', moved);
+    const net = navigator.connection; let kind = net?.type;           // it tells of every change of speed too
+    net?.addEventListener?.('change', () => { if (net.type !== kind) { kind = net.type; moved(); } });
   }
 
   /* ---------- the TVs of this phone ---------- */
@@ -183,8 +186,10 @@ window.way = new class {
     }
     if (!line && (this.#reaching || Date.now() >= this.#reachAt)) {
       this.away = true;
-      line = await Promise.race([this.#reach().catch(() => null), new Promise((r) => setTimeout(r, Math.max(0, this.#reachWait - Date.now())))]);
-      here.throwIfAborted(); opts.signal?.throwIfAborted();
+      // home may still answer, only late
+      const home = new Promise((r) => { this.#opening?.then(r, () => {}); }), far = this.#reach().catch(() => {});
+      await Promise.race([home, far, new Promise((r) => setTimeout(r, Math.max(0, this.#reachWait - Date.now())))]);
+      line = this.line?.up ? this.line : null; here.throwIfAborted(); opts.signal?.throwIfAborted();
     }
     if (!line) return this.#byRelay(relay, path, opts, here);
     if (line.far && path === 'state' && Date.now() >= this.#homeAt) { this.#homeAt = Date.now() + 60000; this.#dial().catch(() => {}); }

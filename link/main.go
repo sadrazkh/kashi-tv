@@ -388,11 +388,11 @@ func (s *server) knock(to []string) {
 			at = append(at, a)
 		}
 	}
-	for i := 0; i < 40 && len(at) > 0; i++ {
+	for i := 0; i < 8 && len(at) > 0; i++ { // one that gets through is enough
 		for _, a := range at {
 			_, _ = s.udp.WriteToUDPAddrPort([]byte{0}, a)
 		}
-		time.Sleep(250 * time.Millisecond)
+		time.Sleep(500 * time.Millisecond)
 	}
 }
 

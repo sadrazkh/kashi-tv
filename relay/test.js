@@ -236,6 +236,10 @@ test('a line: only by a good name, only where there is a bridge, and never too m
   const plain = await relay(t); await living(t, plain, () => [200, 'application/json', '{}']);
   assert.equal((await fetch(`${plain}/b/${ID}/line`)).status, 404); assert.equal(await ask(plain, NAME), 404);
   const name = (i) => 'kashi' + String(i).padStart(27, '0');
+  // nobody makes the box write into the world for long
+  const again = (from) => fetch(`${url}/b/${ID}/api/line`, { method: 'POST', headers: { 'X-Forwarded-For': from }, body: '{}' }).then((r) => r.status);
+  for (let i = 0; i < 100; i++) await again('203.0.113.5');
+  assert.equal(await again('203.0.113.5'), 429); assert.equal(await again('203.0.113.6'), 404);
   for (let i = 0; i < 17; i++) assert.equal(await ask(url, name(i)), 200);
   one.send(Buffer.from('kashi-join ' + name(0))); assert.equal(await one.next(), null);            // the oldest gave its place
   one.send(Buffer.from('kashi-join ' + name(16))); assert.ok(await one.next());
