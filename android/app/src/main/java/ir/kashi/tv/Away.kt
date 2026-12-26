@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
  * The phones' app only has itself introduced here ([line], Link.call), and then speaks with this box by a
  * line of its own that the relay cannot read.
  */
-class Away(private val api: Api, private val secret: String, private val line: (String, List<String>, String) -> List<String>? = { _, _, _ -> null }) {
+class Away(private val api: Api, private val secret: String, private val line: (String, String) -> List<String>? = { _, _ -> null }) {
     data class Place(val url: String, val key: String)
 
     /** Whether the last word with the relay went well. */
@@ -62,10 +62,10 @@ class Away(private val api: Api, private val secret: String, private val line: (
 
     /** Open to whoever knows this box's address at the relay: a line is nothing yet, each request on it brings its own key. */
     private fun introduce(p: Place, udp: String?, body: ByteArray): Api.Reply {
-        val o = JSONObject(String(body, Charsets.UTF_8)); val name = o.optString("line"); val to = o.optJSONArray("at") ?: JSONArray()
+        val name = JSONObject(String(body, Charsets.UTF_8)).optString("line")
         val port = udp?.toIntOrNull()?.takeIf { it in 1..65535 }
         val relay = InetAddress.getAllByName(URL(p.url).host).firstOrNull { it is Inet4Address }?.hostAddress
-        val at = if (port == null || relay == null || !LINE.matches(name)) null else line(name, (0 until minOf(to.length(), 4)).map(to::getString), "$relay:$port")
+        val at = if (port == null || relay == null || !LINE.matches(name)) null else line(name, "$relay:$port")
         return if (at == null) Api.error(409, "این راه آماده نیست") else Api.json(JSONObject().put("at", JSONArray(at)))
     }
 

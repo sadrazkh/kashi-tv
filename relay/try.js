@@ -41,7 +41,7 @@ async function carries(how, line) {
   const living = (async () => {
     while (on) for (const a of JSON.parse((await box('poll')).body).asks) answers.push((async () => {
       if (a.path === '/api/screen') { await sleep(1500); await box('answer', jpeg, { 'X-Ask': a.id, 'X-Status': '200', 'Content-Type': 'application/octet-stream' }); }
-      else await box('answer', JSON.stringify({ id: a.id, status: 200, type: 'application/json', body: Buffer.from('{"ok":true}').toString('base64') }));
+      else await box('answer', JSON.stringify({ id: a.id, status: 200, type: 'application/json', body: Buffer.from(JSON.stringify({ ok: true, udp: a.query.udp })).toString('base64') }));
     })().catch((e) => check(`${how}: the box answers`, false, e.message)));
   })().catch((e) => check(`${how}: the box waits`, false, e.message));
   await sleep(300);
@@ -50,7 +50,7 @@ async function carries(how, line) {
   check(`${how}: a key goes at once, a picture on its way or not`, pressed.status === 200 && ms < 1000, `${pressed.status} ${ms} ms`);
   const p = await picture;
   check(`${how}: the picture comes as it was sent`, p.status === 200 && p.type === 'application/octet-stream' && p.body.equals(jpeg) && p.ms < 2500, `${p.status} ${p.type} ${p.body.length} ${p.ms} ms`);
-  const { udp } = JSON.parse((await phone('line')).body); check(`${how}: phone and box can meet there`, udp === 443 && await seen(), udp);
+  const { udp } = JSON.parse((await phone('api/line', JSON.stringify({ line: 'kashi' + '0'.repeat(27) }))).body); check(`${how}: phone and box can meet there`, udp === '443' && await seen(), udp);
   check(`${how}: the phone's page is there`, String((await phone('')).body).includes('pairForm'));
   on = false; await phone('api/state'); await living;
   await Promise.all(answers);              // start.sh holds this process next, and one still on its way would be counted late

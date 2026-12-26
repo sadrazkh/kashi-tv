@@ -61,7 +61,8 @@ async function abroad(box, token) {
     const t = performance.now(); let line;
     try {
       line = await Line.open(box, 15); const ms = Math.round(performance.now() - t), auth = { Authorization: 'Bearer ' + token };
-      const how = await line.how(); out.push(['from afar, ' + way + ': the line opens', how === way, `${how} ${ms} ms`]);
+      let how; for (let i = 0; i < 50 && (how = await line.how()) !== way; i++) await new Promise((r) => setTimeout(r, 100));   // the bridge may answer first
+      out.push(['from afar, ' + way + ': the line opens', how === way, `${how} ${ms} ms`]);
       out.push([`from afar, ${way}: the box answers on it`, (await line.call('api/state', { headers: auth })).status === 200]);
       out.push([`from afar, ${way}: six digits pair nobody`, (await line.call('api/pair', { method: 'POST', body: '{"code":"123456"}' })).status === 403]);
       const at = performance.now(), sent = await line.call('api/install/file', { method: 'POST', headers: auth, body: new Blob([new Uint8Array(5e6)]) }); out.push([`from afar, ${way}: a file of 5 MB`, sent.status === 200, Math.round(performance.now() - at) + ' ms']);

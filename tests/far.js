@@ -79,7 +79,7 @@ async function phone(dir, print, away, invite, how) {
 
 async function world(link, dir) {
   const { createRelay, createBridge } = require('../relay/server.js'), bridge = createBridge(); let asks = [], bytes = 0, clear = false;
-  bridge.socket.on('message', (m) => { bytes += m.length; if (/Bearer|"t":"|api\/|لندن/.test(m.toString('utf8'))) clear = true; }).bind(UDP, WORLD);
+  bridge.socket.on('message', (m) => { bytes += m.length; if (/Bearer|"t":"|\/api\/|لندن/.test(m.toString('utf8'))) clear = true; }).bind(UDP, WORLD);
   createRelay({ key: KEY, web: path.join(root, 'web', 'remote'), bridge }).on('request', (q) => { if (q.url.startsWith('/b/') && q.method !== 'OPTIONS') asks.push([q.url.replace(/^\/b\/\w+\//, ''), q.headers.authorization || '']); }).listen(RELAY, WORLD);
   const ways = [
     ['two homes', 'straight', null],

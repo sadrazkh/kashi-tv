@@ -87,8 +87,8 @@ async function away(r) {
 const refuse = (status, error) => ({ status, out: { error } });
 const onlyAtHome = (path, sent) => path === '/api/pair' && !/"code":"[0-9a-f]{32}"/.test(sent) && refuse(403, 'وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود');
 /** A phone from afar wants a line. LINE: where the test that runs the real link (link/) hands it on. */
-async function introduce(r, udp, { line, at }) {
-  const said = process.env.LINE && await fetch(process.env.LINE, { method: 'POST', body: JSON.stringify({ line, to: at, via: `${new URL(r.url).hostname}:${udp}` }) }).then((x) => x.json());
+async function introduce(r, udp, { line }) {
+  const said = process.env.LINE && await fetch(process.env.LINE, { method: 'POST', body: JSON.stringify({ line, via: `${new URL(r.url).hostname}:${udp}` }) }).then((x) => x.json());
   return said?.at?.length ? { status: 200, out: { at: said.at } } : refuse(409, 'این راه آماده نیست');
 }
 const OK = { status: 200, out: { ok: true } };

@@ -528,20 +528,20 @@ class AwayTest {
         val relay = Relay().apply { start(5_000, true) }; val calls = mutableListOf<String>()
         try {
             val api = Api(ApiTest().box, Pairing(null, {}), Reminders(null) {}, QuickLinks(null, {}))
-            val place = Away.Place("http://127.0.0.1:${relay.listeningPort}", "key"); val name = "kashi" + "0a".repeat(13) + "z"
-            val away = Away(api, "s".repeat(64)) { line, to, via -> calls.add("$line $to $via"); if (to.isEmpty()) null else listOf("192.0.2.1:5", via) }
+            val place = Away.Place("http://127.0.0.1:${relay.listeningPort}", "key"); val name = "kashi" + "0a".repeat(13) + "z"; var full = false
+            val away = Away(api, "s".repeat(64)) { line, via -> calls.add("$line $via"); if (full) null else listOf("192.0.2.1:5", via) }
             fun ask(body: String, udp: String?, by: Away = away): Relay.Answer {
                 relay.asks.add(JSONObject().put("id", "1").put("method", "POST").put("path", "/api/line").put("token", "")
                     .put("query", JSONObject().apply { if (udp != null) put("udp", udp) }).put("body", Base64.getEncoder().encodeToString(body.toByteArray())))
                 by.wait(place)
                 return relay.answers.poll(5, TimeUnit.SECONDS)!!
             }
-            val good = """{"line":"$name","at":["198.51.100.7:9","198.51.100.8:9"]}"""
+            val good = """{"line":"$name"}"""
             val r = ask(good, "443"); assertEquals(200, r.status); assertEquals("""["192.0.2.1:5","127.0.0.1:443"]""", r.json.getJSONArray("at").toString())
-            assertEquals(listOf("$name [198.51.100.7:9, 198.51.100.8:9] 127.0.0.1:443"), calls)
+            assertEquals(listOf("$name 127.0.0.1:443"), calls)
             for (no in listOf(ask(good, null), ask(good, "0"), ask(good, "x"), ask("""{"line":"kashi x"}""", "443"), ask("{}", "443"))) assertEquals(409, no.status)
             assertEquals(1, calls.size)
-            assertEquals(409, ask("""{"line":"$name"}""", "443").status)                             // the link has no room
+            full = true; assertEquals(409, ask(good, "443").status)                                  // the link has no room
             assertEquals(409, ask(good, "443", Away(api, "s".repeat(64))).status)                    // or does not run
         } finally { relay.stop() }
     }

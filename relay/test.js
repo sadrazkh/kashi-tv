@@ -200,24 +200,25 @@ async function meeting(t) {
 test('a line: the phone is introduced, and what the two say is passed on and nothing else', async (t) => {
   const { url, port, ends: [phone, box_, other] } = await meeting(t), asked = [];
   await living(t, url, (a) => { asked.push(a); return [200, 'application/json', '{"at":["192.0.2.1:5"]}']; });
-  const at = await fetch(`${url}/b/${ID}/line`); assert.equal(at.headers.get('access-control-allow-origin'), '*'); assert.deepEqual(await at.json(), { udp: port });
+  // what comes to the box, without what the bridge tells it of the phone
+  const told = [], given = async () => { const m = await box_.next(); if (!String(m).startsWith('kashi-from ')) return m; told.push(String(m).slice(11)); return given(); };
   // before it is asked for, nobody is passed on
   phone.send(stun(1, 'early', NAME + ':x')); box_.send(Buffer.from('kashi-join ' + NAME)); assert.equal(await box_.next(), null);
 
-  const r = await fetch(`${url}/b/${ID}/api/line`, { method: 'POST', body: JSON.stringify({ line: NAME, at: ['198.51.100.7:9'] }) });
+  const r = await fetch(`${url}/b/${ID}/api/line`, { method: 'POST', body: JSON.stringify({ line: NAME }) });
   assert.deepEqual(await r.json(), { at: ['192.0.2.1:5'] }); assert.equal(asked[0].query.udp, String(port)); assert.equal(asked[0].token, '');
 
   box_.send(Buffer.from('kashi-join ' + NAME)); assert.equal(String(await box_.next()), 'kashi-here');
-  const knock = stun(1, 'one', NAME + ':x'); phone.send(knock); assert.deepEqual(await box_.next(), knock);
+  const knock = stun(1, 'one', NAME + ':x'); phone.send(knock); assert.deepEqual(await given(), knock);
   const yes = stun(0x101, 'one'); box_.send(yes); assert.deepEqual(await phone.next(), yes);
-  phone.send(DATA); assert.deepEqual(await box_.next(), DATA);
+  phone.send(DATA); assert.deepEqual(await given(), DATA); assert.deepEqual(told, ['127.0.0.1:' + phone.port]);
   box_.send(DATA); assert.deepEqual(await phone.next(), DATA);
-  other.send(DATA); assert.equal(await box_.next(), null);                       // a stranger's
+  other.send(DATA); assert.equal(await given(), null);                       // a stranger's
   // the same phone from another address: answered there, and moved only when it says so
-  const again = stun(1, 'two', NAME + ':x'); other.send(again); assert.deepEqual(await box_.next(), again);
+  const again = stun(1, 'two', NAME + ':x'); other.send(again); assert.deepEqual(await given(), again);
   box_.send(stun(0x101, 'two')); assert.deepEqual(await other.next(), stun(0x101, 'two'));
   box_.send(DATA); assert.deepEqual(await phone.next(), DATA);
-  other.send(stun(1, 'three', NAME + ':x', true)); await box_.next(); box_.send(DATA); assert.deepEqual(await other.next(), DATA);
+  other.send(stun(1, 'three', NAME + ':x', true)); await given(); box_.send(DATA); assert.deepEqual(await other.next(), DATA); assert.equal(told[1], '127.0.0.1:' + other.port);
 });
 
 test('a line: it tells each how it looks from outside', async (t) => {
@@ -230,11 +231,11 @@ test('a line: it tells each how it looks from outside', async (t) => {
 });
 
 test('a line: only by a good name, only where there is a bridge, and never too many', async (t) => {
-  const { url, ends: [one] } = await meeting(t), ask = (to, line) => fetch(`${to}/b/${ID}/api/line`, { method: 'POST', body: JSON.stringify({ line, at: [] }) }).then((r) => r.status);
+  const { url, ends: [one] } = await meeting(t), ask = (to, line) => fetch(`${to}/b/${ID}/api/line`, { method: 'POST', body: JSON.stringify({ line }) }).then((r) => r.status);
   await living(t, url, () => [200, 'application/json', '{"at":[]}']);
   for (const bad of [undefined, '', 'kashi', NAME + 'x', NAME.toUpperCase(), 5]) assert.equal(await ask(url, bad), 404);
   const plain = await relay(t); await living(t, plain, () => [200, 'application/json', '{}']);
-  assert.equal((await fetch(`${plain}/b/${ID}/line`)).status, 404); assert.equal(await ask(plain, NAME), 404);
+  assert.equal(await ask(plain, NAME), 404);
   const name = (i) => 'kashi' + String(i).padStart(27, '0');
   // nobody makes the box write into the world for long
   const again = (from) => fetch(`${url}/b/${ID}/api/line`, { method: 'POST', headers: { 'X-Forwarded-For': from }, body: '{}' }).then((r) => r.status);

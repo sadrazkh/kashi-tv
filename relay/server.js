@@ -59,7 +59,7 @@ function seenAs(m, from) {
 }
 
 /**
- * Where phone and box meet. It tells each how it looks from outside, and passes the datagrams of a line on
+ * Where phone and box meet. It tells the box how each of the two looks from outside, and passes the datagrams of a line on
  * from the one to the other: only of lines asked for over https a moment ago, and never to anybody else.
  */
 function createBridge() {
@@ -67,8 +67,10 @@ function createBridge() {
   const at = (a) => a.address + ':' + a.port, to = (a, m) => socket.send(m, a.port, a.address, () => {});
   /** Who writes from [a] is on this side of this line from now on. */
   function end(l, side, a) {
-    const k = at(a); ends.set(k, { l, side }); l.ends.delete(k); l.ends.add(k);
+    const k = at(a), was = ends.get(k), e = was?.l === l && was.side === side ? was : { l, side, told: 0 };
+    ends.set(k, e); l.ends.delete(k); l.ends.add(k);
     if (l.ends.size > 8) { const old = l.ends.values().next().value; l.ends.delete(old); if (ends.get(old)?.l === l) ends.delete(old); }
+    return e;
   }
   function drop(name) { const l = lines.get(name); lines.delete(name); for (const k of l.ends) if (ends.get(k)?.l === l) ends.delete(k); }
 
@@ -80,9 +82,13 @@ function createBridge() {
       l.seen = Date.now();
       // it may knock from two addresses at once: each is answered, and the one it chooses gets the rest
       if (!l.phone || s.chosen) l.phone = from;
-      end(l, 'phone', from);
+      const e = end(l, 'phone', from);
       l.asked.set(s.id, from); if (l.asked.size > 32) l.asked.delete(l.asked.keys().next().value);
-      if (l.box) to(l.box, m);
+      if (!l.box) return;
+      to(l.box, m);
+      // and how it looks from outside, for the box to write to: then its own modem lets this phone in. The phone is not
+      // told so by STUN: a browser throws away all else that comes from its STUN server's address, and the bridge is there
+      if (Date.now() - e.told >= 250) { e.told = Date.now(); to(l.box, Buffer.from('kashi-from ' + at(from))); }
       return;
     }
     const joins = m.length < 64 && /^kashi-join (\w+)$/.exec(m.toString('latin1'));
@@ -170,7 +176,6 @@ function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER, brid
   }
 
   async function fromPhone(req, res, id, name, url) {
-    if (name === 'line') { res.setHeader('Access-Control-Allow-Origin', '*'); return bridge ? json(res, 200, { udp: shown || bridge.socket.address().port }) : json(res, 404, {}); }
     if (!name.startsWith('api/')) {
       const file = name === '' ? 'index.html' : name === 'l' ? 'link.html' : name;
       if (!/^[a-z0-9_-]+(\.[a-z0-9]+)+$/.test(file) || !fs.existsSync(path.join(web, file))) return send(res, 404, 'text/plain', 'not found');

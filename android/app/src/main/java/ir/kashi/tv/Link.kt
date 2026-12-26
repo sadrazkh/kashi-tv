@@ -2,7 +2,6 @@ package ir.kashi.tv
 
 import android.content.Context
 import android.util.Log
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -31,14 +30,14 @@ class Link(private val ctx: Context) {
 
     /**
      * A phone that is not at home is about to open the line of this name: where it may knock, or null.
-     * [to]: how the phone looks from outside; [via]: where the relay takes datagrams.
+     * [via]: where the relay takes datagrams.
      */
-    fun call(line: String, to: List<String>, via: String): List<String>? {
+    fun call(line: String, via: String): List<String>? {
         val p = program ?: return null
         val said = CompletableFuture<List<String>>()
         if (calls.putIfAbsent(line, said) != null) return null
         return try {
-            say(p, JSONObject().put("line", line).put("to", JSONArray(to)).put("via", via).toString())
+            say(p, JSONObject().put("line", line).put("via", via).toString())
             said.get(4, TimeUnit.SECONDS).ifEmpty { null }
         } catch (e: Exception) { null } finally { calls.remove(line) }
     }

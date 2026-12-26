@@ -281,11 +281,10 @@ func (s *server) greet(b []byte, from path) {
 func goodName(s string) bool { return len(s) >= 24 && len(s) <= 64 && strings.HasPrefix(s, "kashi") }
 
 // call is a phone that is not at home, as the app tells of it: the name of the line it is about to open,
-// how it looks from outside, and where the relay takes datagrams. called is the answer: where to knock.
+// and where the relay takes datagrams. called is the answer: where to knock.
 type call struct {
-	Line string   `json:"line"`
-	To   []string `json:"to"`
-	Via  string   `json:"via"`
+	Line string `json:"line"`
+	Via  string `json:"via"`
 }
 type called struct {
 	Line string   `json:"line"`
@@ -310,7 +309,6 @@ func (s *server) call(q call) []string {
 	at := []string{}
 	if me, ok := s.outside(via); ok {
 		at = append(at, me.String())
-		go s.knock(q.To)
 	}
 	c, err := net.ListenUDP("udp4", nil)
 	if err != nil {
@@ -379,20 +377,11 @@ func (s *server) told(m *stun.Message) {
 	}
 }
 
-// knock writes to the phone, for this home's modem to let its answers in. To the internet only: nobody
-// makes this box write to what is beside it.
-func (s *server) knock(to []string) {
-	var at []netip.AddrPort
-	for _, t := range to {
-		if a, err := netip.ParseAddrPort(t); err == nil && a.Addr().Is4() && a.Addr().IsGlobalUnicast() && !home(a.Addr()) && len(at) < 4 {
-			at = append(at, a)
-		}
-	}
-	for i := 0; i < 8 && len(at) > 0; i++ { // one that gets through is enough
-		for _, a := range at {
-			_, _ = s.udp.WriteToUDPAddrPort([]byte{0}, a)
-		}
-		time.Sleep(500 * time.Millisecond)
+// knock writes to where the relay hears the phone from, for this home's modem to let it in; the phone goes on
+// asking, and so this does. To the internet only: nobody makes this box write to what is beside it.
+func (s *server) knock(phone string) {
+	if a, err := netip.ParseAddrPort(phone); err == nil && a.Addr().Is4() && a.Addr().IsGlobalUnicast() && !home(a.Addr()) {
+		_, _ = s.udp.WriteToUDPAddrPort([]byte{0}, a)
 	}
 }
 
@@ -412,6 +401,10 @@ func (s *server) bridge(name string, g *guest, c *net.UDPConn, via netip.AddrPor
 			}
 			if string(buf[:n]) == "kashi-here" {
 				joined.Store(true)
+				continue
+			}
+			if phone, ok := strings.CutPrefix(string(buf[:n]), "kashi-from "); ok {
+				s.knock(phone)
 				continue
 			}
 			s.hear(buf[:n], path{c, from})
