@@ -8,4 +8,4 @@ dependencyResolutionManagement {
 rootProject.name = "Kashi"
 include(":app", ":irnetfree", ":standin")
 // built by sound/fetch.sh
-if (file("sound/src/main/jni/ffmpeg/android-libs").isDirectory) include(":sound")
+if (file("sound/src/built").isFile) include(":sound")

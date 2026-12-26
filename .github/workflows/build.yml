@@ -64,9 +64,11 @@ jobs:
         with: { path: android/sound/src, key: "sound-${{ hashFiles('android/sound/fetch.sh') }}" }
       - name: Build the films' sound decoder
         if: steps.sound.outputs.cache-hit != 'true'
+        # what the rest has to say is worth hearing too; the check of the APKs fails without it
+        continue-on-error: true
         run: |
           set -o pipefail
-          bash android/sound/fetch.sh "$(dirname "$(command -v ndk-build)")" 2>&1 | tee "$RUNNER_TEMP/link.log"
+          bash android/sound/fetch.sh "$(dirname "$(command -v ndk-build)")" 2>&1 | tee "$RUNNER_TEMP/sound.log"
       - run: echo "ANDROID_NDK_PATH=$(dirname "$(command -v ndk-build)")" >> "$GITHUB_ENV"
 
       # a library's server that fails for a moment is no reason to publish nothing
@@ -162,6 +164,9 @@ jobs:
         if: failure()
         run: |
           say() { local t="${2//'%'/%25}"; echo "::error title=$1::${t//$'\n'/%0A}"; }
+          [ -f android/sound/src/built ] || say Sound "$(grep -nE 'error|Error|ERROR|not found|No such' "$RUNNER_TEMP/sound.log" | cut -c1-300 | tail -n 8 || true)
+          …
+          $(tail -c 1200 "$RUNNER_TEMP/sound.log")"
           [ -f "$RUNNER_TEMP/gradle.log" ] || { say Link "$(tail -c 6000 "$RUNNER_TEMP/link.log")"; exit 0; }
           say Gradle "$(grep -E -A4 '^e: |^\* What went wrong|FAILED$|error: ' "$RUNNER_TEMP/gradle.log" | head -c 12000 || true)"
 

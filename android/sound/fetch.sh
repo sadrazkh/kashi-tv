@@ -12,4 +12,5 @@ cp -r "$work/media/libraries/decoder_ffmpeg/src/main/java" "$work/media/librarie
 git clone -q --depth 1 --branch n6.0.1 https://github.com/FFmpeg/FFmpeg "$main/jni/ffmpeg"
 bash "$main/jni/build_ffmpeg.sh" "$main" "$ndk" linux-x86_64 26 ac3 eac3 dca mlp truehd mp3 aac alac flac vorbis opus
 rm -rf "$main/jni/ffmpeg/.git"
-test -f "$main/jni/ffmpeg/android-libs/arm64-v8a/libavcodec.a"
+for abi in arm64-v8a armeabi-v7a x86; do test -s "$main/jni/ffmpeg/android-libs/$abi/libavcodec.a"; done
+touch "$here/src/built"
