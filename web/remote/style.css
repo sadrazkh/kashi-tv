@@ -131,11 +131,17 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #allApps img { width: 50px; height: 50px; padding: 5px; object-fit: contain; } #allApps .installed { padding: 0; border-radius: 12px; }
 #allApps span { max-width: 100%; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #textForm button { min-height: 54px; }
+#qr { width: 100%; max-width: 480px; }
+#qrOpen { display: grid; place-content: center; padding: 8px 14px; text-align: center; text-decoration: none; overflow-wrap: anywhere; }
+#qrMore { display: flex; flex-wrap: wrap; gap: 8px; } #qrMore button { flex: 1; }
+#qr:not(.known) { gap: 6px; padding: 8px 10px; } #qr:not(.known) #qrText { display: none; }
+#qr:not(.known) #qrOpen { min-height: 44px; background: none; color: var(--gold); font-size: 1rem; }
 @media (max-height: 745px) {                          /* a small phone: the arrows beside their two buttons */
   #app.live #masthead { height: min(56.25vw, 34vh); }
   #app.live #keys { display: grid; grid-template-columns: minmax(0, 1fr) 118px; align-content: safe center; align-items: center; justify-items: center; gap: 12px; }
   #app.live #pad { width: min(100%, 33vh); }
   #app.live #actions { flex-direction: column; }
+  #app.live #qr { grid-column: 1 / -1; } #qr.known { gap: 8px; padding: 10px; } #qr .hint, #qrMore button { font-size: .8rem; line-height: 1.5; } #qr.known #qrOpen { min-height: 56px; font-size: 1.15rem; }
   #app.live #pad[hidden] + #actions, #app.live #textForm { grid-column: 1 / -1; flex-direction: row; }
 }
 @media (orientation: landscape) and (min-width: 500px) and (max-height: 625px) {   /* turned sideways: as large as it goes */
@@ -143,6 +149,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
   #app.live #masthead { grid-area: 2 / 1; height: auto; }
   #app.live #keys { grid-area: 3 / 1; display: grid; grid-template-columns: 1fr; padding: 8px 12px; }
   #app.live #pad { display: none; }
+  #app.live #qr { grid-template-columns: minmax(0, 1fr) auto; max-width: none; gap: 4px 10px; } #app.live #qrMore { grid-area: 1 / 2 / 3; flex-direction: column; } #app.live #qrOpen { min-height: 44px; padding: 4px 14px; }
   #app.live #actions { flex-direction: row; }
   #app.live #strip { grid-row: 2 / 4; }
   #app.live nav { grid-row: 4; }

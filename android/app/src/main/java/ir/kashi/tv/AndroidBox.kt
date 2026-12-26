@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -114,7 +115,10 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     /** Where one writes on the TV, as it was last seen; null: nowhere. */
     @Volatile private var field: JSONObject? = null
-    private fun fieldId(f: JSONObject? = field) = f?.toString().hashCode()              // 0: nowhere
+    /** Where the QR code on the TV leads to, while an app shows one; null: there is none. */
+    @Volatile private var qr: String? = null
+    /** One number for both, as the phones wait for another one; 0: neither. */
+    private fun fieldId(f: JSONObject? = field, q: String? = qr) = if (q == null) f?.toString().hashCode() else "$f $q".hashCode()
     private val looking = AtomicBoolean()
 
     /**
@@ -131,17 +135,51 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
                     Thread.sleep(300)
                     if (!parts.screen.wanted()) break
                     val f = find()
-                    if (fieldId(f) != fieldId()) { field = f; parts.screen.wake() }
+                    if (f?.toString() != field?.toString()) { field = f; parts.screen.wake() }
                 }
             } finally { looking.set(false) }
         }
     }
 
+    private val reading = AtomicBoolean()
+
+    /**
+     * An app's sign-in page stands still and is silent. While anything plays nothing is looked for: that is
+     * work a film needs the box for, and a code shown in a film is not one to sign in with.
+     */
+    private fun lookForQr() {
+        if (!reading.compareAndSet(false, true)) return
+        fun told(url: String?) { if (url != qr) { qr = url; parts.screen.wake() } }
+        thread(name = "qr") {
+            var last = 0L; var at = 0L; var missed = false          // the picture read last, and when
+            try {
+                while (true) {
+                    Thread.sleep(300)
+                    if (!parts.screen.wanted()) break
+                    val shot = parts.screen.now()
+                    if (shot?.jpeg == null || HomeActivity.live != null || audio.isMusicActive) { last = 0; told(null); continue }
+                    val t = SystemClock.uptimeMillis()
+                    // one that has come to rest, as it is the sharper one; where something always moves, now and then
+                    if (shot.n == last || (t - shot.at < 500 && t - at < 2_500)) continue
+                    at = t
+                    val url = read(shot.jpeg)
+                    if (url == null && qr != null && !missed) { missed = true; continue }   // once more: it may have been a poor picture
+                    missed = false; last = shot.n; told(url)
+                }
+            } finally { qr = null; reading.set(false) }
+        }
+    }
+    private fun read(jpeg: ByteArray): String? = runCatching {
+        val b = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+        val points = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        Qr.read(points, b.width, b.height)
+    }.getOrNull()
+
     override fun screen(after: Long, field: Int, ms: Long): Box.Look {
-        lookForField()
+        lookForField(); lookForQr()
         val shot = parts.screen.next(after, ms) { fieldId() != field }
-        val f = this.field
-        return Box.Look(JSONObject().put("n", shot?.n ?: after).put("field", f ?: JSONObject.NULL).put("fieldId", fieldId(f))
+        val f = this.field; val q = qr
+        return Box.Look(JSONObject().put("n", shot?.n ?: after).put("field", f ?: JSONObject.NULL).put("qr", q ?: JSONObject.NULL).put("fieldId", fieldId(f, q))
             .put("dark", shot != null && shot.jpeg == null), shot?.jpeg)
     }
 

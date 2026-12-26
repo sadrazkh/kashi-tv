@@ -14,7 +14,7 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | `POST /api/theme` | فیلد `theme` با عدد صحیح ۱ تا ۹ برای تلویزیون و همهٔ گوشی‌ها (پیش‌فرض ۹) | همه |
 | `POST /api/key` | `key`: `up down left right ok back home play volup voldown mute enter`؛ `enter` دکمه‌ی آخر کیبورد است و زیر اندروید ۱۱ «تنظیم خودکار» می‌خواهد | همه |
 | `POST /api/text` | `text`: همه‌ی نوشته‌ی جای نوشتن، نه فقط حرف تازه | همه |
-| `GET /api/screen?after=&field=&raw=1` | منتظر می‌ماند تا تصویر از شماره‌ی `after` یا جای نوشتن از `field` جلوتر برود (تا ۲۰ ثانیه) → `n`، `jpeg` (base64، خالی: عوض نشده)، `dark` (سیاه)، `field`: `{text, hint, password}` یا `null`، `fieldId`. با `raw=1` جواب `application/octet-stream` است: یک خط JSON با همین‌ها، بدون `jpeg`، بعد خود تصویر JPEG تا آخر (خالی: عوض نشده). باکس‌های قبل از `0.3.0` همیشه JSON می‌دهند | همه |
+| `GET /api/screen?after=&field=&raw=1` | منتظر می‌ماند تا تصویر از شماره‌ی `after` جلوتر برود یا جای نوشتن یا QR چیزی جز `field` باشد (تا ۲۰ ثانیه) → `n`، `jpeg` (base64، خالی: عوض نشده)، `dark` (سیاه)، `field`: `{text, hint, password}` یا `null`، `qr`: نشانی https داخل QR روی تلویزیون یا `null` (از `0.5.0`؛ فقط وقتی برنامه‌ی دیگری جلوست و چیزی پخش نمی‌شود)، `fieldId`: یک عدد برای هر دو، همان که در درخواست بعدی `field` می‌شود. با `raw=1` جواب `application/octet-stream` است: یک خط JSON با همین‌ها، بدون `jpeg`، بعد خود تصویر JPEG تا آخر (خالی: عوض نشده). باکس‌های قبل از `0.3.0` همیشه JSON می‌دهند | همه |
 | `POST /api/tap` | `x`, `y` از ۰ تا ۱، از گوشه‌ی بالا-چپ تلویزیون | همه |
 | `GET /api/apps`، `GET /api/icon?pkg=` | همه‌ی برنامه‌های باکس، به ترتیبی که روی تلویزیون است؛ و آیکون یکی‌شان | همه |
 | `POST /api/open` | `pkg` | همه |

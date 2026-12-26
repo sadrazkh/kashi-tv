@@ -136,7 +136,7 @@ async function look() {
       const r = await ask(`screen?after=${shot}&field=${fieldId}&raw=1`, null, 30, unpack);
       if (r.jpeg) { black = false; paint(r.jpeg); }
       else if (r.dark) { black = true; showLive(false); }
-      if (r.fieldId !== fieldId) drawField(r.field);
+      if (r.fieldId !== fieldId) { drawQr(r.qr); drawField(r.field); }
       shot = r.n; fieldId = r.fieldId;
       if (!state.screen) await nap(500);
     } catch { await nap(1500); }
@@ -199,10 +199,49 @@ let field = null, sending = false, unsent = null;
 function writing(open) {
   $('textForm').hidden = !open;
   $('write').setAttribute('aria-expanded', String(open));
-  $('pad').hidden = open;
+  arrange();
   if (open && !field) $('textSaid').textContent = 'اول روی تلویزیون برو روی جای نوشتن، بعد اینجا بنویس';
 }
 $('write').onclick = () => { writing($('textForm').hidden); if (!$('textForm').hidden) $('text').focus(); };
+
+/* ---------- a QR code on the TV: what it leads to is opened by the phone in the hand, and nobody has to scan it ---------- */
+/** Whose sign-in page an address is. The button names them, so it goes by their own host. */
+const SERVICES = [
+  ['یوتیوب', /^(yt\.be|(m\.|tv\.)?youtube\.com)\/(activate|tv|start|pair|link|device|signin|qr\/(activate|sign|log|link|pair))\b/],
+  ['گوگل', /^(google\.com\/device|accounts\.google\.com\/)/],
+  ['نتفلیکس', /^netflix\.com\/(\w\w(-\w\w)?\/)?(tv\d*|activate)\b/],
+  ['اسپاتیفای', /^(spotify\.com\/(\w\w(-\w\w)?\/)?pair\b|accounts\.spotify\.com\/)/],
+  ['توییچ', /^twitch\.tv\/activate\b/],
+  ['دیزنی پلاس', /^disneyplus\.com\/(\w\w(-\w\w)?\/)?(begin|activate)\b/],
+  ['پرایم ویدیو', /^(amazon|primevideo)\.com\/([\w-]+\/)?mytv\b/],
+  ['پلکس', /^(plex\.tv\/link|app\.plex\.tv\/auth)\b/]
+];
+let qr = null, qrAway = false;
+/** [url]: where the code on the TV leads to, as the box read it; null: there is none. Any other than a sign-in page is only offered, and a stranger's not to who has no use for more. */
+function drawQr(url) {
+  let to = null;
+  try { const u = new URL(url), at = u.hostname.replace(/^www\./, '') + u.pathname; if (u.protocol === 'https:') to = { url: u.href, host: u.hostname, who: SERVICES.find(([, is]) => is.test(at))?.[0] }; } catch { /* none */ }
+  if (to && !to.who && !settings() && !/(^|\.)(youtube\.com|yt\.be|google\.com)$/.test(to.host)) to = null;
+  if (to?.url === qr?.url) return;
+  qr = to; qrAway = false;
+  if (to) {
+    $('qr').classList.toggle('known', !!to.who);
+    $('qrOpen').href = to.url;
+    $('qrOpen').textContent = to.who ? `ورود به ${to.who} با این گوشی` : `باز کردن \u2068${to.host}\u2069 روی این گوشی`;
+    $('qrText').textContent = to.who ? 'فقط وقتی بزن که خودت روی تلویزیون ورود را زده‌ای. اگر کد خواست، کد روی تلویزیون را بنویس.'
+      + (navigator.standalone ? ' اگر حسابت آنجا باز نبود، نشانی را کپی کن و در Safari باز کن.' : '') : 'روی تلویزیون یک QR هست.';
+    $('qrAway').textContent = to.who ? 'نشان دادن دکمه‌ها' : 'نمی‌خواهم';
+    if (to.who) grow(false);
+  }
+  arrange();
+}
+/** What stands under the picture: writing before signing in, and that before the arrows. */
+function arrange() {
+  const write = !$('textForm').hidden, sign = !write && !!qr && !qrAway;
+  $('qr').hidden = !sign; $('pad').hidden = write || (sign && !!qr.who);
+}
+$('qrAway').onclick = () => { qrAway = true; arrange(); };
+$('qrCopy').onclick = async () => toast(await copy(qr.url) ? 'نشانی کپی شد' : qr.url);
 
 /** [now]: the place on the TV one can write in, as the box tells it; null: there is none. */
 function drawField(now) {
@@ -704,10 +743,13 @@ function drawLinks(links) {
 const quick = (code) => state.away.url + 'l#' + code;
 async function share(url) {
   if (navigator.share) { try { return await navigator.share({ url }); } catch (e) { if (e.name === 'AbortError') return; } }
-  // the page of the home network is plain http, where the clipboard is not given
-  const box = el('textarea', { value: url }); document.body.append(box); box.select();
+  toast(await copy(url) ? 'لینک کپی شد. برایش بفرست.' : url);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* the page of the home network is plain http, where the clipboard is not given */ }
+  const box = el('textarea', { value: text }); document.body.append(box); box.select();
   const done = document.execCommand('copy'); box.remove();
-  toast(done ? 'لینک کپی شد. برایش بفرست.' : url);
+  return done;
 }
 
 $('vpnScreen').onclick = () => tell('setup', { what: 'vpn' }, 'روی تلویزیون باز شد');
@@ -748,7 +790,7 @@ function another(seen) {
   for (const p of pictures.values()) p.then((src) => src && URL.revokeObjectURL(src));
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
-  drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; black = false; showLive(false);
+  drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets']) $(id).replaceChildren();
   if (state) { drawTheme(); drawTiles(); }

@@ -1,13 +1,13 @@
 'use strict';
 // The real app on a real Android (CI: an Android TV emulator), driven as a phone would:
-//   node tests/device.js <apk> [folder for screenshots]
+//   node tests/device.js <apk> [folder for screenshots] [android/standin's APK]
 // adb must see exactly one device. The runner is 10.0.2.2 to an emulator: the VPN's far end (a small
 // SOCKS server) and the relay of another city run here.
 const { execFile, execFileSync } = require('child_process');
 const fs = require('fs'), net = require('net'), path = require('path'), dgram = require('dgram'), http = require('http'), os = require('os');
 const { createRelay } = require('../relay/server.js');
-const { browser } = require('./chrome.js');
-const [apk, shots = 'shots'] = process.argv.slice(2);
+const { browser } = require('./chrome.js'), { qr } = require('./qr.js');
+const [apk, shots = 'shots', standin] = process.argv.slice(2);
 fs.mkdirSync(shots, { recursive: true });
 const PKG = 'ir.kashi.tv', KEYS = `${PKG}/${PKG}.RemoteKeys`;
 const BOX = 'http://127.0.0.1:18765';          // through adb
@@ -346,6 +346,21 @@ const socks = net.createServer((c) => {
   check('nobody writes where there is no place for it', (await ask('text', { text: 'x' })).status === 409 && (await look()).field === null);
   check('a finger beside the TV is refused', (await ask('tap', { x: 1.2, y: 0.5 })).status === 400);
   await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
+
+  // ---- another app's sign-in page: the phone is told where its QR code leads to
+  if (standin) {
+    adb('install', '-r', standin);
+    const SIGN = 'https://yt.be/activate?c=ABCD-EFGH', rows = qr(SIGN).flat().map(Number).join('');
+    const page = async (...extra) => { sh(`am start -f 0x10008000 -n ir.kashi.standin/.SignIn --es rows ${rows} ${extra.join(' ')}`); await until(() => top().startsWith('ir.kashi.standin'), 10); return Date.now(); };
+    let seen = null; const told = (url, seconds) => until(async () => (seen = await lookRaw()).qr === url, seconds), more = () => JSON.stringify({ ...seen, jpeg: seen?.jpeg.length }) + top();
+    await lookRaw(); let t = await page();
+    if (check('a QR code on the TV is told to the phone', await told(SIGN, 15), more())) note(`a QR code was read within ${Date.now() - t} ms`);
+    shot('sign-in'); check('and a waiting phone has another number for it', seen.fieldId !== 0);
+    await ask('key', { key: 'home' }); check('and it goes with the page', await told(null, 10), more());
+    t = await page('--ez moves true'); if (check('so is one beside something that never rests', await told(SIGN, 15), more())) note(`beside something that moves it took ${Date.now() - t} ms`);
+    await page('--ez plays true'); await told(null, 5); check('one in a film is not', !await told(SIGN, 6), more());
+    await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG)); quiet(() => adb('uninstall', 'ir.kashi.standin'));
+  }
 
   // ---- the straight line, as the phones' app takes it
   const me = (await until(async () => { const a = (await state()).app; return a?.here && a; }, 10)) || {}, print = (me.here || '').split('-')[1] || '';

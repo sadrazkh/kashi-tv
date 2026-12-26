@@ -79,10 +79,12 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          gradle --no-daemon :app:assembleRelease -Pabi=x86 2>&1 | tee "$RUNNER_TEMP/gradle.log"
-          mv app/build/outputs/apk/release/app-x86-release.apk "$RUNNER_TEMP/kashi-x86.apk"
+          gradle --no-daemon :app:assembleRelease :standin:assembleDebug -Pabi=x86 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          mkdir "$RUNNER_TEMP/test"
+          mv app/build/outputs/apk/release/app-x86-release.apk "$RUNNER_TEMP/test/kashi-x86.apk"
+          mv standin/build/outputs/apk/debug/standin-debug.apk "$RUNNER_TEMP/test/standin.apk"
       - uses: actions/upload-artifact@v4
-        with: { name: test-apk, path: '${{ runner.temp }}/kashi-x86.apk', retention-days: 3 }
+        with: { name: test-apk, path: '${{ runner.temp }}/test', if-no-files-found: error, retention-days: 3 }
 
       - name: The signing key
         id: key
@@ -254,7 +256,7 @@ jobs:
           profile: tv_1080p
           ram-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: node tests/device.js kashi-x86.apk shots
+          script: node tests/device.js kashi-x86.apk shots standin.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'shots-${{ matrix.api }}', path: shots, retention-days: 7, if-no-files-found: ignore }

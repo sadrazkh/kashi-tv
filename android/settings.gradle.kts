@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "Kashi"
-include(":app", ":irnetfree")
+include(":app", ":irnetfree", ":standin")

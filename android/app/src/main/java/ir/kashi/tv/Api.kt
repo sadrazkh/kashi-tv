@@ -15,9 +15,9 @@ interface Box {
     fun type(text: String): Boolean
     /** A finger on the TV's picture, at this part of its width and height. */
     fun tap(x: Double, y: Double): Boolean
-    /** Waits up to [ms] for a picture of the TV after number [after], or for another place to write in than [field] is the number of. */
+    /** Waits up to [ms] for a picture of the TV after number [after], or for another place to write in or another QR code than [field] is the number of. */
     fun screen(after: Long, field: Int, ms: Long): Look
-    /** [about]: its number and the place to write in; [jpeg]: null when there is no new one to see. */
+    /** [about]: its number, the place to write in and where a QR code on it leads to; [jpeg]: null when there is no new one to see. */
     class Look(val about: JSONObject, val jpeg: ByteArray?)
     fun apps(): JSONArray
     fun icon(pkg: String): ByteArray?

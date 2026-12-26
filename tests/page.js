@@ -4,7 +4,7 @@
 //   node tests/page.js --pictures   and the README's pictures, taken again
 const { spawn } = require('child_process'), fs = require('fs'), path = require('path');
 const { browser, check, done, sleep, until } = require('./chrome.js');
-const { createRelay } = require('../relay/server.js');
+const { createRelay } = require('../relay/server.js'), { qr } = require('./qr.js');
 const root = path.join(__dirname, '..'), images = process.argv.includes('--pictures') ? path.join(root, 'docs', 'images') : null;
 const PORT = 8791, DEBUG = 9391, RELAY = 8792, KEY = 'a-key-for-this-test', HERE = '192.168.1.5-' + 'ab'.repeat(32), SITE = 'https://example.org/kashi-tv/';
 const BOX = `http://localhost:${PORT}`;
@@ -234,6 +234,34 @@ const kids = []; let relay, chrome;
   await set({ field: { id: 6, text: '', hint: '', password: true } });
   check('a password is not read out', await I.sees(`document.getElementById('text').type === 'password'`)); await set({ field: null });
   check('and it closes when the TV is elsewhere', await I.sees(`document.getElementById('textForm').hidden`));
+  // ---- a sign-in page's QR code on the TV
+  const ACT = 'https://yt.be/activate?c=ABCD-EFGH', card = () => I.js(`(() => { const q = (i) => document.getElementById(i); return { there: !q('qr').hidden, says: q('qrOpen').textContent, to: q('qrOpen').href, arrows: !q('pad').hidden, away: q('qrAway').textContent }; })()`);
+  const D = await page(960, 540, 1, false, 'data:text/html,');
+  await D.js(`document.body.style = 'margin:0;height:100vh;background:#20242b;color:#fff;font:700 34px sans-serif;display:flex;align-items:center;justify-content:center;gap:70px'; document.body.innerHTML = '<div>Sign in with your phone<p style="font-size:52px;letter-spacing:4px">ABCD-EFGH</p></div><svg viewBox="-4 -4 49 49" width="300" style="background:#fff"><path d="${qr(ACT).flatMap((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ''))).join('')}"/></svg>'`);
+  const still = (await D.cdp('Page.captureScreenshot', { format: 'png' })).result.data; await D.close();
+  await I.press('#grow'); await set({ still, qr: ACT });
+  check('a sign-in page on the TV is a button on the phone', await I.sees(`!document.getElementById('qr').hidden && document.getElementById('pad').hidden && !document.getElementById('app').classList.contains('full')`) && (({ says, to }) => says === 'ورود به یوتیوب با این گوشی' && to === ACT)(await card()), JSON.stringify(await card()));
+  check('and a link of its own, that tells nobody where it was', await I.js(`(({ target, rel }) => target === '_blank' && /noopener/.test(rel) && /noreferrer/.test(rel))(document.getElementById('qrOpen'))`));
+  await I.sees(`document.getElementById('live').dataset.drawn > 0`); await sleep(400); await I.shot('phone-signin.png');
+  for (const [w, h] of [[375, 548], [320, 568], [844, 390], [667, 331]]) {
+    await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150);
+    await I.js(`document.getElementById('keys').scrollTop = 0`); await I.shot(`signin-${w}x${h}.png`, process.env.SHOTS);
+    check(`it can be reached on a ${w}×${h} screen`, await I.js(`['qrOpen', 'back'].every((i) => { const e = document.getElementById(i); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return r.height >= 40 && r.left > -1 && r.right < innerWidth + 1 && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })`));
+  }
+  await I.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await I.press('#qrAway'); check('the arrows can be had back beside it', (({ there, arrows }) => !there && arrows)(await card()));
+  await set({ qr: null }); await sleep(400); await set({ qr: ACT }); await I.sees(`!document.getElementById('qr').hidden`);
+  await set({ field: { id: 7, text: '', hint: 'ایمیل', password: false } }); check('writing comes before it', await I.sees(`document.getElementById('qr').hidden && !document.getElementById('textForm').hidden`));
+  await set({ field: null }); check('and it is back after that', await I.sees(`!document.getElementById('qr').hidden && document.getElementById('textForm').hidden`));
+  await set({ qr: null }); check('and it goes with the page on the TV', await I.sees(`document.getElementById('qr').hidden && !document.getElementById('pad').hidden`));
+  // whose page it is goes by the address alone
+  const named = async (url) => { await I.js(`drawQr(${JSON.stringify(url)})`); const c = await card(); return c.there ? c.says.replace(/[\u2068\u2069]/g, '') : null; };
+  for (const [url, says] of [['https://www.youtube.com/activate?user_code=AB', 'ورود به یوتیوب با این گوشی'], ['https://www.google.com/device', 'ورود به گوگل با این گوشی'], ['https://accounts.google.com/o/oauth2/device', 'ورود به گوگل با این گوشی'], ['https://www.netflix.com/tv8', 'ورود به نتفلیکس با این گوشی'],
+    ['https://www.youtube.com/qr/tv-devices', 'باز کردن www.youtube.com روی این گوشی'], ['https://www.youtube.com/watch?v=x', 'باز کردن www.youtube.com روی این گوشی'], ['https://yt.be.example.com/activate', 'باز کردن yt.be.example.com روی این گوشی'], ['https://yt.be@example.com/activate', 'باز کردن example.com روی این گوشی'], ['https://example.com/youtube.com/activate', 'باز کردن example.com روی این گوشی'],
+    ['http://yt.be/activate', null], ['javascript:alert(1)', null], ['WIFI:S:x;;', null], [null, null]]) { const got = await named(url); check(`${url} → ${says}`, got === says, got); }
+  await named('https://example.com/x'); check('any other code leaves the arrows where they are', (await card()).arrows && (await card()).away === 'نمی‌خواهم'); await I.shot('qr-other.png', process.env.SHOTS);
+  await I.js(`localStorage.setItem('kashi-plain', '1')`); check('and is not shown where the settings are hidden', await named('https://example.com/y') === null && await named('https://www.youtube.com/x') !== null && await named(ACT) === 'ورود به یوتیوب با این گوشی');
+  await I.js(`localStorage.removeItem('kashi-plain'); drawQr(null)`); await set({ still: null });
   await I.js(`go('more')`); await I.press('#autoUpdate'); check('the nightly update is turned off', await until(async () => (await tv()).autoUpdate === false));
   await I.js(`document.getElementById('leaving').open = true`);
   await I.press('#leave'); check('the box\'s own home screen is one press away', await until(async () => (await tv()).showing === 'صفحه‌ی خود باکس'));

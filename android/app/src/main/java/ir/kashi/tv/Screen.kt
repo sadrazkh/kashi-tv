@@ -38,7 +38,7 @@ import kotlin.concurrent.thread
  */
 class Screen(private val ctx: Context, private val shell: ShellKeys) {
     /** [jpeg] is null for a picture that is all black: a film Android shows to nobody else, or a TV at rest. */
-    class Shot(val n: Long, val jpeg: ByteArray?)
+    class Shot(val n: Long, val jpeg: ByteArray?) { val at = SystemClock.uptimeMillis() }
 
     private val lock = Object()
     private var shot: Shot? = null
@@ -66,6 +66,9 @@ class Screen(private val ctx: Context, private val shell: ShellKeys) {
             }
         }
     }
+
+    /** The picture the phones have now. */
+    fun now(): Shot? = synchronized(lock) { shot }
 
     /** What somebody waits for beside a picture may have come. */
     fun wake() = synchronized(lock) { lock.notifyAll() }

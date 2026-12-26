@@ -19,7 +19,7 @@ const box = {
   photos: [], reminders: [{ id: 'r1', text: 'قرص فشار', time: '09:00', once: false, shown: true, seen: new Date().setHours(9, 4) }], links: [], install: '', relay: null, relayUp: false, setup: process.env.FRESH !== '1',
   phones: [], invites: [], code: null, misses: 0, showing: null, message: null, focus: 0, last: '', volume: 8, muted: false, name: 'شبیه‌ساز',
   vpn: { wanted: true, state: 'connected', label: 'آلمان ۲', error: '', config: true, allowed: true }, keys: process.env.FRESH !== '1', home: process.env.FRESH !== '1', network: true,
-  field: null, tapped: null, all: false, autoUpdate: true, version: '0.4.0', changed: 1,
+  field: null, qr: null, still: null, tapped: null, all: false, autoUpdate: true, version: '0.4.0', changed: 1,
   old: false,                                              // a box from before 0.3: no clock, no Wi-Fi, an owner, the picture in JSON
   deaf: false,                                             // nothing can be shown over what the TV plays
   slow: 0, zone: Intl.DateTimeFormat().resolvedOptions().timeZone,                    // the clock: how far it is from the right time, in ms
@@ -205,18 +205,19 @@ async function join({ ssid, pass }) {
 
 /** The TV's picture: here one of the themes' own, and black while a film plays. Held until something is another. */
 async function picture(q) {
-  const look = () => { const { code, showing, message, focus, theme, field, dark, all } = box; return JSON.stringify([code, showing, message, focus, theme, field, dark, all]); };
+  const look = () => { const { code, showing, message, focus, theme, field, dark, all, still } = box; return JSON.stringify([code, showing, message, focus, theme, field, dark, all, still?.length]); };
   // as Api.kt: one line about it, then the picture; and the way of a box from before 0.3
   const told = (about, jpeg) => box.old || q.get('raw') !== '1' ? { status: 200, out: { ...about, jpeg: jpeg ? jpeg.toString('base64') : '' } }
     : { status: 200, type: 'application/octet-stream', raw: Buffer.concat([Buffer.from(JSON.stringify(about) + '\n'), jpeg || Buffer.alloc(0)]) };
+  const id = () => (box.field ? box.field.id || 1 : 0) + (box.qr && !box.old ? 1000 + crypto.createHash('md5').update(box.qr).digest().readUInt16BE() : 0);
+  const about = () => ({ n: box.changed, field: box.field, ...(box.old ? {} : { qr: box.qr }), fieldId: id(), dark: !!box.dark });
   for (let i = 0; i < 80; i++) {
     const now = look(); if (now !== box.seen) { box.seen = now; box.changed++; }
-    const id = box.field ? box.field.id || 1 : 0;
-    if (box.changed !== Number(q.get('after')) || id !== Number(q.get('field'))) return told({ n: box.changed, field: box.field, fieldId: id, dark: !!box.dark },
-      !box.dark && fs.readFileSync(box.theme === 9 ? path.join(__dirname, '../docs/images/tv-home.png') : path.join(WEB, `theme-${box.theme === 1 ? 9 : box.theme}.webp`)));
+    if (box.changed !== Number(q.get('after')) || id() !== Number(q.get('field'))) return told(about(),
+      !box.dark && box.still ? Buffer.from(box.still, 'base64') : !box.dark && fs.readFileSync(box.theme === 9 ? path.join(__dirname, '../docs/images/tv-home.png') : path.join(WEB, `theme-${box.theme === 1 ? 9 : box.theme}.webp`)));
     await new Promise((r) => setTimeout(r, 100));
   }
-  return told({ n: box.changed, field: box.field, fieldId: box.field ? box.field.id || 1 : 0, dark: !!box.dark });
+  return told(about());
 }
 
 /** Respect the TV's RTL layout. The pairing button and the one with every app follow the tiles: in a row of their own, unless all are in one. */
@@ -266,7 +267,7 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/sim/icon') return send(200, 'image/svg+xml', icon(url.searchParams.get('pkg')) || '');
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup']) if (k in o) box[k] = o[k]; for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup']) if (k in o) box[k] = o[k]; for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
         if (o.clock) box.slow += Date.parse(wall().slice(0, 11) + o.clock + 'Z') - Date.parse(wall() + 'Z'); }                    // «07:45»: what it shows from now on
       const { code, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate, slow, zone } = box;
       return send(200, 'application/json', JSON.stringify({ code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid }));
