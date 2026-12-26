@@ -10,7 +10,10 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86") }
     }
     // the one FFmpeg was built with
-    System.getenv("ANDROID_NDK_PATH")?.takeIf { it.isNotBlank() }?.let { ndkPath = it }
+    System.getenv("ANDROID_NDK_PATH")?.takeIf { it.isNotBlank() }?.let { ndk ->
+        ndkPath = ndk
+        ndkVersion = file("$ndk/source.properties").readLines().first { it.startsWith("Pkg.Revision") }.substringAfter('=').trim()
+    }
     externalNativeBuild { cmake { path = file("src/main/jni/CMakeLists.txt"); version = "3.22.1+" } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
