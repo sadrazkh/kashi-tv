@@ -17,21 +17,22 @@ async function* heard(child) { for await (const l of require('readline').createI
 
 function build() {
   clean();
-  const c = NETS.map((n) => `ip netns add ${n}; ip -n ${n} link set lo up`);
-  c.push(`ip -n kworld link add br type bridge; ip -n kworld addr add ${WORLD}/24 dev br; ip -n kworld link set br up`);
+  const c = NETS.map((n) => `ip netns add ${n}; ip -n ${n} link set dev lo up`);
+  // ip takes a bare "br" for "broadcast"
+  c.push(`ip -n kworld link add name hub type bridge; ip -n kworld addr add ${WORLD}/24 dev hub; ip -n kworld link set dev hub up`);
   for (const [i, home] of [[1, 'kbox'], [2, 'kphone']]) {
     const m = 'kmodem' + i, x = `ip netns exec ${m}`;
-    c.push(`ip link add wan netns ${m} type veth peer name w${i} netns kworld; ip -n kworld link set w${i} master br; ip -n kworld link set w${i} up`,
-      `ip -n ${m} addr add 203.0.113.${i}0/24 dev wan; ip -n ${m} link set wan up`,
-      `ip link add lan netns ${m} type veth peer name eth0 netns ${home}; ip -n ${m} addr add 192.168.${i}.1/24 dev lan; ip -n ${m} link set lan up`,
-      `ip -n ${home} addr add 192.168.${i}.2/24 dev eth0; ip -n ${home} link set eth0 up; ip -n ${home} route add default via 192.168.${i}.1`,
+    c.push(`ip link add name wan netns ${m} type veth peer name w${i} netns kworld; ip -n kworld link set dev w${i} master hub; ip -n kworld link set dev w${i} up`,
+      `ip -n ${m} addr add 203.0.113.${i}0/24 dev wan; ip -n ${m} link set dev wan up`,
+      `ip link add name lan netns ${m} type veth peer name eth0 netns ${home}; ip -n ${m} addr add 192.168.${i}.1/24 dev lan; ip -n ${m} link set dev lan up`,
+      `ip -n ${home} addr add 192.168.${i}.2/24 dev eth0; ip -n ${home} link set dev eth0 up; ip -n ${home} route add default via 192.168.${i}.1`,
       `${x} sysctl -qw net.ipv4.ip_forward=1`,
       // a home's modem: out as itself, and in only for who was written to
       ...['INPUT', 'FORWARD'].map((k) => `${x} iptables -A ${k} -i wan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT; ${x} iptables -A ${k} -i wan -j DROP`),
       `${x} iptables -t nat -A POSTROUTING -o wan -j MASQUERADE`,
       `${x} tc qdisc add dev wan root netem delay 20ms || true`);          // London to Madrid and back
   }
-  sh('set -e\n' + c.join('\n'));
+  sh('set -ex\n' + c.join('\n'));
 }
 const modem2 = (c) => sh(c.split(';').map((r) => `ip netns exec kmodem2 iptables ${r}`).join('\n'));
 
@@ -107,6 +108,6 @@ else if (role === 'phone') phone(...args).catch((e) => { tell(['the phone\'s run
 else if (role === 'world') world(...args).catch((e) => check('the run finished', false, e.stack)).finally(() => done('Far', () => { for (const n of ['kbox', 'kphone']) try { sh(`ip netns pids ${n} | xargs -r kill -9`); } catch { /* gone */ } }));
 else {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-far-'));
-  try { build(); } catch (e) { check('the two homes are built', false, e.stderr || e.stack); done('Far', clean); return; }
+  try { build(); } catch (e) { check('the two homes are built', false, String(e.stderr || e.stack).slice(-700)); done('Far', clean); return; }
   spawn('ip', ['netns', 'exec', 'kworld', process.execPath, __filename, 'world', path.resolve(role), dir], { stdio: 'inherit' }).on('exit', (c) => { clean(); fs.rmSync(dir, { recursive: true, force: true }); process.exit(c ?? 1); });
 }
