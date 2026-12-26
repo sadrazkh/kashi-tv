@@ -75,8 +75,9 @@ jobs:
       - name: Download the libraries
         working-directory: android
         run: |
+          set -o pipefail
           for wait in 20 60 0; do
-            gradle --no-daemon -q :app:checkReleaseAarMetadata && exit 0
+            gradle --no-daemon -q :app:checkReleaseAarMetadata 2>&1 | tee "$RUNNER_TEMP/gradle.log" && exit 0
             sleep "$wait"
           done
           exit 1
@@ -168,7 +169,7 @@ jobs:
           …
           $(tail -c 1200 "$RUNNER_TEMP/sound.log")"
           [ -f "$RUNNER_TEMP/gradle.log" ] || { say Link "$(tail -c 6000 "$RUNNER_TEMP/link.log")"; exit 0; }
-          say Gradle "$(grep -E -A4 '^e: |^\* What went wrong|FAILED$|error: ' "$RUNNER_TEMP/gradle.log" | head -c 12000 || true)"
+          say Gradle "$(grep -E -A8 '^e: |^\* What went wrong|FAILED$|error: ' "$RUNNER_TEMP/gradle.log" | head -c 12000 || true)"
 
   # The phone's page in Chrome, against the simulator and the real relay; and the relay's own download.
   page:
