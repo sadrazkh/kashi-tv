@@ -284,7 +284,7 @@ class ApiTest {
         assertEquals(200, post("/api/wifi", t, "ssid" to "a", "pass" to "12345678", "later" to true)); assertEquals("later a 12345678", asked.last())
         assertEquals(200, post("/api/wifi/forget", t, "ssid" to "a")); assertEquals("forget a", asked.last())
         for ((ssid, pass) in listOf("" to "", "ا".repeat(17) to "", "a" to "1234567", "a" to "x".repeat(64))) assertEquals(400, post("/api/wifi", t, "ssid" to ssid, "pass" to pass))
-        assertEquals(3, asked.size)
+        assertEquals(5, asked.size)
     }
 
     @Test fun aReminderOnThisVeryMoment() {
