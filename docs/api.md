@@ -27,8 +27,8 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | `POST /api/vpn` | `on` | همه |
 | `POST /api/vpn/import` | `text` (روی تلویزیون تأیید می‌خواهد) | همه |
 | `POST /api/vpn/bypass` | `pkg`, `bypass` | همه |
-| `POST /api/tiles` | `tiles`: `[{kind: app یا link یا photos, label, target, color}]`، حداکثر ۵ | همه |
-| `POST /api/setup` | `what`: `keys`، `home`، `vpn`، `settings` (تنظیمات تلویزیون)، `wifi` و `clock` (همان صفحه‌ی تنظیمات تلویزیون)، `leave` (صفحه‌ی خود باکس؛ تا «خانه»ی گوشی، باز کردن کاشی یا روشن شدن بعدی)، `remove` (حذف کاشی، با سؤال روی تلویزیون)، یا `auto` (همه از راه ADB، تا یک دقیقه) | همه |
+| `POST /api/tiles` | `tiles`: `[{kind: app یا link یا photos یا films, label, target, color}]`، حداکثر ۵ | همه |
+| `POST /api/setup` | `what`: `keys`، `home`، `vpn`، `settings` (تنظیمات تلویزیون)، `wifi` و `clock` (همان صفحه‌ی تنظیمات تلویزیون)، `files` (اجازه‌ی دیدن حافظه و فلش)، `leave` (صفحه‌ی خود باکس؛ تا «خانه»ی گوشی، باز کردن کاشی یا روشن شدن بعدی)، `remove` (حذف کاشی، با سؤال روی تلویزیون)، یا `auto` (همه از راه ADB، تا یک دقیقه) | همه |
 | `POST /api/install` | `url` فایل APK؛ حالش در `state.install` | همه |
 | `POST /api/install/file` | بدنه خود APK است | همه، فقط در خانه |
 | `POST /api/update` | تازه‌ترین نسخه‌ی نهایی کاشی | همه |
@@ -45,6 +45,41 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | `POST /api/away` | `url`, `key` رله؛ `url` خالی: قطع | همه |
 | `GET /api/devices` | فهرست: `id`, `name`, `me` | همه |
 | `POST /api/devices/remove` | `id` (نه گوشی خود درخواست‌دهنده) | همه |
+
+## فیلم‌ها و فایل‌ها
+
+از `0.7.0`. اگر `state.films` نبود، باکس قدیمی است و این بخش را ندارد. همه‌ی گوشی‌ها همه‌ی این‌ها را می‌توانند. اندازه‌ها بایت است و زمان‌ها میلی‌ثانیه.
+
+`state.films`: `{n, playing}`. `n` عددی است که با هر تغییر فهرست فیلم‌ها عوض می‌شود. `playing` همان `playing` پایین است.
+
+| درخواست | بدنه |
+|---|---|
+| `GET /api/films` | → `may`, `places`, `films`, `playing` |
+| `POST /api/films/link` | `url`, `keep`, `place` → `{id}`، یا اگر نشانی یک صفحه بود `{choose: [{url, name}]}`: فیلم‌هایی که در آن صفحه لینک دارند (گوشی یکی را با همین درخواست دوباره می‌فرستد). تا ۲۵ ثانیه |
+| `POST /api/films/new` | `name`, `size`, `keep`, `place`, `film` → `{id, got}`. فیلمی که از گوشی می‌آید. همان نام و همان اندازه که نیمه‌کاره مانده، از `got` ادامه پیدا می‌کند. `film`: این فایل زیرنویسِ آن فیلم است |
+| `POST /api/films/piece?id=&at=` | بدنه خود تکه است، حداکثر ۴ مگابایت، پشت سر هم → `{got}`. اگر `at` جای درستی نباشد چیزی نوشته نمی‌شود و `got` می‌گوید از کجا |
+| `POST /api/films/again` | `id`: دانلودی که `stopped` شده دوباره |
+| `POST /api/films/keep` | `id`, `keep` |
+| `POST /api/films/remove` | `id`: فیلم را پاک می‌کند، نیمه‌کاره هم باشد |
+| `GET /api/films/picture?id=` یا `?place=&path=` | یک تصویر از خود فیلم، JPEG؛ ۴۰۴: ندارد. بار اول چند ثانیه |
+| `POST /api/films/play` | `id`، یا `place` و `path`، یا `url` (از همان‌جا پخش می‌شود و ذخیره نمی‌شود). `start: true`: از اول، نه از جایی که مانده. عکس را نشان می‌دهد و APK را نصب می‌کند |
+| `POST /api/player` | `do`: `play`، `pause`، `stop`، `seek` (`to`)، `by` (`ms`، منفی: عقب)، `sub` (`n`، ‎-1: بدون زیرنویس)، `sound` (`n`) |
+| `GET /api/files?place=&path=` | → `path`, `write`, `entries: [{name, title, path, dir, kind, size}]`. اجازه نبود: ۴۰۹، و `setup` با `files` آن را روی تلویزیون می‌پرسد |
+| `POST /api/files/remove` | `place`, `path`: فایل یا پوشه با همه‌ی محتوایش |
+
+- `places`: `[{id, name, free, total, write, box}]`. اولی همیشه خود باکس است (`id: "box"`, `box: true`)، بقیه فلش‌ها. `free` جای واقعاً مانده برای فیلم است. `write: false`: از آن نمی‌شود پاک کرد و فیلم هم آن‌جا نمی‌رود.
+- `may`: کاشی اجازه‌ی دیدن فایل‌های دیگر (فلش و حافظه) را دارد. `films` به آن نیازی ندارد.
+- `films`: `[{id, title, name, size, got, state, said, from, keep, until, at, length, seen, place, kind, subs}]`، تازه‌ترین اول.
+  - `title` اسم تمیز برای نشان دادن، `name` اسم خود فایل.
+  - `state`: `ready`؛ `coming` (دارد می‌رسد)؛ `waiting` (از گوشی: وسط راه مانده و با فرستادن دوباره‌ی همان فایل ادامه پیدا می‌کند. از لینک: در نوبت یا منتظر اینترنت)؛ `stopped` (نشد؛ دلیلش در `said`). `size` صفر: هنوز معلوم نیست.
+  - `from`: `phone` یا `link`.
+  - `keep`: `seen` (بعد از دیدن پاک شود)، `2d`، `7d` (از وقتی که رسیده)، `never` (دستی). `until`: وقتی که خودش پاک می‌شود، یا `null`.
+  - `at` و `length`: تا کجا دیده شده و طولش. `seen`: تا آخر دیده شده.
+  - `kind`: `video` یا `sound`. `subs`: چند زیرنویس کنارش است.
+- `kind` در `entries`: `folder`، `video`، `sound`، `picture`، `app`، `sub`، `other`. پوشه‌ای که فقط یک فیلم دارد همان فیلم است.
+- `playing`: `null` یا `{id, title, at, length, paused, waiting, subs: [نام‌ها], sub, sounds: [نام‌ها], sound}`. `id` فقط برای `films`، وگرنه خالی. `sub` و `sound` شماره در همان فهرست، ‎-1: هیچ. `length` صفر: معلوم نیست.
+
+آنچه خودش پاک می‌شود فقط همین `films` است: فایل‌هایی که از راه کاشی آمده‌اند. به چیزی که روی فلش بوده یا برنامه‌ی دیگری گذاشته هیچ‌وقت خودش دست نمی‌زند.
 
 ## خط مستقیم
 
