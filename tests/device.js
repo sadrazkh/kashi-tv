@@ -101,8 +101,13 @@ async function openPhone() {
 const onPhone = (code) => phone.js(`(async () => { const ask = async (p) => { const r = await line.call('api/' + p, { headers: { Authorization: 'Bearer ${token}' } }); return r.json(); }; ${code} })().catch((e) => 'no: ' + e.message)`);
 const openLine = (print) => onPhone(`window.line?.close(); const t = performance.now(); window.line = await Line.open({ hosts: ['${home}'], port: ${LINE}, print: '${print}' }, 12); const s = await ask('state'); return s.tiles ? Math.round(performance.now() - t) : JSON.stringify(s);`);
 
-/** The same from another country: the relay on this machine introduces the two, and the line stays open as [distant]. */
-const fromAfar = (relay, print) => onPhone(`window.distant?.close(); const t = performance.now(); window.distant = await Line.open({ relay: '${relay}/', print: '${print}' }, 15);
+/**
+ * The same from another country: the relay on this machine introduces the two, and the line stays open as [distant].
+ * The box knows this machine as 10.0.2.2 only. By any other address the emulator's network card would take what comes
+ * from the phones at home for that one's: it remembers a single far end for each port of the box.
+ */
+const fromAfar = (relay, print) => onPhone(`if (!window.known) { const own = window.known = RTCPeerConnection.prototype.setRemoteDescription; RTCPeerConnection.prototype.setRemoteDescription = function (d) { return own.call(this, { ...d, sdp: d.sdp.replaceAll(' 10.0.2.2 ', ' ${home} ') }); }; }
+  window.distant?.close(); const t = performance.now(); window.distant = await Line.open({ relay: '${relay}/', print: '${print}' }, 15);
   const to = async (p, o) => { const r = await distant.call('api/' + p, { method: o ? 'POST' : 'GET', headers: { Authorization: 'Bearer ${token}' }, body: o && JSON.stringify(o) }); return r.status; };
   const s = await to('state'), ms = Math.round(performance.now() - t); return [s, await to('pair', { code: '123456', name: 'x' }), await distant.how(), ms + ' ms'].join(' ');`);
 
@@ -430,8 +435,8 @@ const socks = net.createServer((c) => {
   const bridge = createBridge(); bridge.socket.bind(RELAY); bridge.socket.unref();
   relay = createRelay({ key: RELAY_KEY, web: path.join(__dirname, '..', 'web', 'remote'), bridge }).listen(RELAY, '0.0.0.0');
   check('a wrong relay key is refused', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: 'not-the-key-at-all' })).status === 409);
-  check('the relay is joined', (await ask('away', { url: `http://${home}:${RELAY}`, key: RELAY_KEY })).status === 200 && await until(async () => (await state()).away.up), JSON.stringify((await state()).away));
-  const outside = (await state()).away.url.replace(/\/$/, '');
+  check('the relay is joined', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: RELAY_KEY })).status === 200 && await until(async () => (await state()).away.up), JSON.stringify((await state()).away));
+  const outside = (await state()).away.url.replace(/\/$/, '').replace('10.0.2.2', home);
   check('a paired phone reaches the box from outside', (await ask('state', null, outside)).owner === true);
   check('a stranger does not', (await ask('state', null, outside, 'x')).status === 401);
   const six = await ask('pair', { code: '123456' }, outside); check('six digits pair nobody from outside', six.status === 403 && /فقط در خانه/.test(six.error), JSON.stringify(six));
@@ -470,6 +475,7 @@ const socks = net.createServer((c) => {
   }
   await ask('key', { key: 'home' });
   sh(`appops set ${PKG} ACTIVATE_VPN allow`);
+  if (byLine) { const alone = await onPhone(`return line.up ? 'up' : 'gone'`); check('the line from another country leaves the one at home alone', alone === 'up', alone); }
   await ask('vpn', { on: true });
   const up = await until(async () => (await state()).vpn.state === 'connected', 60);
   check('the VPN connects', up, JSON.stringify((await state()).vpn));
