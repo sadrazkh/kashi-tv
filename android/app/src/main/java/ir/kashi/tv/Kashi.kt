@@ -48,6 +48,13 @@ object Kashi {
      */
     @Volatile var left = false
 
+    /** Back to the tiles, from whatever of ours is on the screen. */
+    fun toTiles(parts: Parts) = onMain {
+        slides.value = false; leaving.value = false; allApps.value = false
+        parts.cinema.run { player.close(); picture.value = null; screen.value = null }
+        parts.pairing.close()
+    }
+
     @Volatile private var made: Parts? = null
 
     class Parts(ctx: Context) {
@@ -91,6 +98,7 @@ object Kashi {
         val screen = Screen(ctx, shell)
         val link = Link(ctx)
         val box = AndroidBox(ctx, this)
+        val cinema = Cinema(ctx, this, prefs)
         val api = Api(box, pairing, reminders, links)
 
         /** The relay's word for this box, made once: its address there is made of it. */
@@ -110,6 +118,11 @@ object Kashi {
         fun loadTiles() {
             val saved = prefs.getString("tiles", null)?.let { s -> runCatching { Tile.parseList(JSONArray(s)) }.getOrNull() }
             tiles.value = saved ?: Tile.firstHome(box.launchable())
+            // a home from before there were films gets their tile once, if it has room; taken off, it stays off
+            if (!prefs.getBoolean("filmsTile", false)) {
+                prefs.edit().putBoolean("filmsTile", true).apply()
+                if (saved != null && saved.size < Tile.MAX && saved.none { it.kind == Tile.FILMS }) saveTiles(saved + Tile.filmsTile.copy(color = saved.size % Tile.COLORS))
+            }
         }
 
         /** Keeps [apps] as it is on the box: one put on or taken off shows at once, on the TV and on the phones. */

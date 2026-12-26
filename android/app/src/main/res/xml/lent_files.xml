@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A film that is lent to another player (Cinema.elsewhere), one at a time: it may lie on the box or on a flash. -->
+<paths>
+    <root-path name="storage" path="storage/" />
+    <files-path name="films" path="films/" />
+</paths>

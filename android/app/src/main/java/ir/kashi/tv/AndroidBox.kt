@@ -53,6 +53,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("version", BuildConfig.VERSION_NAME)
             .put("autoUpdate", parts.autoUpdate)
             .put("screen", parts.screen.can)
+            .put("films", films.brief())
             .put("fast", parts.shell.known)                         // the quick way to the picture (Screen)
             .put("apps", Kashi.apps.value.hashCode())               // another number: the list is another
             // the phones' app: its page, and what it needs to know this box
@@ -79,17 +80,15 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             Key.VOLDOWN -> return volume(AudioManager.ADJUST_LOWER)
             Key.MUTE -> return volume(AudioManager.ADJUST_TOGGLE_MUTE)
             Key.PLAY -> {
+                if (parts.cinema.player.show.value != null) { Kashi.onMain { parts.cinema.player.toggle() }; return true }
                 for (a in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) audio.dispatchMediaKeyEvent(KeyEvent(a, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
                 return true
             }
             else -> {}
         }
         if (k == Key.HOME) {
-            Kashi.slides.value = false
-            Kashi.leaving.value = false
-            Kashi.allApps.value = false
+            Kashi.toTiles(parts)
             Kashi.left = false
-            parts.pairing.close()
             return goHome() || parts.shell.press(KeyEvent.KEYCODE_HOME)
         }
         if (k == Key.ENTER) return parts.shell.press(KeyEvent.KEYCODE_ENTER) || RemoteKeys.live?.enter() ?: false
@@ -220,7 +219,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         return start(view)
     }
 
-    fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); else -> openApp(t.target) }
+    fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); Tile.FILMS -> parts.cinema.showFilms(); else -> openApp(t.target) }
 
     /** Kashi is the screen the Home key and every start lead to. */
     fun isHome(): Boolean =
@@ -244,6 +243,10 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     /** Our own screen is there, and not on its way out: while another app opens over it, it is told of that a moment late. */
     private fun stays(): Boolean = HomeActivity.live != null && run { Thread.sleep(600); HomeActivity.live != null }
+
+    /** The same for what is to be seen on it. Null: it is there. */
+    fun toFront(): String? = if (goHome(sure = true)) null else NOT_ALLOWED
+    fun view(i: Intent): String? = start(i)
 
     private fun shows(): Boolean {
         repeat(20) { if (HomeActivity.live != null) return true; Thread.sleep(200) }
@@ -402,7 +405,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     /** Called every few minutes: once a night, with nothing playing, a new version is looked for. */
     fun nightly() {
         val t = now()
-        if (parts.clock.ms() < BuildConfig.BUILT_AT || t.hour !in 3..5 || audio.isMusicActive) return
+        if (parts.clock.ms() < BuildConfig.BUILT_AT || t.hour !in 3..5 || audio.isMusicActive || parts.cinema.player.show.value != null) return
         val day = t.toLocalDate().toEpochDay()
         if (parts.lookedForNew != day && installer.updateQuietly()) parts.lookedForNew = day
     }
@@ -428,10 +431,23 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         "settings" -> start(Intent(Settings.ACTION_SETTINGS))
         "wifi" -> start(Intent(Settings.ACTION_WIFI_SETTINGS))
         "clock" -> start(Intent(Settings.ACTION_DATE_SETTINGS))
+        "files" -> askForFiles()
         "leave" -> leave()
         // Android asks on the TV before it does so
         "remove" -> start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ctx.packageName}")))
         else -> "این تنظیم را نمی‌شناسم"
+    }
+
+    override val films: Shelf get() = parts.cinema
+
+    /** The files that are not Kashi's: by the box's own ADB, else asked for on the TV. */
+    private fun askForFiles(): String? {
+        if (parts.cinema.places.may() || (Looper.myLooper() != Looper.getMainLooper() && parts.cinema.places.allow())) return null
+        if (Build.VERSION.SDK_INT < 30) return start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_FILES, true))
+        val me = Uri.parse("package:${ctx.packageName}")
+        // not every TV has the first two
+        return start(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, me))
+            ?.let { start(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }?.let { start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, me)) }
     }
 
     override fun install(url: String): String? = installer.url(url)
@@ -446,6 +462,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun showPhotos(): String? {
         if (parts.photos.list().isEmpty()) return "هنوز عکسی فرستاده نشده"
         Kashi.message.value = null
+        Kashi.onMain { parts.cinema.run { player.close(); picture.value = null } }
         Kashi.slides.value = true
         if (goHome(sure = true)) return null
         Kashi.slides.value = false

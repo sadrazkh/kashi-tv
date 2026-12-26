@@ -1,7 +1,6 @@
 package ir.kashi.tv
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -29,15 +28,7 @@ class Photos(private val dir: File) {
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
     }
 
-    /** Read at about [side] pixels, so a large picture never fills the box's memory. */
-    fun bitmap(name: String, side: Int): Bitmap? {
-        val f = file(name) ?: return null
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(f.path, o)
-        o.inJustDecodeBounds = false; o.inSampleSize = 1
-        while (maxOf(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= side) o.inSampleSize *= 2
-        return BitmapFactory.decodeFile(f.path, o)
-    }
+    fun bitmap(name: String, side: Int): Bitmap? = file(name)?.let { Pictures.small(it, side) }
 
     private fun file(name: String): File? = if (NAME.matches(name)) File(dir, name).takeIf { it.isFile } else null
 

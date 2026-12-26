@@ -1,0 +1,422 @@
+package ir.kashi.tv
+
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.ViewGroup
+import androidx.annotation.OptIn
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
+import androidx.core.content.res.ResourcesCompat
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import java.io.File
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Small drawings on a field of 24 x 24. */
+private object Draw {
+    const val FOLDER = "M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
+    const val FILM = "M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"
+    const val SOUND = "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"
+    const val PICTURE = "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"
+    const val FILE = "M6 2c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6H6zm7 7V3.5L18.5 9H13z"
+    const val PLAY = "M8 5v14l11-7z"
+    const val PAUSE = "M6 19h4V5H6v14zm8-14v14h4V5h-4z"
+    fun of(kind: String) = when (kind) { Names.FOLDER -> FOLDER; Names.VIDEO -> FILM; Names.SOUND -> SOUND; Names.PICTURE -> PICTURE; else -> FILE }
+}
+
+@Composable private fun Drawing(d: String, size: Int, color: Color, modifier: Modifier = Modifier) {
+    val path = remember(d) { PathParser().parsePathString(d).toPath() }
+    Canvas(modifier.size(size.dp)) { val k = this.size.width / 24f; scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) { drawPath(path, color) } }
+}
+
+/** One at a time and in a thread of its own: a hundred films waiting for their pictures must hold up nothing else. */
+private val PICTURES = Executors.newSingleThreadExecutor { Thread(it, "pictures").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }.asCoroutineDispatcher()
+
+private val KEEP = mapOf(Films.SEEN to "بعد از دیدن", "2d" to "۲ روز بعد", "7d" to "یک هفته بعد", Films.NEVER to "خودم پاک می‌کنم")
+
+/** When it goes, as a sentence. */
+private fun goes(f: Films.Film, now: Long): String {
+    val until = f.until ?: return if (f.keep == Films.SEEN) "بعد از دیدن پاک می‌شود" else "می‌ماند تا خودت پاکش کنی"
+    val minutes = maxOf(1, (until - now + 59_999) / 60_000)
+    return when {
+        minutes > 48 * 60 -> "${Names.digits((minutes + 719) / 1440)} روز دیگر پاک می‌شود"
+        minutes > 90 -> "${Names.digits((minutes + 30) / 60)} ساعت دیگر پاک می‌شود"
+        else -> "تا ${Names.digits(minutes)} دقیقه‌ی دیگر پاک می‌شود"
+    }
+}
+
+/** What one card stands for: a film of Kashi's, or a file or folder of a place. [part]: how much of it was seen, or has come. */
+private class Card(val key: String, val kind: String, val title: String, val note: String, val part: Float?, val file: File?, val film: Films.Film? = null, val size: Long = 0, val at: Long = 0)
+
+private const val COLUMNS = 4
+private const val PAGE = 60
+
+/** Kashi's own films, and the files of every place: large pictures, and nothing to know before. */
+@Composable internal fun FilmsScreen(parts: Kashi.Parts, at: Cinema.At) {
+    val cinema = parts.cinema
+    val places by cinema.places.now.collectAsState()
+    val changed by cinema.films.changed.collectAsState()
+    var trouble by remember(at.place, at.path) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    /** Off the screen's own thread: a flash may take its time. */
+    fun act(what: () -> String?) { scope.launch { trouble = withContext(Dispatchers.IO) { what() } ?: "" } }
+    // once a second while something is on its way, or an answer about the files is waited for
+    val beat by produceState(0, changed, at.place) { while (true) { delay(1_000); if (cinema.films.list().any { it.arrived == 0L } || (at.place.isNotEmpty() && !cinema.places.may())) value++ } }
+    val mine = remember(changed, beat, places) { cinema.films.list().map { card(it, cinema, parts.clock.ms()) } }
+    val may by produceState(true, at.place, beat) { value = at.place.isEmpty() || withContext(Dispatchers.IO) { cinema.places.allow() } }
+    var again by remember { mutableIntStateOf(0) }
+    val there by produceState<List<Card>?>(null, at.place, at.path, may, again, places) {
+        value = if (at.place.isEmpty() || !may) null else withContext(Dispatchers.IO) { cardsOf(cinema, at.place, at.path) }
+    }
+    val cards = if (at.place.isEmpty()) mine else there
+    val open = cards?.firstOrNull { it.key == at.item }
+    LaunchedEffect(at.item, cards) { if (at.item.isNotEmpty() && cards != null && open == null) cinema.screen.value = at.copy(item = "", sure = false) }
+
+    if (open != null) return Scaled {
+        FilmPanel(cinema, at, open, parts.clock.ms(), trouble, ::act) { again++ }
+    }
+    Scaled {
+        val first = remember(at.place, at.path) { FocusRequester() }
+        val tab = remember { FocusRequester() }
+        var most by remember(at.place, at.path) { mutableIntStateOf(PAGE) }
+        val start = cards?.indexOfFirst { it.key == at.from }?.takeIf { it >= 0 } ?: 0
+        if (start >= most) most = (start / PAGE + 1) * PAGE
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 27.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Say(at.path.substringAfterLast('/').ifEmpty { "فیلم‌ها و فایل‌ها" }, 30, Modifier.weight(1f), bold = true, lines = 1)
+                places.firstOrNull { it.id == at.place.ifEmpty { Films.BOX } }?.let { Room(it) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlaceTab("فیلم‌های من", at.place.isEmpty(), Modifier.focusRequester(tab)) { cinema.screen.value = Cinema.At() }
+                for (p in places) PlaceTab(p.name, at.place == p.id) { cinema.screen.value = Cinema.At(p.id) }
+            }
+            if (trouble.isNotEmpty()) Say(trouble, 19, bold = true)
+            when {
+                !may -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Say("برای دیدن فایل‌ها، کاشی یک اجازه می‌خواهد.", 22)
+                    BigButton("اجازه بده", size = 22) { act { parts.box.setup("files") } }
+                }
+                cards == null -> Say("کمی صبر کن…", 22)
+                cards.isEmpty() -> Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Drawing(if (at.place.isEmpty()) Draw.FILM else Draw.FOLDER, 74, LocalLook.current.header.copy(alpha = .45f))
+                    Say(if (at.place.isEmpty()) "هنوز فیلمی نیست" else "این‌جا چیزی نیست", 28, bold = true)
+                    if (at.place.isEmpty()) Say("در گوشی «فیلم» را بزن و لینک یا فیلم بفرست، یا یک فلش به باکس وصل کن.", 20, center = true)
+                }
+                else -> cards.take(most).chunked(COLUMNS).forEachIndexed { y, row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        row.forEachIndexed { x, c ->
+                            key(c.key) {
+                                FilmCard(cinema, c, Modifier.weight(1f).then(if (y * COLUMNS + x == start) Modifier.focusRequester(first) else Modifier)) {
+                                    when {
+                                        c.kind == Names.FOLDER -> cinema.screen.value = Cinema.At(at.place, c.key)
+                                        c.kind == Names.PICTURE -> act { cinema.play("", at.place, c.key, "", false) }
+                                        else -> cinema.screen.value = at.copy(item = c.key)
+                                    }
+                                }
+                            }
+                        }
+                        repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            if (cards != null && cards.size > most) BigButton("بیشتر", first = false, size = 22) { most += PAGE }
+        }
+        LaunchedEffect(at.place, at.path, cards == null, cards?.isEmpty()) {
+            val to = if (cards.isNullOrEmpty()) tab else first
+            repeat(10) { withFrameNanos { }; if (runCatching { to.requestFocus() }.isSuccess) return@LaunchedEffect }
+        }
+    }
+}
+
+private fun card(f: Films.Film, cinema: Cinema, now: Long): Card = Card(f.id, Names.kind(f.name), f.title,
+    when (f.state) {
+        Films.READY -> goes(f, now)
+        Films.STOPPED -> "نشد"
+        else -> if (f.size > 0) (if (f.state == Films.COMING) "می‌رسد: " else "در راه: ") + Names.digits(f.got * 100 / f.size) + "٪" else "در راه"
+    },
+    if (f.arrived == 0L) (if (f.size > 0) f.got.toFloat() / f.size else null) else if (f.seen > 0) 1f else if (f.length > 0) f.at.toFloat() / f.length else null,
+    if (f.arrived > 0) cinema.films.file(f) else null, f, f.size, f.at)
+
+/** Not for the main thread. */
+private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
+    val p = cinema.places.find(place) ?: return emptyList()
+    return Folder.list(p.root, path).orEmpty().filter { it.kind != Names.SUB }.map { e ->
+        val mark = cinema.mark(place, e.path)?.takeIf { it.second > 0 }
+        Card(e.path, e.kind, e.title, if (e.kind == Names.FOLDER) "پوشه" else Names.size(e.size), mark?.let { it.first.toFloat() / it.second }, e.file, null, e.size, mark?.takeIf { it.first < it.second }?.first ?: 0)
+    }
+}
+
+/** How full a place is. */
+@Composable private fun Room(p: Places.Place) {
+    val look = LocalLook.current
+    val (free, total) = remember(p) { p.root.usableSpace to maxOf(1, p.root.totalSpace) }
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Say("${Names.size(free)} خالی از ${Names.size(total)}", 16)
+        Track(1f - free.toFloat() / total, Modifier.width(190.dp).height(8.dp), look.header)
+    }
+}
+
+@Composable private fun Track(part: Float, modifier: Modifier, color: Color) =
+    Box(modifier.clip(CircleShape).background(color.copy(alpha = .25f))) { Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0f, 1f)).clip(CircleShape).background(color)) }
+
+@Composable private fun PlaceTab(name: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val look = LocalLook.current
+    var focused by remember { mutableStateOf(false) }
+    Box(modifier.always().onFocusChanged { focused = it.isFocused }.clip(CircleShape).background(if (focused) look.selected else look.surface)
+        .border(if (on) 2.dp else 0.dp, if (on) look.selected else Color.Transparent, CircleShape)
+        .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick).padding(horizontal = 20.dp, vertical = 7.dp)) {
+        Say(name, 19, color = if (focused) look.selectedText else look.text, bold = true)
+    }
+}
+
+/** The picture out of a file, when it has one. */
+@Composable private fun pictureOf(cinema: Cinema, file: File?, kind: String): Bitmap? {
+    val b by produceState<Bitmap?>(null, file) {
+        value = if (file == null || kind !in listOf(Names.VIDEO, Names.SOUND, Names.PICTURE)) null else withContext(PICTURES) { cinema.pictures.bitmap(file) }
+    }
+    return b
+}
+
+@Composable private fun FilmCard(cinema: Cinema, c: Card, modifier: Modifier, onClick: () -> Unit) {
+    val look = LocalLook.current
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "focus")
+    val shape = RoundedCornerShape(16.dp)
+    val ink = if (focused) look.selectedText else look.text
+    Column(modifier.always().zIndex(if (focused) 1f else 0f).scale(scale).onFocusChanged { focused = it.isFocused }.clip(shape).background(if (focused) look.selected else look.surface)
+        .border(if (focused) 4.dp else 1.dp, if (focused) look.selected else look.text.copy(alpha = .14f), shape)
+        .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().height(110.dp).background(ink.copy(alpha = .08f)), contentAlignment = Alignment.Center) {
+            val picture = pictureOf(cinema, c.file, c.kind)
+            if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Drawing(Draw.of(c.kind), 50, ink.copy(alpha = .6f))
+            // in the way the films run, whatever way the letters do
+            c.part?.let { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Track(it, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth().height(6.dp), Color.White) } }
+        }
+        Column(Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 11.dp, vertical = 6.dp)) {
+            Say(c.title, 17, color = ink, bold = true, lines = 1)
+            Say(c.note, 14, color = ink.copy(alpha = .8f), lines = 1)
+        }
+    }
+}
+
+/** One film from near: play it, say when it goes, or take it away. The first button is always the harmless one. */
+@Composable private fun FilmPanel(cinema: Cinema, at: Cinema.At, c: Card, now: Long, trouble: String, act: (() -> String?) -> Unit, again: () -> Unit) {
+    val f = c.film
+    val place = cinema.places.find(at.place)
+    val plays = Names.plays(c.file?.name ?: f?.name ?: "")
+    fun play(start: Boolean) = act { if (f != null) cinema.play(f.id, "", "", "", start) else cinema.play("", at.place, c.key, "", start) }
+    Row(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 36.dp), horizontalArrangement = Arrangement.spacedBy(34.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(370.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.fillMaxWidth().height(208.dp).clip(TV_SHAPE).background(LocalLook.current.surface), contentAlignment = Alignment.Center) {
+                val picture = pictureOf(cinema, c.file, c.kind)
+                if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Drawing(Draw.of(c.kind), 90, LocalLook.current.text.copy(alpha = .6f))
+            }
+            Say(c.title, 26, bold = true, lines = 3)
+            Say(listOfNotNull(c.size.takeIf { it > 0 }?.let(Names::size), f?.takeIf { it.arrived > 0 }?.let { goes(it, now) }, f?.said?.ifEmpty { null }, c.note.takeIf { f != null && f.arrived == 0L && f.said.isEmpty() }).joinToString(" · "), 18, lines = 3)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (trouble.isNotEmpty()) Say(trouble, 19, bold = true)
+            if (at.sure) {
+                Say("«${c.title}» پاک شود؟", 24, bold = true, lines = 3)
+                BigButton("نه", size = 26) { cinema.screen.value = at.copy(sure = false) }
+                BigButton("بله، پاک کن", first = false, size = 26) {
+                    act {
+                        (if (f != null) cinema.remove(f.id) else cinema.removeFile(at.place, c.key)).also { no ->
+                            again()
+                            cinema.screen.value = if (no == null) Cinema.At(at.place, at.path) else at.copy(sure = false)
+                        }
+                    }
+                }
+            } else {
+                val ready = f == null || f.arrived > 0
+                if (ready && c.at > 0 && c.part != null && c.part < 1f) {
+                    BigButton("ادامه از ${Names.time(c.at)}", size = 26) { play(false) }
+                    BigButton("از اول", first = false, size = 26) { play(true) }
+                } else if (ready) BigButton(if (c.kind == Names.APP) "نصب" else if (plays) "پخش" else "باز کردن", size = 26) { play(false) }
+                else if (f != null && f.said.isNotEmpty()) BigButton("دوباره", size = 26) { act { cinema.again(f.id) } }
+                if (f != null) BigButton("کی پاک شود: ${KEEP[f.keep]}", first = !ready && f.said.isEmpty(), size = 22) { cinema.keep(f.id, Films.KEEPS[(Films.KEEPS.indexOf(f.keep) + 1) % Films.KEEPS.size]) }
+                if (f != null || place?.write == true) BigButton("پاک کردن", first = false, size = 22) { cinema.screen.value = at.copy(sure = true) }
+                BigButton("برگشت", first = false, size = 22) { cinema.back() }
+            }
+        }
+    }
+}
+
+/** A film. OK stops it and lets it go on, left and right go back and forth, up and down open its few choices, Back leaves. [covered]: a message is over it. */
+@OptIn(UnstableApi::class)
+@Composable internal fun PlayerScreen(cinema: Cinema, show: Player.Show, covered: Boolean) {
+    val player = cinema.player
+    val now by player.now.collectAsState()
+    val menu by cinema.menu.collectAsState()
+    val me = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var stirred by remember { mutableIntStateOf(0) }
+    var bar by remember { mutableStateOf(true) }
+    var trouble by remember { mutableStateOf("") }
+    val over = now.ended || now.broken
+    LaunchedEffect(stirred, now.paused) { bar = true; if (!now.paused) { delay(4_500); bar = false } }
+    LaunchedEffect(menu, over, covered) { if (!menu && !over && !covered) repeat(10) { withFrameNanos { }; if (runCatching { me.requestFocus() }.isSuccess) return@LaunchedEffect } }
+    // a message or a reminder: it waits, and goes on when it was read
+    LaunchedEffect(covered) { if (covered && !now.paused) { player.pause(true); try { while (true) delay(60_000) } finally { player.pause(false) } } }
+    LaunchedEffect(now.ended) { if (now.ended) { delay(300_000); player.close() } }
+
+    val times = remember { longArrayOf(0, 0) }                      // the last press, and how many came one upon the other
+    fun go(way: Int) {
+        val t = SystemClock.uptimeMillis()
+        if (t - times[0] < 120) return
+        times[1] = if (t - times[0] < 700) times[1] + 1 else 0
+        times[0] = t
+        player.by(way * (if (times[1] < 5) 10_000L else if (times[1] < 15) 30_000L else 60_000L))
+        stirred++
+    }
+    fun media(code: Int): Boolean {
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_SPACE -> player.toggle()
+            KeyEvent.KEYCODE_MEDIA_PLAY -> player.pause(false)
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> player.pause(true)
+            KeyEvent.KEYCODE_MEDIA_STOP -> player.close()
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> go(1)
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> go(-1)
+            else -> return false
+        }
+        stirred++
+        return true
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e -> e.nativeKeyEvent.let { it.action == KeyEvent.ACTION_DOWN && media(it.keyCode) } }) {
+        AndroidView(factory = { ctx ->
+            PlayerView(ctx).apply {
+                useController = false
+                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                isFocusable = false
+                keepScreenOn = true
+                setShutterBackgroundColor(AndroidColor.BLACK)
+                subtitleView?.apply {
+                    setApplyEmbeddedStyles(false)
+                    setStyle(CaptionStyleCompat(AndroidColor.WHITE, AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, AndroidColor.BLACK,
+                        runCatching { ResourcesCompat.getFont(ctx, com.irnetfree.vpn.R.font.vazirmatn_500) }.getOrNull()))
+                    setFractionalTextSize(.062f)
+                }
+            }
+        }, modifier = Modifier.fillMaxSize(), update = { it.player = player.exo }, onRelease = { it.player = null })
+        Box(Modifier.fillMaxSize().focusRequester(me).focusProperties { canFocus = !menu && !over && !covered }.onPreviewKeyEvent { e ->
+            val k = e.nativeKeyEvent
+            val code = k.keyCode
+            if (code !in listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)) return@onPreviewKeyEvent false
+            if (k.action == KeyEvent.ACTION_DOWN) when (code) { KeyEvent.KEYCODE_DPAD_LEFT -> go(-1); KeyEvent.KEYCODE_DPAD_RIGHT -> go(1); else -> cinema.menu.value = true }
+            true
+        }.clickable(remember { MutableInteractionSource() }, indication = null) { player.toggle(); stirred++ })
+
+        Scaled {
+            Box(Modifier.fillMaxSize()) {
+                if (show.file != null && Names.kind(show.file.name) == Names.SOUND) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val picture = pictureOf(cinema, show.file, Names.SOUND)
+                    if (picture != null) Image(picture.asImageBitmap(), null, Modifier.size(230.dp).clip(TV_SHAPE), contentScale = ContentScale.Crop) else Drawing(Draw.SOUND, 130, Color.White)
+                }
+                if (now.waiting && !over) { val slow by produceState(false) { delay(1_200); value = true }; if (slow) Say("کمی صبر کن…", 26, Modifier.align(Alignment.Center), color = Color.White, bold = true) }
+                else if (now.paused && !menu && !over) Box(Modifier.align(Alignment.Center).size(110.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Drawing(Draw.PLAY, 66, Color.White) }
+                if (over) After(cinema, show, now, trouble) { what -> scope.launch { trouble = withContext(Dispatchers.IO) { what() } ?: "" } }
+                else if (bar || menu || now.paused) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xe6000000))))
+                    .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 27.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Say(show.title, 26, color = Color.White, bold = true, lines = 1)
+                    if (now.said.isNotEmpty() || trouble.isNotEmpty()) Say(trouble.ifEmpty { now.said }, 19, color = Color(0xffffd28a))
+                    if (now.length > 0) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Say(Names.time(now.at), 20, color = Color.White)
+                            Track(now.at.toFloat() / now.length, Modifier.weight(1f).height(9.dp), Color.White)
+                            Say(Names.time(now.length), 20, color = Color.White)
+                        }
+                    }
+                    if (menu) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        BigButton(if (now.paused) "پخش" else "ادامه", size = 20) { cinema.menu.value = false; player.pause(false) }
+                        BigButton("از اول", first = false, size = 20) { cinema.menu.value = false; player.seek(0) }
+                        if (now.subs.isNotEmpty()) BigButton("زیرنویس: " + (now.subs.getOrNull(now.sub) ?: "ندارد"), first = false, size = 20) { player.sub(if (now.sub + 1 < now.subs.size) now.sub + 1 else -1) }
+                        if (now.sounds.size > 1) BigButton("صدا: " + (now.sounds.getOrNull(now.sound) ?: ""), first = false, size = 20) { player.sound((now.sound + 1) % now.sounds.size) }
+                        if (now.said.isNotEmpty() && show.file != null) BigButton("با برنامه‌ی دیگر", first = false, size = 20) { trouble = cinema.elsewhere() ?: "" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What comes after a film, or instead of one that does not play. */
+@Composable private fun After(cinema: Cinema, show: Player.Show, now: Player.Now, trouble: String, act: (() -> String?) -> Unit) {
+    val changed by cinema.films.changed.collectAsState()
+    val film = remember(changed) { cinema.films.find(show.id) }
+    val next by produceState<File?>(null, now.broken) { value = if (now.broken) null else withContext(Dispatchers.IO) { cinema.next() } }
+    Column(Modifier.fillMaxSize().background(Color(0xd9000000)).padding(horizontal = 96.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
+        Say(if (now.broken) now.said else "تمام شد", 36, color = Color.White, bold = true, center = true)
+        if (trouble.isNotEmpty()) Say(trouble, 20, color = Color(0xffffd28a), center = true)
+        if (!now.broken && film?.keep == Films.SEEN) Say("این فیلم تا نیم ساعت دیگر خودش پاک می‌شود.", 22, color = Color.White)
+        val n = next
+        // both may be the first: which it is, is known a moment later
+        if (n != null) BigButton("بعدی: ${Names.title(n.name).take(40)}", size = 24) { act { cinema.playFile(n) } }
+        key(n == null) { BigButton("برگشت", first = n == null, size = 24) { cinema.player.close() } }
+        if (!now.broken && film?.keep == Films.SEEN) BigButton("نگهش دار", first = false, size = 24) { cinema.films.stay(film) }
+        if (!now.broken) BigButton("دوباره از اول", first = false, size = 24) { cinema.player.pause(false) }
+        else if (show.file != null) BigButton("با برنامه‌ی دیگر باز کن", first = false, size = 24) { act { cinema.elsewhere() } }
+    }
+}

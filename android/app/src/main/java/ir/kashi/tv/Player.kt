@@ -1,0 +1,148 @@
+package ir.kashi.tv
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player.Listener
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+
+/** The film on the screen. Made and used on the main thread; what a phone asks about it is kept ready in [json]. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class Player(private val ctx: Context) {
+    /** [id]: one of Films. [file]: null for one that comes straight from the net. [reached]: told how far it is, and whether it still plays. */
+    class Show(val id: String, val title: String, val file: File?, val url: String, val subs: List<File>, val reached: (at: Long, length: Long, on: Boolean) -> Unit)
+
+    /** As it is drawn. [said]: what is wrong with it, for the one before the TV. */
+    data class Now(val at: Long = 0, val length: Long = 0, val paused: Boolean = false, val waiting: Boolean = true, val ended: Boolean = false, val said: String = "",
+                   val broken: Boolean = false, val subs: List<String> = emptyList(), val sub: Int = -1, val sounds: List<String> = emptyList(), val sound: Int = -1)
+
+    /** Null: nothing is on. */
+    val show = MutableStateFlow<Show?>(null)
+    val now = MutableStateFlow(Now())
+    var exo: ExoPlayer? = null
+        private set
+    private val main = Handler(Looper.getMainLooper())
+    private var told = 0L
+
+    val json: JSONObject? get() {
+        val s = show.value ?: return null
+        val n = now.value
+        return JSONObject().put("id", s.id).put("title", s.title).put("at", n.at).put("length", n.length).put("paused", n.paused).put("waiting", n.waiting)
+            .put("subs", JSONArray(n.subs)).put("sub", n.sub).put("sounds", JSONArray(n.sounds)).put("sound", n.sound)
+    }
+
+    fun open(s: Show, from: Long) {
+        close()
+        // what the box cannot decode itself, where the sound decoder came with this APK
+        val renderers = DefaultRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true)
+        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000)
+        val p = ExoPlayer.Builder(ctx, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build()
+        exo = p
+        now.value = Now(at = from)
+        p.addListener(object : Listener {
+            override fun onPlayerError(e: PlaybackException) { Log.w("Player", s.title, e); now.value = now.value.copy(broken = true, waiting = false, said = why(e, s)) }
+            override fun onTracksChanged(t: Tracks) = tracks(t)
+            override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) = tell()
+        })
+        val item = MediaItem.Builder().setUri(s.file?.let { Uri.fromFile(it) } ?: Uri.parse(s.url)).setSubtitleConfigurations(s.subs.map { f ->
+            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f)).setLabel(Names.stem(f.name)).setId("own")
+                .setMimeType(when (Names.ending(f.name)) { "vtt" -> MimeTypes.TEXT_VTT; "ass", "ssa" -> MimeTypes.TEXT_SSA; else -> MimeTypes.APPLICATION_SUBRIP }).build()
+        })
+        p.setMediaItem(item.build(), maxOf(0, from))
+        // Persian first, and one that lies beside the film was put there to be read
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredTextLanguages("fa", "per", "fas").setSelectUndeterminedTextLanguage(s.subs.isNotEmpty()).build()
+        p.playWhenReady = true
+        p.prepare()
+        show.value = s
+        told = 0
+        main.postDelayed(tick, 500)
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            tell()
+            val n = now.value
+            // kept every ten seconds: after a power cut it goes on from there
+            if (++told % 20 == 0L && !n.paused && !n.waiting && n.length > 0) show.value?.reached?.invoke(n.at, n.length, true)
+            if (exo != null) main.postDelayed(this, 500)
+        }
+    }
+
+    private fun tell() {
+        val p = exo ?: return
+        val state = p.playbackState
+        val before = now.value
+        val ended = state == androidx.media3.common.Player.STATE_ENDED
+        val length = p.duration.takeIf { it != C.TIME_UNSET && !p.isCurrentMediaItemLive } ?: 0
+        now.value = before.copy(at = if (ended && length > 0) length else p.currentPosition, length = length, paused = !p.playWhenReady, ended = ended,
+            waiting = !before.broken && state == androidx.media3.common.Player.STATE_BUFFERING)
+        if (ended && !before.ended) show.value?.reached?.invoke(maxOf(length, 1), maxOf(length, 1), true)
+    }
+
+    /** One of a kind, as they are offered: (the track, its name). */
+    private fun of(type: Int): List<Pair<Tracks.Group, Int>> = exo?.currentTracks?.groups.orEmpty().filter { it.type == type }.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
+
+    private fun tracks(t: Tracks) {
+        fun names(type: Int, what: String) = of(type).mapIndexed { i, (g, n) ->
+            val f = g.getTrackFormat(n)
+            val language = f.language?.takeIf { it != C.LANGUAGE_UNDETERMINED }?.let { Locale(it).getDisplayLanguage(Locale("fa")) }
+            listOfNotNull(language, f.label).joinToString(" · ").ifEmpty { "$what ${Names.digits(i + 1)}" }.take(60)
+        }
+        fun chosen(type: Int) = of(type).indexOfFirst { (g, n) -> g.isTrackSelected(n) }
+        val mute = t.groups.any { it.type == C.TRACK_TYPE_AUDIO } && of(C.TRACK_TYPE_AUDIO).isEmpty()
+        val blind = t.groups.any { it.type == C.TRACK_TYPE_VIDEO } && of(C.TRACK_TYPE_VIDEO).isEmpty()
+        now.value = now.value.copy(subs = names(C.TRACK_TYPE_TEXT, "زیرنویس"), sub = chosen(C.TRACK_TYPE_TEXT), sounds = names(C.TRACK_TYPE_AUDIO, "صدا"), sound = chosen(C.TRACK_TYPE_AUDIO),
+            said = if (blind) "این باکس تصویر این فیلم را نمی‌شناسد." else if (mute) "این باکس صدای این فیلم را نمی‌شناسد." else now.value.said)
+    }
+
+    private fun choose(type: Int, n: Int) {
+        val p = exo ?: return
+        val b = p.trackSelectionParameters.buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type, n < 0)
+        of(type).getOrNull(n)?.let { (g, i) -> b.setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)) }
+        p.trackSelectionParameters = b.build()
+    }
+    fun sub(n: Int) = choose(C.TRACK_TYPE_TEXT, n)
+    fun sound(n: Int) { if (n >= 0) choose(C.TRACK_TYPE_AUDIO, n) }
+
+    fun pause(on: Boolean) { exo?.let { if (on) it.pause() else { if (now.value.ended) it.seekTo(0); it.play() } } }
+    fun toggle() = pause(exo?.playWhenReady == true && !now.value.ended)
+    fun seek(to: Long) { exo?.let { p -> p.seekTo(to.coerceIn(0, maxOf(0, (if (p.duration == C.TIME_UNSET) to else p.duration) - 1_000))); tell() } }
+    fun by(ms: Long) { exo?.let { if (it.isCurrentMediaItemSeekable) seek(it.currentPosition + ms) } }
+
+    fun close() {
+        val p = exo ?: return
+        main.removeCallbacks(tick)
+        tell()
+        val n = now.value
+        if (n.length > 0 && !n.ended && !n.broken) show.value?.reached?.invoke(n.at, n.length, false)
+        exo = null
+        show.value = null
+        p.release()
+    }
+
+    private fun why(e: PlaybackException, s: Show): String = when (e.errorCode) {
+        in 2000..2999 -> if (s.file != null) "این فایل دیگر خوانده نمی‌شود. اگر روی فلش است، فلش را نگاه کن." else "از این سایت پخش نشد. اینترنت یا لینک را نگاه کن."
+        in 3000..3999 -> "این فایل خراب است یا کاشی آن را نمی‌شناسد."
+        in 4000..5999 -> "این باکس این فیلم را نمی‌تواند پخش کند."
+        else -> "پخش نشد."
+    }
+}

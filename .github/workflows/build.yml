@@ -57,6 +57,18 @@ jobs:
             install -D "libs/$abi/libhev-socks5-tunnel.so" "$GITHUB_WORKSPACE/vpn/android/app/src/main/jniLibs/$abi/libhev-socks5-tunnel.so"
           done
 
+      # it takes minutes and never changes; what is published is built anew
+      - uses: actions/cache@v4
+        id: sound
+        if: github.ref_type == 'branch'
+        with: { path: android/sound/src, key: "sound-${{ hashFiles('android/sound/fetch.sh') }}" }
+      - name: Build the films' sound decoder
+        if: steps.sound.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          bash android/sound/fetch.sh "$(dirname "$(command -v ndk-build)")" 2>&1 | tee "$RUNNER_TEMP/link.log"
+      - run: echo "ANDROID_NDK_PATH=$(dirname "$(command -v ndk-build)")" >> "$GITHUB_ENV"
+
       # a library's server that fails for a moment is no reason to publish nothing
       - name: Download the libraries
         working-directory: android
@@ -135,6 +147,7 @@ jobs:
             bash vpn/android/scripts/check-apk-contents.sh "$apk" vpn/android/app/libs/libv2ray.aar "$GITHUB_REF_TYPE" "$abi"
             bash vpn/android/scripts/check-version-code.sh "$apk" "${TAG#v}"
             unzip -l "$apk" | grep -q "lib/$abi/libkashilink.so" || { echo "::error::$apk has no link: the phones' app could not reach the box"; exit 1; }
+            unzip -l "$apk" | grep -q "lib/$abi/libffmpegJNI.so" || { echo "::error::$apk has no sound decoder: many films would be silent"; exit 1; }
             certs="$("$signer" verify --print-certs "$apk")"; echo "$certs"
             if [ "$SIGNED" = true ] && grep -q 'CN=Android Debug' <<<"$certs"; then echo "::error::$apk carries a debug key"; exit 1; fi
           done

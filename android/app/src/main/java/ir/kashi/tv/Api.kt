@@ -57,6 +57,28 @@ interface Box {
     fun wifi(): JSONObject
     /** Up to 40 seconds. An empty [pass]: it is open, or known to the box. */
     fun joinWifi(ssid: String, pass: String): String?
+    val films: Shelf
+}
+
+/** The films and files of the box (docs/api.md). An object with "error" in it says what is in the way, as a String does. */
+interface Shelf {
+    /** A number that changes with the list, and what is playing. */
+    fun brief(): JSONObject
+    fun all(): JSONObject
+    /** Up to 25 seconds. */
+    fun link(url: String, keep: String, place: String): JSONObject
+    /** Something from a phone is about to come in pieces. [film]: it is the subtitle of that one. */
+    fun begin(name: String, size: Long, keep: String, place: String, film: String): JSONObject
+    fun piece(id: String, at: Long, b: ByteArray): JSONObject
+    fun again(id: String): String?
+    fun keep(id: String, keep: String): String?
+    fun remove(id: String): String?
+    fun picture(id: String, place: String, path: String): ByteArray?
+    /** One of the three: a film, a file, or what an address leads to. */
+    fun play(id: String, place: String, path: String, url: String, start: Boolean): String?
+    fun player(what: String, n: Long): String?
+    fun files(place: String, path: String): JSONObject
+    fun removeFile(place: String, path: String): String?
 }
 
 /**
@@ -67,7 +89,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
     class Reply(val status: Int, val type: String, val body: ByteArray)
 
     fun handle(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply {
-        val o = if (method == "POST" && path != "/api/photo") {
+        val o = if (method == "POST" && path !in RAW) {
             try { JSONObject(String(body, Charsets.UTF_8).ifBlank { "{}" }) } catch (e: Exception) { return error(400, "درخواست خوانا نبود") }
         } else JSONObject()
         val what = "$method $path"
@@ -148,6 +170,31 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             }
             "POST /api/update" -> unless(box.update())
             "POST /api/update/auto" -> { box.autoUpdate(o.optBoolean("on")); ok() }
+            "GET /api/films" -> json(box.films.all())
+            "POST /api/films/link" -> {
+                val url = o.optString("url").trim()
+                if (!Links.allowed(url)) error(400, "این نشانی درست نیست") else unlessError(box.films.link(url, o.optString("keep"), o.optString("place", Films.BOX)))
+            }
+            "POST /api/films/new" -> {
+                val name = o.optString("name").trim(); val size = o.optLong("size")
+                if (name.isEmpty() || size <= 0) error(400, "این فایل خالی است") else unlessError(box.films.begin(name, size, o.optString("keep"), o.optString("place", Films.BOX), o.optString("film")))
+            }
+            "POST /api/films/piece" -> {
+                val at = query["at"]?.toLongOrNull()
+                if (at == null || at < 0) error(400, "درخواست خوانا نبود") else unlessError(box.films.piece(query["id"] ?: "", at, body))
+            }
+            "POST /api/films/again" -> unless(box.films.again(o.optString("id")))
+            "POST /api/films/keep" -> unless(box.films.keep(o.optString("id"), o.optString("keep")))
+            "POST /api/films/remove" -> unless(box.films.remove(o.optString("id")))
+            "GET /api/films/picture" -> box.films.picture(query["id"] ?: "", query["place"] ?: "", query["path"] ?: "")?.let { Reply(200, "image/jpeg", it) } ?: error(404, "تصویر ندارد")
+            "POST /api/films/play" -> {
+                val url = o.optString("url").trim()
+                if (url.isNotEmpty() && !Links.allowed(url)) error(400, "این نشانی درست نیست")
+                else unless(box.films.play(o.optString("id"), o.optString("place"), o.optString("path"), url, o.optBoolean("start")))
+            }
+            "POST /api/player" -> unless(box.films.player(o.optString("do"), if (o.has("to")) o.optLong("to") else if (o.has("ms")) o.optLong("ms") else o.optLong("n")))
+            "GET /api/files" -> unlessError(box.films.files(query["place"] ?: "", query["path"] ?: ""))
+            "POST /api/files/remove" -> if (o.optString("path").isBlank()) error(400, "درخواست خوانا نبود") else unless(box.films.removeFile(o.optString("place"), o.optString("path")))
             "GET /api/photos" -> json(JSONObject().put("photos", JSONArray(box.photos())))
             "GET /api/photo" -> box.photo(query["name"] ?: "", query["small"] == "1")?.let { Reply(200, "image/jpeg", it) } ?: error(404, "عکس پیدا نشد")
             "POST /api/photo" -> unless(box.addPhoto(body))
@@ -198,6 +245,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
     private fun ok() = json(JSONObject().put("ok", true))
     private fun unless(inTheWay: String?) = if (inTheWay == null) ok() else error(409, inTheWay)
+    private fun unlessError(o: JSONObject) = json(o, if (o.has("error")) 409 else 200)
     private fun done(worked: Boolean, otherwise: String) = if (worked) ok() else error(409, otherwise)
 
     companion object {
@@ -205,6 +253,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         /** In a request's query when it does not come from this home, by whichever way. */
         const val OUTSIDE = "outside"
         val THEMES = 1..9
+        /** What these bring is not JSON. */
+        val RAW = setOf("/api/photo", "/api/films/piece")
         private const val GONE = "این لینک دیگر کار نمی‌کند"
 
         fun json(o: JSONObject, status: Int = 200) = Reply(status, "application/json; charset=utf-8", o.toString().toByteArray())

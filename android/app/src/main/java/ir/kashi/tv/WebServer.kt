@@ -59,7 +59,7 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
     /** Read here rather than by parseBody, which takes a JSON body without a charset for ASCII and loses Persian. */
     private fun readBody(s: IHTTPSession): ByteArray? {
         val size = s.headers["content-length"]?.toIntOrNull() ?: 0
-        if (size < 0 || size > (if (s.uri == "/api/photo") MAX_PHOTO else MAX_BODY)) return null
+        if (size < 0 || size > when (s.uri) { "/api/photo" -> MAX_PHOTO; "/api/films/piece" -> Films.MAX_PIECE; else -> MAX_BODY }) return null
         val b = ByteArray(size)
         var at = 0
         while (at < size) {

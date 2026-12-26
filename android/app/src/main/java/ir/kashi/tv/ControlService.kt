@@ -47,6 +47,8 @@ class ControlService : Service() {
         scope.launch(Dispatchers.IO) { keepLink() }
         scope.launch(Dispatchers.IO) { keepSite() }
         scope.launch(Dispatchers.IO) { keepNew() }
+        scope.launch(Dispatchers.IO) { keepFilms() }
+        scope.launch(Dispatchers.IO) { keepFetching() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -155,6 +157,21 @@ class ControlService : Service() {
             delay(600_000)
             runCatching { if (parts.autoUpdate) parts.box.nightly() }.onFailure { Log.w(TAG, "nightly", it) }
         }
+    }
+
+    /** A flash that comes and goes, and the films whose time has come. */
+    private suspend fun keepFilms() {
+        val cinema = Kashi.of(this).cinema
+        while (true) {
+            runCatching { cinema.look() }.onFailure { Log.w(TAG, "films", it) }
+            delay(3_000)
+        }
+    }
+
+    /** The films from links, on with it after a power cut too. */
+    private suspend fun keepFetching() {
+        val cinema = Kashi.of(this).cinema
+        while (true) delay(maxOf(500L, runCatching { cinema.work() }.onFailure { Log.w(TAG, "fetching", it) }.getOrDefault(10_000L)))
     }
 
     private fun notification(): Notification {

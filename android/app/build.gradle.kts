@@ -82,6 +82,12 @@ dependencies {
     implementation(project(":irnetfree"))
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("dev.mobile:dadb:1.2.10")       // ShellKeys
+    // The film player. 1.4 is the last to be had with compileSdk 34. Its sound decoder (AC3, DTS…) is in :sound, once built.
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
+    if (findProject(":sound") != null) implementation(project(":sound"))
+    else logger.warn("sound/fetch.sh has not run: films with AC3 or DTS sound will be silent on many boxes")
     // The Xray core, fetched by vpn/android/scripts/fetch-libs.sh. Without it the app builds and the VPN cannot start.
     val libv2ray = vpnApp.resolve("libs/libv2ray.aar")
     if (libv2ray.exists()) implementation(files(libv2ray))

@@ -1,5 +1,6 @@
 package ir.kashi.tv
 
+import android.Manifest
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -111,6 +112,7 @@ class HomeActivity : ComponentActivity() {
         setContent { Home(parts) }
         came(intent)
         askVpn(intent)
+        askFiles(intent)
     }
 
     /** Somebody went out: Home leads past this screen then, and only opening Kashi itself ends that. */
@@ -124,19 +126,29 @@ class HomeActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         // the Home key while this screen shows: back to the tiles
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) { Kashi.slides.value = false; Kashi.leaving.value = false; Kashi.allApps.value = false; Kashi.of(this).pairing.close() }
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) Kashi.toTiles(Kashi.of(this))
         came(intent)
         askVpn(intent)
+        askFiles(intent)
     }
 
     override fun onResume() { super.onResume(); live = this }
     override fun onPause() { if (live === this) live = null; super.onPause() }
+    /** Another app is on the TV now, or the TV is off: the film waits where it is. */
+    override fun onStop() { Kashi.of(this).cinema.player.close(); super.onStop() }
 
     private fun askVpn(i: Intent?) {
         if (i?.getBooleanExtra(ASK_VPN, false) != true) return
         i.removeExtra(ASK_VPN)
         val ask = VpnService.prepare(this) ?: return
         runCatching { consent.launch(ask) }          // a few boxes ship without this dialog
+    }
+
+    /** Up to Android 10; later ones ask it on a page of their settings (AndroidBox). */
+    private fun askFiles(i: Intent?) {
+        if (i?.getBooleanExtra(ASK_FILES, false) != true) return
+        i.removeExtra(ASK_FILES)
+        requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
     }
 
     /** A key from a phone while this screen shows. */
@@ -164,31 +176,32 @@ class HomeActivity : ComponentActivity() {
 
     companion object {
         const val ASK_VPN = "askVpn"
+        const val ASK_FILES = "askFiles"
         /** The screen while it is the one showing. */
         @Volatile var live: HomeActivity? = null
             private set
     }
 }
 
-private val CREAM = Color(0xFFFFF4DF)
-private val INK = Color(0xFF15201F)
+internal val CREAM = Color(0xFFFFF4DF)
+internal val INK = Color(0xFF15201F)
 /** Glazes of Persian tilework; the ink that reads on each. */
 private val GLAZE = listOf(
     Color(0xFFB8324F) to CREAM, Color(0xFF167C80) to CREAM, Color(0xFFF0B23E) to INK,
     Color(0xFF2F5FB8) to CREAM, Color(0xFF8FB65A) to INK, Color(0xFFD9693A) to INK
 )
-private val VAZIR = FontFamily(
+internal val VAZIR = FontFamily(
     Font(com.irnetfree.vpn.R.font.vazirmatn_500, FontWeight.Medium),
     Font(com.irnetfree.vpn.R.font.vazirmatn_800, FontWeight.ExtraBold)
 )
-private val TV_SHAPE = RoundedCornerShape(18.dp)
+internal val TV_SHAPE = RoundedCornerShape(18.dp)
 
 /** Can be the one OK presses after a click with a mouse too, when Android takes the focus off everything that is only clickable. */
-private fun Modifier.always() = focusProperties { canFocus = true }
+internal fun Modifier.always() = focusProperties { canFocus = true }
 
-private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
+internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
 
-@Composable private fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalLook.current.header, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) =
+@Composable internal fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalLook.current.header, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) =
     Text(text, modifier, color = color, fontSize = size.sp, maxLines = lines, overflow = TextOverflow.Ellipsis,
         style = TextStyle(fontFamily = VAZIR, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Medium,
             lineHeight = (size * 1.5f).sp, textAlign = if (center) TextAlign.Center else TextAlign.Start))
@@ -202,6 +215,10 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
     val message by Kashi.message.collectAsState()
     val slides by Kashi.slides.collectAsState()
     val leaving by Kashi.leaving.collectAsState()
+    val cinema = parts.cinema
+    val film by cinema.player.show.collectAsState()
+    val picture by cinema.picture.collectAsState()
+    val films by cinema.screen.collectAsState()
     var trouble by remember { mutableStateOf<String?>(null) }
     val screen = LocalContext.current as ComponentActivity
     fun seen() {
@@ -215,24 +232,33 @@ private fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else i
         Box(Modifier.fillMaxSize().background(LocalLook.current.base)) {
             val m = message
             val c = code
+            val f = film
+            // under a message it stays where it is, and goes on after it
+            if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null) }
             when {
-                m != null -> MessageScreen(m, ::seen)
+                m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { MessageScreen(m, ::seen) }
+                f != null -> {}
                 leaving -> LeaveScreen(parts.box)
                 c != null -> PairScreen(parts, c)
-                slides -> PhotosScreen(parts.photos)
-                allApps -> AppsScreen(parts.box, apps.orEmpty())
+                slides -> PhotosScreen(0, { parts.photos.list() }, { parts.photos.bitmap(it, 1920) }) { Kashi.slides.value = false }
+                picture != null -> picture?.let { p ->
+                    val all = remember(p) { p.parentFile?.listFiles()?.filter { Names.kind(it.name) == Names.PICTURE && !it.name.startsWith(".") }?.sortedWith(compareBy(Names.ORDER) { it.name }).orEmpty() }
+                    PhotosScreen(maxOf(0, all.indexOf(p)), { all }, { Pictures.small(it, 1920) }) { cinema.picture.value = null }
+                }
+                films != null -> films?.let { FilmsScreen(parts, it) }
+                allApps -> AppsScreen(parts.box, apps.orEmpty()) { cinema.showFilms() }
                 else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else Kashi.allApps.value = false }
+            BackHandler { if (m != null) seen() else if (f != null) cinema.back() else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) Kashi.allApps.value = false }
         }
     }
 }
 
 /** Grid, single row and list share one focusable control. IDs are also used by the phone. */
-private enum class ArrangementKind { GRID, ROW, LIST }
+internal enum class ArrangementKind { GRID, ROW, LIST }
 
-private data class Look(
+internal data class Look(
     val layout: ArrangementKind, val base: Color, val text: Color, val surface: Color,
     val selected: Color, val selectedText: Color, val header: Color = text
 )
@@ -250,10 +276,10 @@ private val looks = mapOf(
 )
 private val gardenTiles = listOf(0xffffe0d5, 0xffffe8ac, 0xffcbecda, 0xffdce7f3, 0xffffefcd, 0xffeedcea).map { Color(it) }
 
-private val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
+internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
 
 /** Art is shared with the remote assets. No bitmap list or per-theme cache on low-memory boxes. */
-@Composable private fun assetBitmap(file: String, background: Boolean = false): Bitmap? {
+@Composable internal fun assetBitmap(file: String, background: Boolean = false): Bitmap? {
     val assets = LocalContext.current.assets
     return key(file) {
         val bitmap by produceState<Bitmap?>(null, file) {
@@ -269,6 +295,13 @@ private val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) }
         }
         bitmap
     }
+}
+
+/** Drawn for 960 x 540, whatever the TV has: the same share of it on 720p, 1080p and 4K. */
+@Composable internal fun Scaled(content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val density = LocalDensity.current
+    val scale = minOf(maxWidth.value / 960f, maxHeight.value / 540f)
+    CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.15f))) { Box(Modifier.size(960.dp, 540.dp)) { content() } }
 }
 
 @Composable private fun TilesScreen(parts: Kashi.Parts, tiles: List<Tile>, trouble: String?, onOpen: (Tile) -> Unit) {
@@ -434,13 +467,16 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
 }
 
 /** Every app of the box, in the order the phones list them in. */
-@Composable private fun AppsScreen(box: AndroidBox, apps: List<Pair<String, String>>) {
+@Composable private fun AppsScreen(box: AndroidBox, apps: List<Pair<String, String>>, films: () -> String?) {
     val first = remember { FocusRequester() }
     var trouble by remember { mutableStateOf<String?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = ((maxWidth.value - 96) / 140).toInt().coerceIn(3, 8)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 27.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-            Say(trouble ?: APPS.label, 30, bold = true)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Say(trouble ?: APPS.label, 30, Modifier.weight(1f), bold = true)
+                BigButton("فیلم‌ها و فایل‌ها", first = false, size = 20) { trouble = films() }
+            }
             apps.chunked(columns).forEachIndexed { y, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
                     row.forEachIndexed { x, (pkg, label) ->
@@ -559,21 +595,21 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
 }
 
 /** One photo after another; left and right go to the next and the one before, OK and Back leave. */
-@Composable private fun PhotosScreen(photos: Photos) {
+@Composable private fun <T> PhotosScreen(first: Int, list: () -> List<T>, read: (T) -> Bitmap?, close: () -> Unit) {
     val me = remember { FocusRequester() }
-    var at by remember { mutableIntStateOf(0) }
+    var at by remember { mutableIntStateOf(first) }
     var turned by remember { mutableIntStateOf(0) }
     val photo by produceState<Bitmap?>(null, at) {
-        val all = withContext(Dispatchers.IO) { photos.list() }
-        if (all.isEmpty()) Kashi.slides.value = false
-        else value = withContext(Dispatchers.IO) { photos.bitmap(all[Math.floorMod(at, all.size)], 1920) } ?: value
+        val all = withContext(Dispatchers.IO) { list() }
+        if (all.isEmpty()) close()
+        else value = withContext(Dispatchers.IO) { read(all[Math.floorMod(at, all.size)]) } ?: value
     }
     LaunchedEffect(turned) { while (true) { delay(9_000); at++ } }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(me).always().onPreviewKeyEvent { e ->
         val step = when (e.nativeKeyEvent.keyCode) { KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN -> 1; KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP -> -1; else -> 0 }
         if (step != 0 && e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) { at += step; turned++ }
         step != 0
-    }.clickable(remember { MutableInteractionSource() }, indication = null) { Kashi.slides.value = false }) {
+    }.clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
         photo?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
     }
     LaunchedEffect(Unit) { runCatching { me.requestFocus() } }
@@ -594,17 +630,17 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
 }
 
 /** Light while it is the one OK presses. [first]: it is that one when the screen opens, or from the moment this is so. */
-@Composable private fun BigButton(label: String, first: Boolean = true, onClick: () -> Unit) {
+@Composable internal fun BigButton(label: String, first: Boolean = true, size: Int = 28, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val look = LocalLook.current
     val me = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    Box(Modifier.focusRequester(me).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) look.selected else look.surface)
+    Box(modifier.focusRequester(me).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) look.selected else look.surface)
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-        .padding(horizontal = 32.dp, vertical = 10.dp)) { Say(label, 28, color = if (focused) look.selectedText else look.text, bold = true) }
+        .padding(horizontal = (size + 4).dp, vertical = (size / 3 + 1).dp)) { Say(label, size, color = if (focused) look.selectedText else look.text, bold = true) }
     if (first) LaunchedEffect(Unit) { runCatching { me.requestFocus() } }
 }
 
-private fun qr(text: String): Bitmap? = runCatching {
+internal fun qr(text: String): Bitmap? = runCatching {
     val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 2))
     val px = IntArray(m.width * m.height) { i -> if (m.get(i % m.width, i / m.width)) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
     Bitmap.createBitmap(px, m.width, m.height, Bitmap.Config.RGB_565)

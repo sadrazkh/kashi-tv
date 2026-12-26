@@ -183,6 +183,21 @@ class ApiTest {
         override fun setClock(now: Long?, zone: String?) = (zone != "Mars").also { asked += "clock $now $zone" }
         override fun wifi() = JSONObject().put("on", true)
         override fun joinWifi(ssid: String, pass: String): String? = null.also { asked += "wifi $ssid $pass" }
+        override val films = object : Shelf {
+            override fun brief() = JSONObject()
+            override fun all() = JSONObject().put("may", true)
+            override fun link(url: String, keep: String, place: String) = JSONObject().put(if (url.endsWith("no")) "error" else "id", "x").also { asked += "bring $url $keep $place" }
+            override fun begin(name: String, size: Long, keep: String, place: String, film: String) = JSONObject().put("id", "x").put("got", 0).also { asked += "new $name $size $keep $place$film" }
+            override fun piece(id: String, at: Long, b: ByteArray) = JSONObject().put("got", at + b.size).also { asked += "piece $id $at ${b.size}" }
+            override fun again(id: String): String? = null
+            override fun keep(id: String, keep: String): String? = if (id == "x") null else "نیست"
+            override fun remove(id: String): String? = null.also { asked += "remove $id" }
+            override fun picture(id: String, place: String, path: String) = if (id == "x") byteArrayOf(1) else null
+            override fun play(id: String, place: String, path: String, url: String, start: Boolean): String? = null.also { asked += "film $id$place$path$url $start" }
+            override fun player(what: String, n: Long): String? = null.also { asked += "$what $n" }
+            override fun files(place: String, path: String) = JSONObject().put("path", path)
+            override fun removeFile(place: String, path: String): String? = null.also { asked += "delete $place $path" }
+        }
     }
     private var vpnWorks = true
     private var tvFree = true
@@ -193,6 +208,27 @@ class ApiTest {
         api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
     private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
+
+    @Test fun films() {
+        val me = phone("صدرا")
+        for (p in listOf("/api/films/link", "/api/films/new", "/api/films/play", "/api/films/remove", "/api/files/remove", "/api/player")) assertEquals(p, 401, post(p, null))
+        assertEquals(401, api.handle("POST", "/api/films/piece", mapOf("id" to "x", "at" to "0"), null, ByteArray(9)).status)
+        assertEquals(400, post("/api/films/link", me, "url" to "file:///data/data/x")); assertEquals(400, post("/api/films/play", me, "url" to "content://x"))
+        assertEquals(409, post("/api/films/link", me, "url" to "https://a.ir/no"))
+        assertEquals(200, post("/api/films/link", me, "url" to "https://a.ir/a.mkv", "keep" to "2d")); assertEquals("bring https://a.ir/a.mkv 2d box", asked.last())
+        assertEquals(400, post("/api/films/new", me, "name" to "a.mkv", "size" to 0)); assertEquals(200, post("/api/films/new", me, "name" to "a.mkv", "size" to 5_000_000_000, "keep" to "seen")); assertEquals("new a.mkv 5000000000 seen box", asked.last())
+        // not JSON, whatever it begins with
+        val r = api.handle("POST", "/api/films/piece", mapOf("id" to "x", "at" to "5000000000"), me, "{oh".toByteArray())
+        assertEquals(200, r.status); assertEquals("piece x 5000000000 3", asked.last()); assertEquals(5_000_000_003, JSONObject(String(r.body)).getLong("got"))
+        assertEquals(400, api.handle("POST", "/api/films/piece", mapOf("id" to "x"), me, ByteArray(1)).status)
+        assertEquals(200, post("/api/player", me, "do" to "seek", "to" to 90_000)); assertEquals("seek 90000", asked.last())
+        assertEquals(200, post("/api/player", me, "do" to "by", "ms" to -10_000)); assertEquals("by -10000", asked.last())
+        assertEquals(400, post("/api/files/remove", me, "place" to "F1", "path" to " ")); assertEquals(200, post("/api/files/remove", me, "place" to "F1", "path" to "a")); assertEquals("delete F1 a", asked.last())
+        assertEquals(409, post("/api/films/keep", me, "id" to "y", "keep" to "2d"))
+        fun get(path: String, q: Map<String, String>) = api.handle("GET", path, q, me, ByteArray(0))
+        assertEquals("image/jpeg", get("/api/films/picture", mapOf("id" to "x")).type); assertEquals(404, get("/api/films/picture", mapOf("id" to "y")).status)
+        assertNotNull(Tile.parseList(JSONArray().put(Tile.filmsTile.toJson())))
+    }
 
     @Test fun aStrangerGetsNothing() {
         assertEquals(401, post("/api/key", null, "key" to "ok"))

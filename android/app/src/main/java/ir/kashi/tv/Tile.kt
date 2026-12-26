@@ -3,13 +3,14 @@ package ir.kashi.tv
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One tile of the TV's home: an installed app, a link, or the family's photos. [color] is an index into the tile palette. */
+/** One tile of the TV's home: an installed app, a link, the family's photos, or the films. [color] is an index into the tile palette. */
 data class Tile(val kind: String, val label: String, val target: String, val color: Int) {
     fun toJson(): JSONObject = JSONObject().put("kind", kind).put("label", label).put("target", target).put("color", color)
 
     /** The drawing it has on the TV and on the phones (web/remote/symbol-N.png, and symbol() in app.js); 6: the app's own icon instead. */
     val symbol: Int get() = when {
         kind == PHOTOS -> 3
+        kind == FILMS -> 7
         kind == LINK -> 5
         Regex("youtube|smarttube", RegexOption.IGNORE_CASE).containsMatchIn(target) -> 0
         "filimo" in target.lowercase() -> 1
@@ -21,6 +22,7 @@ data class Tile(val kind: String, val label: String, val target: String, val col
         const val APP = "app"
         const val LINK = "link"
         const val PHOTOS = "photos"
+        const val FILMS = "films"
         const val COLORS = 6
         /** With the phone's own tile that is two rows of three: what fits at a size read from the sofa. */
         const val MAX = 5
@@ -35,10 +37,12 @@ data class Tile(val kind: String, val label: String, val target: String, val col
                 val t = Tile(o.optString("kind"), o.optString("label").trim().take(24), o.optString("target").trim(), Math.floorMod(o.optInt("color"), COLORS))
                 if (t.label.isEmpty() || t.target.isEmpty()) return null
                 if (t.kind == LINK && !Links.allowed(t.target)) return null
-                if (t.kind != LINK && t.kind != APP && t.kind != PHOTOS) return null
+                if (t.kind !in listOf(LINK, APP, PHOTOS, FILMS)) return null
                 t
             }
         }
+
+        val filmsTile = Tile(FILMS, "فیلم‌ها", FILMS, 1)
 
         /** Without those whose app was taken off the box. [apps]: null while they are not known yet. */
         fun there(tiles: List<Tile>, apps: List<Pair<String, String>>?): List<Tile> =
@@ -49,8 +53,8 @@ data class Tile(val kind: String, val label: String, val target: String, val col
 
         fun firstHome(apps: List<Pair<String, String>>): List<Tile> =
             KNOWN.flatMap { k -> apps.filter { (_, label) -> label.contains(k, ignoreCase = true) } }
-                .distinct().take(MAX)
-                .mapIndexed { i, (pkg, label) -> Tile(APP, label.take(24), pkg, i % COLORS) }
+                .distinct().take(MAX - 1)
+                .mapIndexed { i, (pkg, label) -> Tile(APP, label.take(24), pkg, i % COLORS) }.let { it + filmsTile.copy(color = it.size % COLORS) }
     }
 }
 

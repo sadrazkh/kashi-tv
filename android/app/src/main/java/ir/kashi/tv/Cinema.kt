@@ -1,0 +1,254 @@
+package ir.kashi.tv
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.media.AudioManager
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.content.FileProvider
+import com.irnetfree.vpn.core.Store
+import com.irnetfree.vpn.vpn.ConnState
+import com.irnetfree.vpn.vpn.VpnState
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Proxy
+
+/** The films and files of the box, as the phones and the TV's own screen use them. */
+class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private val prefs: SharedPreferences) : Shelf {
+    val places = Places(ctx, parts.shell)
+    val films = Films(prefs.getString("films", null), { prefs.edit().putString("films", it).apply() }, parts.clock::ms, BuildConfig.BUILT_AT) { places.find(it)?.films?.also { d -> d.mkdirs() } }
+    private val fetch = Fetch(films) {
+        if (VpnState.state.value != ConnState.CONNECTED) null
+        else Kashi.onMain { Store.get(ctx).settings.socksPort }.takeIf { it > 0 }?.let { Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", it)) }
+    }
+    val pictures = Pictures(File(ctx.cacheDir, "pictures"))
+    val player = Player(ctx)
+
+    /**
+     * The films' screen: at [place], in the folder [path]; an empty place: Kashi's own films. [item]: the one that is
+     * looked at closer, and [sure]: whether it is to go is being asked. [from]: the one to go on from.
+     */
+    data class At(val place: String = "", val path: String = "", val item: String = "", val sure: Boolean = false, val from: String = "")
+    /** Null: it is not on the TV. */
+    val screen = MutableStateFlow<At?>(null)
+    /** A picture that is shown, with the others of its folder. */
+    val picture = MutableStateFlow<File?>(null)
+
+    /** The film's own few choices are open over it. */
+    val menu = MutableStateFlow(false)
+
+    /** One step back on the TV. False: nothing of this is on. */
+    fun back(): Boolean {
+        val at = screen.value
+        when {
+            player.show.value != null -> if (menu.value) menu.value = false else player.close()
+            picture.value != null -> picture.value = null
+            at == null -> return false
+            at.sure -> screen.value = at.copy(sure = false)
+            at.item.isNotEmpty() -> screen.value = at.copy(item = "", from = at.item)
+            at.path.isNotEmpty() -> screen.value = At(at.place, at.path.substringBeforeLast('/', ""), from = at.path)
+            else -> screen.value = null
+        }
+        return true
+    }
+
+    // ---- how far each file was watched that is not one of Kashi's
+
+    private val marks = LinkedHashMap<String, Pair<Long, Long>>().apply {
+        runCatching { JSONArray(prefs.getString("marks", "[]")) }.getOrNull()?.let { a -> for (i in 0 until a.length()) a.optJSONArray(i)?.let { put(it.getString(0), it.getLong(1) to it.getLong(2)) } }
+    }
+    /** (at, length); at the end: (length, length). */
+    fun mark(place: String, path: String): Pair<Long, Long>? = synchronized(marks) { marks["$place/$path"] }
+    private fun mark(place: String, path: String, at: Long, length: Long) = synchronized(marks) {
+        marks.remove("$place/$path"); marks["$place/$path"] = (if (Films.ended(at, length)) length else at) to length
+        while (marks.size > 300) marks.remove(marks.keys.first())
+        prefs.edit().putString("marks", JSONArray(marks.map { (k, v) -> JSONArray(listOf(k, v.first, v.second)) }).toString()).apply()
+    }
+
+    // ---- for the phones
+
+    override fun brief(): JSONObject = JSONObject().put("n", films.changed.value * 31 + places.now.value.hashCode()).put("playing", player.json ?: JSONObject.NULL)
+
+    override fun all(): JSONObject = JSONObject().put("may", places.may()).put("films", films.json()).put("playing", player.json ?: JSONObject.NULL)
+        .put("places", JSONArray(places.now.value.map { p ->
+            JSONObject().put("id", p.id).put("name", p.name).put("free", if (p.films == null) p.root.usableSpace else films.free(p.id)).put("total", p.root.totalSpace)
+                .put("write", p.films != null && (p.box || p.write)).put("box", p.box)
+        }))
+
+    override fun link(url: String, keep: String, place: String): JSONObject = fetch.begin(url, keep, place)
+
+    override fun begin(name: String, size: Long, keep: String, place: String, film: String): JSONObject {
+        if (film.isNotEmpty()) {
+            val f = films.find(film) ?: return no(GONE)
+            if (Names.kind(name) != Names.SUB || size > Films.MAX_PIECE) return no("این زیرنویس نیست")
+            subs[SUB + film] = Names.safe(name)
+            return JSONObject().put("id", SUB + film).put("got", 0).also { Log.i(TAG, "a subtitle for ${f.id}") }
+        }
+        if (!Names.plays(name)) return no("این فیلم یا آهنگ نیست")
+        if (places.find(place)?.let { places.tooLarge(it, size) } == true) return no("این فلش فایل بزرگ‌تر از ۴ گیگ نمی‌گیرد. روی خود باکس بگذارش.")
+        val (f, inTheWay) = films.add(name, size, Films.PHONE, "", keep, place)
+        return if (f == null) no(inTheWay!!) else JSONObject().put("id", f.id).put("got", f.got)
+    }
+    /** The names of the subtitles on their way: each comes in one piece. */
+    private val subs = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    override fun piece(id: String, at: Long, b: ByteArray): JSONObject {
+        subs[id]?.let { name ->
+            val f = films.find(id.removePrefix(SUB)) ?: return no(GONE)
+            films.sub(f, name, b)?.let { return no(it) }
+            subs.remove(id)
+            return JSONObject().put("got", b.size)
+        }
+        val f = films.find(id) ?: return no(GONE)
+        films.piece(f, at, b)?.let { return no(it) }
+        return JSONObject().put("got", f.got)
+    }
+
+    override fun again(id: String): String? { films.go(films.find(id) ?: return GONE); return null }
+    override fun keep(id: String, keep: String): String? { val f = films.find(id) ?: return GONE; return if (films.keep(f, keep)) null else "نگفتی کی پاک شود" }
+    override fun remove(id: String): String? {
+        val f = films.find(id) ?: return GONE
+        if (player.show.value?.id == id) Kashi.onMain { player.close() }
+        return films.remove(f)
+    }
+
+    override fun picture(id: String, place: String, path: String): ByteArray? {
+        val f = if (id.isNotEmpty()) films.find(id)?.takeIf { it.arrived > 0 }?.let(films::file) else fileAt(place, path)
+        return f?.takeIf { it.isFile && Names.kind(it.name) in listOf(Names.VIDEO, Names.SOUND, Names.PICTURE) }?.let(pictures::of)?.readBytes()
+    }
+
+    private fun fileAt(place: String, path: String): File? = places.find(place)?.takeIf { places.allow() }?.let { Folder.find(it.root, path) }
+
+    override fun files(place: String, path: String): JSONObject {
+        if (!places.allow()) return no("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد")
+        val p = places.find(place) ?: return no("این فلش دیگر وصل نیست")
+        val all = Folder.list(p.root, path) ?: return no("این پوشه باز نشد")
+        return JSONObject().put("path", path.trim('/')).put("write", p.write).put("entries", JSONArray(all.map { e ->
+            JSONObject().put("name", e.file.name).put("title", e.title).put("path", e.path).put("dir", e.kind == Names.FOLDER).put("kind", e.kind).put("size", e.size)
+        }))
+    }
+
+    override fun removeFile(place: String, path: String): String? {
+        val p = places.find(place)?.takeIf { places.allow() } ?: return "این فلش دیگر وصل نیست"
+        val f = Folder.find(p.root, path) ?: return Folder.GONE
+        if (player.show.value?.file?.path?.startsWith(f.path) == true) Kashi.onMain { player.close() }
+        return Folder.remove(p.root, path)
+    }
+
+    /** On the TV, from a phone or from the TV itself. */
+    override fun play(id: String, place: String, path: String, url: String, start: Boolean): String? {
+        val now = when {
+            id.isNotEmpty() -> {
+                val f = films.find(id) ?: return GONE
+                if (f.arrived == 0L) return "هنوز کامل نرسیده"
+                val file = films.file(f)?.takeIf { it.isFile } ?: return "فلش این فیلم وصل نیست"
+                Player.Show(id, f.title, file, "", subsOf(file)) { at, length, on -> films.reached(f, at, length, on) } to f.at
+            }
+            url.isNotEmpty() -> Player.Show("", Names.title(Fetch.nameOf(null, java.net.URL(url), "")), null, url, emptyList()) { _, _, _ -> } to 0L
+            else -> {
+                if (!places.allow()) return "کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد"
+                val f = fileAt(place, path)?.takeIf { it.isFile } ?: return Folder.GONE
+                when (Names.kind(f.name)) {
+                    Names.PICTURE -> return show { picture.value = f }
+                    Names.APP -> return f.inputStream().use { parts.box.installer.file(it, f.length()) }
+                    Names.VIDEO, Names.SOUND -> {}
+                    else -> return "این فایل را نمی‌شود پخش کرد"
+                }
+                val p = Folder.pathOf(places.find(place)!!.root, f)
+                Player.Show("", if (Names.kind(f.name) == Names.VIDEO) Names.title(f.name) else Names.stem(f.name), f, "", subsOf(f)) { at, length, _ -> mark(place, p, at, length) } to (mark(place, p)?.takeIf { it.first < it.second }?.first ?: 0L)
+            }
+        }
+        // a little before where it was left: one finds the way back into it
+        return show { picture.value = null; menu.value = false; player.open(now.first, if (start) 0 else maxOf(0, now.second - 5_000)) }
+    }
+
+    /** Kashi's own screen first, then what is to be on it. */
+    private fun show(what: () -> Unit): String? {
+        parts.box.toFront()?.let { return it }
+        Kashi.onMain { Kashi.slides.value = false; Kashi.leaving.value = false; Kashi.allApps.value = false; what() }
+        return null
+    }
+
+    fun showFilms(at: At = At()): String? = show { player.close(); picture.value = null; screen.value = at }
+
+    /** The one after the one on the screen, when it is of a folder. */
+    fun next(): File? = player.show.value?.takeIf { it.id.isEmpty() }?.file?.let(Folder::next)
+    fun playFile(f: File): String? {
+        val p = places.now.value.filter { f.path.startsWith(it.root.canonicalPath + "/") }.maxByOrNull { it.root.path.length } ?: return Folder.GONE
+        return play("", p.id, Folder.pathOf(p.root, f), "", start = false)
+    }
+
+    /** In an encoding the player reads, and with what it takes for a subtitle's name. */
+    private fun subsOf(film: File): List<File> = Folder.subs(film).mapNotNull { f ->
+        if (f.length() > 5_000_000) return@mapNotNull null
+        runCatching { File(ctx.cacheDir, "subs").also { it.mkdirs() }.let { d -> File(d, f.name).apply { writeText(Names.words(f.readBytes())) } } }.getOrNull()
+    }
+
+    /** With another player of the box, for what Kashi's own cannot do. Null: it is on. */
+    fun elsewhere(): String? {
+        val f = player.show.value?.file ?: return "فقط فایل‌ها را می‌شود با برنامه‌ی دیگر باز کرد"
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (i.resolveActivity(ctx.packageManager) == null) return "پخش‌کننده‌ی دیگری روی باکس نیست. «VLC» را نصب کن."
+        return parts.box.view(i)
+    }
+
+    override fun player(what: String, n: Long): String? {
+        if (player.show.value == null) return "چیزی پخش نمی‌شود"
+        Kashi.onMain {
+            when (what) {
+                "play" -> player.pause(false)
+                "pause" -> player.pause(true)
+                "stop" -> player.close()
+                "seek" -> player.seek(n)
+                "by" -> player.by(n)
+                "sub" -> player.sub(n.toInt())
+                "sound" -> player.sound(n.toInt())
+                else -> return@onMain "این کار را نمی‌شناسم"
+            }
+            null
+        }?.let { return it }
+        return null
+    }
+
+    // ---- kept up by the service
+
+    private var first = true
+    /** Every few seconds: what was plugged in or pulled out, and what is to go. */
+    fun look() {
+        val changed = places.follow()
+        for (p in changed) films.back(p.id)
+        val new = changed.filter { !it.box }
+        val there = places.now.value.map { it.root.canonicalPath } + places.now.value.map { it.root.path }
+        player.show.value?.file?.let { f -> if (f.path.startsWith("/storage/") && there.none { f.path.startsWith("$it/") }) Kashi.onMain { player.close() } }
+        screen.value?.let { if (it.place.isNotEmpty() && places.find(it.place) == null) screen.value = At() }
+        // one that was in all the while is no news; and nobody's film is broken into for it
+        if (!first && new.isNotEmpty() && player.show.value == null && !ctx.getSystemService(AudioManager::class.java).isMusicActive && ctx.getSystemService(PowerManager::class.java).isInteractive && Kashi.message.value == null)
+            showFilms(At(new.last().id))?.let { Log.i(TAG, "plugged in: $it") }
+        first = false
+        for (f in films.sweep(player.show.value?.id)) Log.i(TAG, "its time had come: ${f.id}")
+    }
+
+    /** Brings films from links, for as long as there are some; then how long to wait. */
+    fun work(): Long {
+        if (films.next() == null) return 2_000L
+        val awake = ctx.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kashi:film")
+        awake.acquire(6 * 3_600_000L)
+        try { return fetch.work() ?: 2_000L } finally { if (awake.isHeld) awake.release() }
+    }
+
+    private fun no(why: String) = JSONObject().put("error", why)
+
+    companion object {
+        private const val TAG = "Cinema"
+        private const val SUB = "sub-"
+        private const val GONE = "این فیلم دیگر نیست"
+    }
+}
+
+/** Lends one film to another player. */
+class LentFiles : FileProvider()

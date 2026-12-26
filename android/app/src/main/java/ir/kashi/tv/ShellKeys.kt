@@ -131,6 +131,7 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             // to see the Wi-Fi nets (Wifi); later Androids leave them to the shell user
             "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION".takeIf { Build.VERSION.SDK_INT <= Build.VERSION_CODES.P },
             "dumpsys deviceidle whitelist +$pkg",
+            *Places.permissions(pkg).toTypedArray(),            // the files on a flash
             "appops write-settings",                    // Android 14 would keep them for half an hour in memory only
             // Android 11 stops an app it gives this to. It is back in a moment, but the phone must have its answer first
             "nohup sh -c 'sleep 10; appops set $pkg REQUEST_INSTALL_PACKAGES allow; appops write-settings' >/dev/null 2>&1 &")
