@@ -614,6 +614,39 @@ const socks = net.createServer((c) => {
     if (reach) check('the app finds it again', typeof ms === 'number', ms); else note('after the restart its network card cannot be reached from here; the line: ' + ms);
   }
   await sleep(1500); shot('after-restart');
+
+  // ---- its Wi-Fi: set by a phone, gone back to without the cable, and the first one of a box that is on nothing
+  const cable = (on) => quiet(() => sh(`su 0 ip link set eth0 ${on ? 'up' : 'down'}`)), nets = () => ask('wifi', null, BOX, token, 40).catch(() => ({}));
+  const radio = () => quiet(() => sh('dumpsys wifi | head -3')).split('\n')[0].trim(), HOME_NET = 'AndroidWifi', tail = () => quiet(() => sh('logcat -d -s Wifi Hotspot ShellKeys').slice(-600));
+  const w1 = await until(async () => { const w = await nets(); return w.can === 'list' && w.nets.some((x) => x.ssid === HOME_NET) && w; }, 60); check('the nets around are seen', w1, JSON.stringify(await nets()) + radio());
+  check('its first use of a Wi-Fi is by a cable', w1?.wired === true, JSON.stringify(w1));
+  await ask('key', { key: 'home' }); await tap(/کنترل با گوشی/); await tap(/^تنظیم وای‌فای$/);
+  const seen1 = await until(async () => { const t = (await screen()).text; return t.includes(HOME_NET) && t; }, 40); check('the TV lists them for its remote', seen1 && seen1.includes('وای‌فای خانه کدام است'), (await screen()).text); shot('wifi-remote');
+  await tap(/^یکی دیگر، اسمش را می‌نویسم$/); await sleep(1500); shot('wifi-keys');
+  for (const k of ['right', 'ok', 'down', 'ok']) { await ask('key', { key: k }); await sleep(400); }
+  const typed = (await screen()).text; check('its keyboard writes with the arrows', /[a-z]▏/.test(typed.replace(/[\u2066-\u2069]/g, '')), typed); shot('wifi-typed');
+  await ask('key', { key: 'back' }); await sleep(800); await ask('key', { key: 'back' }); await ask('key', { key: 'home' });
+  const j1 = await ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60), w2 = await nets(); check('a phone puts it on one, beside the cable', j1.status === 200 && w2.ssid === HOME_NET && w2.given?.[0] === HOME_NET, JSON.stringify([j1, w2]) + tail());
+  await ask('wifi', { ssid: 'Casa Abuela', pass: '87654321', later: true }); const w3 = await nets(); check('one is kept for later', w3.given?.join() === 'Casa Abuela,' + HOME_NET && w3.ssid === HOME_NET, JSON.stringify(w3));
+  await ask('wifi/forget', { ssid: 'Casa Abuela' }); check('and forgotten', (await nets()).given?.join() === HOME_NET);
+  sh('svc wifi disable'); await sleep(3000); cable(false); const cut = Date.now();
+  check('with the cable gone and its Wi-Fi off it is back on it by itself', await until(async () => { const w = await nets(); return !w.wired && w.ssid === HOME_NET; }, 120), JSON.stringify(await nets()) + radio() + tail()); note(`back on its Wi-Fi after ${Math.round((Date.now() - cut) / 1000)} s; ${radio()}`);
+  check('and the phones are told to where', await until(async () => (await state()).app?.all?.length > 0, 20), JSON.stringify((await state()).app));
+  const no = await ask('wifi/forget', { ssid: HOME_NET }, BOX, token, 30); check('the one it lives on is not forgotten', no.status === 409, JSON.stringify(no));
+  cable(true); await until(async () => (await nets()).wired, 40); const f1 = await ask('wifi/forget', { ssid: HOME_NET }, BOX, token, 30); check('beside the cable it can be', f1.status === 200, JSON.stringify(f1)); cable(false);
+  await until(async () => !(await state()).app?.all?.length, 40); await ask('key', { key: 'home' }); await tap(/کنترل با گوشی/); await until(async () => (await screen()).text.includes('به شبکه وصل نیست'), 20); shot('no-network'); await tap(/^تنظیم وای‌فای$/);
+  const bare = async () => (await screen()).text.replace(/[\u2066-\u2069]/g, ''), offered = () => until(async () => { const t = await bare(); return (/8767/.test(t) || t.includes('از این راه نشد')) && t; }, 90);
+  const first1 = await offered(); shot('wifi-own'); note('the first Wi-Fi: ' + String(first1 || await bare()).slice(0, 200) + ' ' + tail().slice(-200));
+  check('a box on nothing offers a phone a way in, or says that it cannot', first1);
+  await tap(/^با هات‌اسپات گوشی$/); check('the phone\'s own net is a way too', await until(async () => /Kashi-\d{4}/.test(await bare()), 40), await bare()); shot('wifi-hotspot');
+  if (/8767/.test(first1 || '')) {
+    await tap(/^با وای‌فای موقت تلویزیون$/); const again1 = await offered() || ''; check('and back', /8767/.test(again1), again1 || await bare());
+    adb('forward', 'tcp:18768', 'tcp:8767'); const door = async (p, o) => (await fetch('http://127.0.0.1:18768' + p, { method: 'POST', body: JSON.stringify(o), signal: AbortSignal.timeout(8000) })).json(), code = latin(again1.match(/کد: ([۰-۹ ]+)/)?.[1] || '').replace(/ /g, '');
+    check('its page asks for the code on the TV', (await door('/look', { code: '000000' })).code === true); const l = await door('/look', { code }); check('and lists the nets with it', l.nets?.some((x) => x.ssid === HOME_NET), JSON.stringify(l) + again1);
+    check('it takes one', (await door('/join', { code, ssid: HOME_NET, pass: '' })).ok === true); await sleep(4000); shot('wifi-joining');
+    check('and the box goes there', await until(async () => (await nets()).ssid === HOME_NET, 90), JSON.stringify(await nets()) + tail());
+  }
+  await ask('key', { key: 'home' }); cable(true); check('and with the cable all is as before', await until(async () => (await nets()).wired, 40));
 })().catch((e) => { check('the run finished', false, e.stack); shot('stopped'); })
   .finally(() => {
     const crash = quiet(() => adb('logcat', '-b', 'crash', '-d')).split('\n').filter((l) => /AndroidRuntime|libc|DEBUG/.test(l)).join('\n');
