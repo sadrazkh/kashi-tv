@@ -51,7 +51,10 @@ class NamesTest {
 
     @Test fun subtitlesOfWindows() {
         val said = "سلام، چطوری؟"
-        for (c in listOf("UTF-8", "windows-1256")) assertEquals(c, said, Names.words(said.toByteArray(Charset.forName(c))))
+        assertEquals(said, Names.words(said.toByteArray()))
+        // it has no Persian ye, only the Arabic one
+        val old = "سلام، چطوري؟"
+        assertEquals(old, Names.words(old.toByteArray(Charset.forName("windows-1256"))))
         assertEquals(said, Names.words(byteArrayOf(-1, -2) + said.toByteArray(Charsets.UTF_16LE)))
         assertEquals(said, Names.words(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + said.toByteArray()))
     }

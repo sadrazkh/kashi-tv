@@ -215,6 +215,7 @@ internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else 
     val message by Kashi.message.collectAsState()
     val slides by Kashi.slides.collectAsState()
     val leaving by Kashi.leaving.collectAsState()
+    val wifi by parts.wifi.hotspot.open.collectAsState()
     val cinema = parts.cinema
     val film by cinema.player.show.collectAsState()
     val picture by cinema.picture.collectAsState()
@@ -238,6 +239,7 @@ internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else 
             when {
                 m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { MessageScreen(m, ::seen) }
                 f != null -> {}
+                wifi -> WifiScreen(parts)
                 leaving -> LeaveScreen(parts.box)
                 c != null -> PairScreen(parts, c)
                 slides -> PhotosScreen(0, { parts.photos.list() }, { parts.photos.bitmap(it, 1920) }) { Kashi.slides.value = false }
@@ -250,7 +252,7 @@ internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else 
                 else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (f != null) cinema.back() else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) Kashi.allApps.value = false }
+            BackHandler { if (m != null) seen() else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) Kashi.allApps.value = false }
         }
     }
 }
@@ -547,14 +549,13 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
     val address by produceState<String?>(null) { while (true) { value = withContext(Dispatchers.IO) { Link.homeAddress() ?: "" }; delay(3_000) } }
     val alone = address == ""
     val url = address?.takeIf { it.isNotEmpty() }?.let { "http://$it:${Kashi.PORT}/" }
-    var trouble by remember { mutableStateOf<String?>(null) }
     // the app, which opens on any network from then on; the box's own page where this home's internet does not reach it
     val here by produceState<String?>(null) { while (true) { value = withContext(Dispatchers.IO) { if (parts.link.site) parts.link.here() else null }; delay(1_000) } }
     Row(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Say(if (alone) "تلویزیون به شبکه وصل نیست" else "با گوشی این را اسکن کن", 38, bold = true)
             Spacer(Modifier.height(12.dp))
-            Say(trouble ?: if (alone) "کابل را وصل کن یا وای‌فای را تنظیم کن." else "دوربین گوشی را باز کن و روی مربع بگیر. گوشی باید به همین وای‌فای وصل باشد.", 24)
+            Say(if (alone) "کابل را وصل کن یا وای‌فای را تنظیم کن." else "دوربین گوشی را باز کن و روی مربع بگیر. گوشی باید به همین وای‌فای وصل باشد.", 24)
             if (url != null) {
                 Spacer(Modifier.height(20.dp))
                 Say("کد", 20)
@@ -564,7 +565,7 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 BigButton("بستن", first = !alone) { pairing.close() }
-                BigButton("تنظیم وای‌فای", first = alone) { trouble = parts.box.setup("wifi") }
+                BigButton("تنظیم وای‌فای", first = alone) { parts.wifi.hotspot.open.value = true }
             }
         }
         Spacer(Modifier.width(40.dp))

@@ -183,6 +183,8 @@ class ApiTest {
         override fun setClock(now: Long?, zone: String?) = (zone != "Mars").also { asked += "clock $now $zone" }
         override fun wifi() = JSONObject().put("on", true)
         override fun joinWifi(ssid: String, pass: String): String? = null.also { asked += "wifi $ssid $pass" }
+        override fun laterWifi(ssid: String, pass: String): String? = null.also { asked += "later $ssid $pass" }
+        override fun forgetWifi(ssid: String): String? = null.also { asked += "forget $ssid" }
         override val films = object : Shelf {
             override fun brief() = JSONObject()
             override fun all() = JSONObject().put("may", true)
@@ -278,6 +280,9 @@ class ApiTest {
         // 16 letters of two bytes each fill a name; a WPA key has 8 to 63
         for ((ssid, pass) in listOf("خانه" to "", "ا".repeat(16) to "12345678", " a" to "x".repeat(63))) assertEquals(200, post("/api/wifi", t, "ssid" to ssid, "pass" to pass))
         assertEquals("wifi  a " + "x".repeat(63), asked.last())
+        assertEquals(400, post("/api/wifi", t, "ssid" to "a", "pass" to "1234567", "later" to true))
+        assertEquals(200, post("/api/wifi", t, "ssid" to "a", "pass" to "12345678", "later" to true)); assertEquals("later a 12345678", asked.last())
+        assertEquals(200, post("/api/wifi/forget", t, "ssid" to "a")); assertEquals("forget a", asked.last())
         for ((ssid, pass) in listOf("" to "", "ا".repeat(17) to "", "a" to "1234567", "a" to "x".repeat(64))) assertEquals(400, post("/api/wifi", t, "ssid" to ssid, "pass" to pass))
         assertEquals(3, asked.size)
     }

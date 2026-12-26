@@ -11,19 +11,23 @@ import android.net.NetworkRequest
 import android.net.wifi.SupplicantState
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
+import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.RequiresApi
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
- * The box's Wi-Fi, set from a phone. Android 10 closed it to apps, but not to the shell user: there
- * [WifiShell] does it, through the box's own ADB. Up to Android 9 the app may do the same itself.
+ * The box's Wi-Fi, set from a phone or on the TV (WifiScreen). Android 10 closed it to apps, but not to the shell
+ * user: there [WifiShell] does it, through the box's own ADB. Up to Android 9 the app may do the same itself, and
+ * from Android 11 on it may at least name a net ([Suggested]). What was found out about all that: docs/wifi.md.
  */
 class Wifi(private val ctx: Context, private val shell: ShellKeys) {
     private val wm: WifiManager? = ctx.applicationContext.getSystemService(WifiManager::class.java)
@@ -31,23 +35,69 @@ class Wifi(private val ctx: Context, private val shell: ShellKeys) {
     /** A Wi-Fi beside a cable that is not asked for is let go of: see [join]. */
     private var held: ConnectivityManager.NetworkCallback? = null
 
+    private val prefs = ctx.getSharedPreferences("wifi", Context.MODE_PRIVATE)
+    private val given = GivenNets(prefs.getString("nets", null)) { prefs.edit().putString("nets", it).commit() }       // the power may go the next moment
+    private val keeper = WifiKeeper()
+    /** The way in for a phone while the box is on no net at all. */
+    val hotspot = Hotspot(ctx, this, shell)
+
+    private enum class Hand { SHELL, OWN, ASKING, NONE }
+    /** Who sets it here. Where both may, the shell user: it needs no location permission, and may change what was set on the TV too. */
+    private fun hand(): Hand = when {
+        wm == null -> Hand.NONE
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && shell.output("true", 5) != null -> Hand.SHELL
+        Build.VERSION.SDK_INT <= Build.VERSION_CODES.P -> Hand.OWN
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Hand.ASKING
+        else -> Hand.NONE
+    }
+
     @Synchronized fun json(): JSONObject {
-        val a = ask(JSONObject(), 13)
+        val a = ask(hand(), JSONObject(), 13)
         val nets = a?.optJSONArray("nets") ?: JSONArray()
+        for (n in nets.objects()) if (given.has(n.getString("ssid"), n.getBoolean("lock"))) n.put("known", true)
         return JSONObject().put("on", wm?.isWifiEnabled == true).put("ssid", a?.optString("ssid") ?: "").put("wired", wired())
             // nothing to be seen: the scan has no permission here, or failed
             .put("can", if (a == null) "" else if (nets.length() > 0) "list" else "name").put("nets", nets)
+            .put("given", JSONArray(given.all().map { it.ssid }))
+    }
+
+    /** For a home the box is not in yet: it goes onto it by itself once it is there without a cable. */
+    fun later(ssid: String, pass: String): String? {
+        if (!WifiNets.fits(ssid, pass)) return "این اسم یا رمز برای وای‌فای درست نیست"
+        given.add(ssid, pass)
+        return null
+    }
+
+    /** Null: neither Kashi nor, where Kashi may touch those, the box has it any more. */
+    @Synchronized fun forget(ssid: String): String? {
+        val on = "تلویزیون همین حالا روی همین وای‌فای است. اول به یکی دیگر یا به کابل وصلش کن."
+        val hand = hand(); val own = wm
+        if (own != null && hand == Hand.ASKING && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // without the location permission Android does not say which one it is on
+            @Suppress("DEPRECATION")
+            if (!wired() && on(NetworkCapabilities.TRANSPORT_WIFI) && WifiNets.name(own.connectionInfo?.ssid).let { it.isEmpty() || it == ssid }) return on
+            given.all().firstOrNull { it.ssid == ssid }?.let { suggested(own).forget(it) }
+        } else if (ask(hand, JSONObject().put("forget", ssid).put("wired", wired()), 13)?.isNull("error") == false) return on
+        given.remove(ssid)
+        return null
     }
 
     /** On a cable. */
+    fun wired(): Boolean = on(NetworkCapabilities.TRANSPORT_ETHERNET)
+    /** On a cable or a Wi-Fi. */
+    fun up(): Boolean = wired() || on(NetworkCapabilities.TRANSPORT_WIFI)
+
     @Suppress("DEPRECATION")
-    fun wired(): Boolean = cm.allNetworks.any { n ->
+    private fun on(transport: Int): Boolean = cm.allNetworks.any { n ->
         val c = cm.getNetworkCapabilities(n)
-        c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        c != null && c.hasTransport(transport) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
     }
 
-    /** Null when the box is on it, else what is in the way. */
-    @Synchronized fun join(ssid: String, pass: String): String? {
+    /**
+     * Null when the box is on it, else what is in the way. [seconds]: for Android's own question on the TV, where it
+     * asks one. [keep]: it is a net to come back to.
+     */
+    @Synchronized fun join(ssid: String, pass: String, seconds: Int = 40, keep: Boolean = true): String? {
         if (!WifiNets.fits(ssid, pass)) return "این اسم یا رمز برای وای‌فای درست نیست"
         // beside a cable too it stays up then: the phones learn the box's address on it before the cable is pulled out
         val before = held
@@ -55,17 +105,47 @@ class Wifi(private val ctx: Context, private val shell: ShellKeys) {
             runCatching { cm.requestNetwork(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), c) }
                 .onFailure { Log.w(TAG, "hold", it) }
         }
-        val a = ask(JSONObject().put("ssid", ssid).put("pass", pass), 37)
-        val no = if (a == null) "این باکس نمی‌گذارد. از تنظیمات خود تلویزیون وصلش کن." else if (a.isNull("error")) null else a.optString("error")
+        val hand = hand(); val own = wm
+        val no = if (own != null && hand == Hand.ASKING && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            suggested(own).join(Net(ssid, pass.ifEmpty { given.pass(ssid) }), given.all(), seconds)
+        else {
+            val a = ask(hand, JSONObject().put("ssid", ssid).put("pass", pass).put("kept", given.pass(ssid)), 37)
+            if (a == null) "این باکس نمی‌گذارد. از تنظیمات خود تلویزیون وصلش کن." else if (a.isNull("error")) null else a.optString("error")
+        }
+        if (no == null && keep) given.add(ssid, pass)
         if (no != null && before == null) { held?.let { c -> runCatching { cm.unregisterNetworkCallback(c) } }; held = null }
         return no
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun suggested(own: WifiManager) = Suggested(ctx, own) { on(NetworkCapabilities.TRANSPORT_WIFI) }
+
+    /** Called every few seconds. A box that is on nothing is helped back onto a net Kashi was given: see [WifiKeeper]. */
+    fun keep() {
+        if (!keeper.due(SystemClock.elapsedRealtime(), up(), hotspot.open.value)) return
+        try {
+            val hand = hand(); val own = wm
+            // what an app has named Android looks for by itself; an app cannot do more than see that it is named
+            if (own != null && hand == Hand.ASKING && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) suggested(own).name(given.all())
+            if (hand != Hand.SHELL && hand != Hand.OWN) return
+            val a = json()                                      // this turns it on, too
+            if (a.getString("ssid").isNotEmpty()) return        // Android was quicker
+            // those set on the TV, which only the box has the password of, are among the known ones
+            val seen = if (a.getString("can") == "list") a.getJSONArray("nets").objects().filter { it.getBoolean("known") }.map { it.getString("ssid") to it.getInt("level") } else null
+            for (ssid in WifiKeeper.order(given.all().map { it.ssid }, seen)) {
+                if (up() || hotspot.open.value) return
+                val no = join(ssid, "")
+                Log.i(TAG, "back on a net it knows: ${no == null}")
+                if (no == null) return
+            }
+        } finally { keeper.tried(SystemClock.elapsedRealtime()) }
+    }
+
     /** Null: nobody Kashi can be here may touch the Wi-Fi, or it failed. */
-    private fun ask(q: JSONObject, seconds: Long): JSONObject? {
+    private fun ask(hand: Hand, q: JSONObject, seconds: Long): JSONObject? {
         val own = wm ?: return null
-        // where both may, the shell user: it needs no location permission, and may change what was set on the TV too
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && shell.output("true", 5) != null) {
+        if (hand == Hand.NONE) return null
+        if (hand == Hand.SHELL) {
             val said = shell.output("CLASSPATH=${ctx.applicationInfo.sourceDir} exec app_process / ${WifiShell::class.java.name}", seconds, q.toString()) ?: return null
             return said.lines().lastOrNull { it.startsWith("{") }?.let { JSONObject(it) }
         }
@@ -73,6 +153,84 @@ class Wifi(private val ctx: Context, private val shell: ShellKeys) {
     }
 
     private companion object { const val TAG = "Wifi" }
+}
+
+/** A Wi-Fi and its password. Not a data class: nothing of it is to come into a log. */
+class Net(val ssid: String, val pass: String)
+
+private const val OTHER = "این وای‌فای با این راه وصل نمی‌شود. از تنظیمات خود تلویزیون وصلش کن."
+
+internal fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
+
+/** Looks every moment whether it is so, up to [ms]. */
+internal fun waitFor(ms: Long, done: () -> Boolean): Boolean {
+    val end = SystemClock.elapsedRealtime() + ms
+    while (true) {
+        if (done()) return true
+        if (SystemClock.elapsedRealtime() >= end) return false
+        Thread.sleep(300)
+    }
+}
+
+/** The nets Kashi was given, the newest first. They stay in this app: no phone is told a password of them, and no log. */
+internal class GivenNets(stored: String?, private val save: (String) -> Unit) {
+    private val list = ArrayList<Net>()
+
+    init { runCatching { JSONArray(stored ?: "[]").objects().forEach { list += Net(it.getString("ssid"), it.getString("pass")) } } }
+
+    @Synchronized fun all(): List<Net> = list.toList()
+    @Synchronized fun pass(ssid: String): String = list.firstOrNull { it.ssid == ssid }?.pass ?: ""
+    /** One of this name that was locked is not an open one. */
+    @Synchronized fun has(ssid: String, lock: Boolean): Boolean = list.any { it.ssid == ssid && it.pass.isNotEmpty() == lock }
+
+    /** The box is on it. An empty [pass]: it is open, or the one that was known was right. */
+    @Synchronized fun add(ssid: String, pass: String) {
+        val n = Net(ssid, pass.ifEmpty { pass(ssid) })
+        if (list.firstOrNull()?.let { it.ssid == n.ssid && it.pass == n.pass } == true) return
+        list.removeAll { it.ssid == ssid }
+        list.add(0, n)
+        while (list.size > MAX) list.removeAt(list.size - 1)
+        keep()
+    }
+
+    @Synchronized fun remove(ssid: String) { if (list.removeAll { it.ssid == ssid }) keep() }
+
+    private fun keep() = save(JSONArray(list.map { JSONObject().put("ssid", it.ssid).put("pass", it.pass) }).toString())
+
+    companion object { const val MAX = 8 }
+}
+
+/**
+ * When a box without a network is helped. Android keeps the nets it joined and comes back to them by itself, after every
+ * start too; so this waits until it has had its time. What is left: a Wi-Fi that is off, as some boxes leave it once a
+ * cable was in, a net Android gave up on, and a box that forgot its nets with the power.
+ */
+internal class WifiKeeper {
+    private var since: Long? = null
+    private var tries = 0
+
+    /** [busy]: somebody is setting the Wi-Fi at the TV this moment. */
+    fun due(now: Long, up: Boolean, busy: Boolean): Boolean {
+        if (up) tries = 0
+        if (up || busy) { since = null; return false }
+        val s = since ?: now.also { since = it }
+        return now - s >= pause(tries)
+    }
+
+    /** A round is over. */
+    fun tried(now: Long) { tries++; since = now }
+
+    companion object {
+        /** 25 seconds, then twice as long each time, up to ten minutes: the modem may be starting too. */
+        fun pause(tries: Int): Long = minOf(25_000L shl minOf(tries, 5), 600_000L)
+
+        /**
+         * Which to try. [seen]: the known ones in reach and how strong each is; the strongest goes first, and of equals the
+         * one [given] last. Null: this box may not look around.
+         */
+        fun order(given: List<String>, seen: List<Pair<String, Int>>?): List<String> = seen
+            ?.sortedWith(compareBy({ -it.second }, { n -> given.indexOf(n.first).let { if (it < 0) given.size else it } }))?.map { it.first } ?: given.take(3)
+    }
 }
 
 /** What Android tells of the nets around, read. */
@@ -113,9 +271,12 @@ internal object WifiNets {
     /** WifiInfo and WifiConfiguration put a name in quotes; without them it is something else. */
     fun name(quoted: String?): String = if (quoted != null && quoted.length > 2 && quoted.startsWith('"') && quoted.endsWith('"')) quoted.substring(1, quoted.length - 1) else ""
 
-    /** As WifiConfiguration takes a password. There is no Persian digit in any, only on the keyboard it was written with. */
+    /** There is no Persian digit in any password, only on the keyboard it was written with. */
+    fun digits(s: String): String = s.map { c -> if (c.isDigit()) '0' + Character.digit(c, 10) else c }.joinToString("")
+
+    /** As WifiConfiguration takes a password. */
     fun key(pass: String): String {
-        val p = pass.map { c -> if (c.isDigit()) '0' + Character.digit(c, 10) else c }.joinToString("")
+        val p = digits(pass)
         return if (Regex("[0-9a-fA-F]{64}").matches(p)) p else "\"$p\""
     }
 }
@@ -127,8 +288,9 @@ internal class WifiHands(private val wm: WifiManager) {
     private val began = SystemClock.elapsedRealtime()
 
     fun answer(q: JSONObject): JSONObject {
-        val ssid = q.optString("ssid")
-        return if (ssid.isEmpty()) list() else JSONObject().put("error", join(ssid, q.optString("pass")) ?: JSONObject.NULL)
+        val ssid = q.optString("ssid"); val gone = q.optString("forget")
+        return if (gone.isNotEmpty()) JSONObject().put("error", if (here() == gone && !q.optBoolean("wired")) "on" else { saved().filter { WifiNets.name(it.SSID) == gone }.forEach { wm.removeNetwork(it.networkId) }; JSONObject.NULL })
+            else if (ssid.isEmpty()) list() else JSONObject().put("error", join(ssid, q.optString("pass"), q.optString("kept")) ?: JSONObject.NULL)
     }
 
     /** One who asks for the nets wants the Wi-Fi: it is turned on for that, too. */
@@ -137,7 +299,8 @@ internal class WifiHands(private val wm: WifiManager) {
         return JSONObject().put("ssid", here()).put("nets", WifiNets.list(seen(), saved().map { WifiNets.name(it.SSID) to locked(it) }.toSet()))
     }
 
-    private fun join(ssid: String, pass: String): String? {
+    /** [kept]: the password Kashi has of it, for a box that has none. */
+    private fun join(ssid: String, given: String, kept: String): String? {
         if (!on()) return "وای‌فای این باکس روشن نشد"
         val was = here()
         if (was == ssid) return null
@@ -146,11 +309,12 @@ internal class WifiHands(private val wm: WifiManager) {
         val kind = when {
             there != null -> WifiNets.kind(there.caps) ?: return OTHER
             // not seen: a hidden one, or this box may not look around
-            pass.isEmpty() -> WifiConfiguration.SECURITY_TYPE_OPEN
+            given.isEmpty() && kept.isEmpty() -> WifiConfiguration.SECURITY_TYPE_OPEN
             else -> WifiConfiguration.SECURITY_TYPE_PSK
         }
         val lock = WifiNets.locked(kind)
         val old = saved().firstOrNull { WifiNets.name(it.SSID) == ssid && (there == null || locked(it) == lock) }
+        val pass = given.ifEmpty { if (old == null) kept else "" }
         val asItIs = old != null && (!lock || pass.isEmpty())
         val id = if (old != null && asItIs) old.networkId else {
             if (lock && pass.isEmpty()) return "رمز این وای‌فای را هم بنویس"
@@ -162,7 +326,7 @@ internal class WifiHands(private val wm: WifiManager) {
         wm.enableNetwork(id, true)
         val from = SystemClock.elapsedRealtime()
         var refused = false
-        until(24_000 - (from - began)) {
+        waitFor(24_000 - (from - began)) {
             // Android marks one so after a wrong password; for a moment one that is new is marked so too
             refused = SystemClock.elapsedRealtime() - from > 2_000 && saved().any { it.networkId == id && it.status == WifiConfiguration.Status.DISABLED }
             refused || here() == ssid
@@ -170,7 +334,7 @@ internal class WifiHands(private val wm: WifiManager) {
         if (here() == ssid) return null
         // forgotten, the phone asks for its password the next time
         if (!asItIs || refused) wm.removeNetwork(id)
-        if (before >= 0 && before != id) { wm.enableNetwork(before, true); until(7_000) { here() == was } }
+        if (before >= 0 && before != id) { wm.enableNetwork(before, true); waitFor(7_000) { here() == was } }
         return if (there == null && seen().isNotEmpty()) "این وای‌فای را پیدا نکردم. مودمش روشن و نزدیک است؟"
             else if (pass.isEmpty() && !lock) "مودم جواب نداد. یک بار دیگر بزن." else "رمز درست نبود، یا مودم جواب نداد"
     }
@@ -184,7 +348,7 @@ internal class WifiHands(private val wm: WifiManager) {
         if (lock) preSharedKey = WifiNets.key(pass)
     }
 
-    private fun on(): Boolean = wm.isWifiEnabled || wm.setWifiEnabled(true) && until(5_000) { wm.isWifiEnabled }
+    private fun on(): Boolean = wm.isWifiEnabled || wm.setWifiEnabled(true) && waitFor(5_000) { wm.isWifiEnabled }
 
     /** The net the box is on and has an address in; empty: none. */
     private fun here(): String {
@@ -203,19 +367,83 @@ internal class WifiHands(private val wm: WifiManager) {
     private fun scan(ms: Long) {
         val from = SystemClock.elapsedRealtime() * 1_000
         var asked = false
-        until(ms) { asked = asked || wm.startScan(); wm.scanResults.any { it.timestamp >= from } }
+        waitFor(ms) { asked = asked || wm.startScan(); wm.scanResults.any { it.timestamp >= from } }
+    }
+}
+
+/**
+ * From Android 11 on, where the shell user is not to be had: an app may name nets. Android asks on the TV whether it
+ * may, once and for all of them, and then joins the ones in reach by itself, after every start too.
+ */
+@RequiresApi(Build.VERSION_CODES.R)
+@SuppressLint("MissingPermission")
+private class Suggested(private val ctx: Context, private val wm: WifiManager, private val connected: () -> Boolean) {
+    /** Those Android has forgotten with the power, or was not told of yet. */
+    fun name(given: List<Net>) {
+        if (wm.networkSuggestions.size < given.size) all(given).let { if (it.isNotEmpty()) wm.addNetworkSuggestions(it) }
     }
 
-    private fun until(ms: Long, done: () -> Boolean): Boolean {
-        val end = SystemClock.elapsedRealtime() + ms
-        while (true) {
-            if (done()) return true
-            if (SystemClock.elapsedRealtime() >= end) return false
-            Thread.sleep(300)
+    fun forget(n: Net) { runCatching { wm.networkSuggestions.filter { it.ssid == n.ssid }.let { if (it.isNotEmpty()) wm.removeNetworkSuggestions(it) } } }
+
+    /** One that Android takes no more, for its password, is left out. */
+    private fun all(given: List<Net>) = given.mapNotNull { n -> runCatching { named(n, null, hidden = false) }.getOrNull() }
+
+    fun join(net: Net, given: List<Net>, seconds: Int): String? {
+        if (!wm.isWifiEnabled) return OFF
+        // it asks over an app that is on the screen only, and never a second time
+        if (HomeActivity.live == null) return "اول تلویزیون را ببر روی صفحه‌ی کاشی، بعد دوباره امتحان کن"
+        @Suppress("DEPRECATION")
+        if (connected() && WifiNets.name(wm.connectionInfo?.ssid) == net.ssid) return null
+        // seen only where Kashi has the location permission
+        @Suppress("DEPRECATION")
+        val around = wm.scanResults.map { WifiNets.Seen(it.SSID ?: "", it.capabilities ?: "", it.level) }
+        val there = around.filter { it.ssid == net.ssid }.maxByOrNull { it.dbm }
+        val kind = if (there == null) null else WifiNets.kind(there.caps) ?: return OTHER
+        if (WifiNets.locked(kind) && net.pass.isEmpty()) return "رمز این وای‌فای را هم بنویس"
+        val wanted = try { named(net, kind, hidden = around.isNotEmpty() && there == null) } catch (e: RuntimeException) { return "رمز درست نیست: حرف‌هایش را نگاه کن" }
+
+        wm.removeNetworkSuggestions(emptyList())            // all of Kashi's: the box leaves the one it is on by that
+        val refused = AtomicBoolean()
+        val listener = WifiManager.SuggestionConnectionStatusListener { _, why -> if (why == WifiManager.STATUS_SUGGESTION_CONNECTION_FAILURE_AUTHENTICATION) refused.set(true) }
+        var ok = false
+        try {
+            if (!waitFor(8_000) { !connected() }) return "تلویزیون روی وای‌فای دیگری است که کاشی نمی‌تواند عوضش کند. از تنظیمات خود تلویزیون عوضش کن."
+            runCatching { wm.addSuggestionConnectionStatusListener(ctx.mainExecutor, listener) }        // it wants the location permission
+            when (wm.addNetworkSuggestions(listOf(wanted))) {
+                WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS -> {}
+                WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_APP_DISALLOWED -> return "روی تلویزیون به کاشی اجازه داده نشده بود. از تنظیمات خود تلویزیون وصلش کن."
+                else -> return OTHER
+            }
+            var looked = 0L
+            waitFor(seconds * 1_000L) {
+                val now = SystemClock.elapsedRealtime()
+                // Android looks around by itself, but less and less often
+                if (now - looked > 8_000) { looked = now; @Suppress("DEPRECATION") runCatching { wm.startScan() } }
+                refused.get() || connected()
+            }
+            ok = connected()
+            return if (ok) null else if (refused.get()) "رمز درست نبود"
+                else "وصل نشد. اگر روی تلویزیون سؤالی آمد، «اجازه» (Allow) را بزن و دوباره امتحان کن. شاید هم رمز درست نبود."
+        } finally {
+            runCatching { wm.removeSuggestionConnectionStatusListener(listener) }
+            if (!ok) wm.removeNetworkSuggestions(listOf(wanted))
+            // the others are named again, for the day this one is not there
+            val others = all(given.filter { !ok || it.ssid != net.ssid })
+            if (others.isNotEmpty()) wm.addNetworkSuggestions(others)
         }
     }
 
-    private companion object { const val OTHER = "این وای‌فای با این راه وصل نمی‌شود. از تنظیمات خود تلویزیون وصلش کن." }
+    private fun named(n: Net, kind: Int?, hidden: Boolean): WifiNetworkSuggestion {
+        val pass = WifiNets.digits(n.pass)
+        val b = WifiNetworkSuggestion.Builder().setSsid(n.ssid).setIsHiddenSsid(hidden)
+        @Suppress("DEPRECATION")
+        if (kind == WifiConfiguration.SECURITY_TYPE_SAE) b.setWpa3Passphrase(pass)
+        else if (kind == WifiConfiguration.SECURITY_TYPE_OWE) b.setIsEnhancedOpen(true)
+        else if (pass.isNotEmpty() && kind != WifiConfiguration.SECURITY_TYPE_OPEN) b.setWpa2Passphrase(pass)
+        return b.build()
+    }
+
+    private companion object { const val OFF = "وای‌فای این باکس خاموش است. از تنظیمات خود تلویزیون روشنش کن." }
 }
 
 /**

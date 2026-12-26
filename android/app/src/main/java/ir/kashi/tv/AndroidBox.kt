@@ -422,6 +422,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override fun wifi(): JSONObject = parts.wifi.json()
     override fun joinWifi(ssid: String, pass: String): String? = parts.wifi.join(ssid, pass)
+    override fun laterWifi(ssid: String, pass: String): String? = parts.wifi.later(ssid, pass)
+    override fun forgetWifi(ssid: String): String? = parts.wifi.forget(ssid)
 
     override fun setup(what: String): String? = when (what) {
         "keys" -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

@@ -49,6 +49,7 @@ class ControlService : Service() {
         scope.launch(Dispatchers.IO) { keepNew() }
         scope.launch(Dispatchers.IO) { keepFilms() }
         scope.launch(Dispatchers.IO) { keepFetching() }
+        scope.launch(Dispatchers.IO) { keepWifi() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -172,6 +173,12 @@ class ControlService : Service() {
     private suspend fun keepFetching() {
         val cinema = Kashi.of(this).cinema
         while (true) delay(maxOf(500L, runCatching { cinema.work() }.onFailure { Log.w(TAG, "fetching", it) }.getOrDefault(10_000L)))
+    }
+
+    /** Back onto a Wi-Fi it knows, when it is on nothing. */
+    private suspend fun keepWifi() {
+        val wifi = Kashi.of(this).wifi
+        while (true) { delay(5_000); runCatching { wifi.keep() }.onFailure { Log.w(TAG, "wifi", it) } }
     }
 
     private fun notification(): Notification {

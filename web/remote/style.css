@@ -67,6 +67,7 @@ button:disabled, fieldset:disabled :is(button, input) { opacity: .55; }
 #clockTime { font-size: 2rem; line-height: 1.2; margin-inline-end: 8px; }
 /* the networks a TV sees */
 #nets li { padding: 0; }
+#given li { flex-wrap: nowrap; } #given li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #nets .net { display: flex; align-items: center; gap: 12px; min-height: 60px; font-weight: 800; }
 .net span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .net small { flex: none; font-weight: 500; font-size: .85rem; color: var(--soft); }

@@ -25,7 +25,7 @@ const box = {
   flash: true, may: true,                                  // a flash drive is in; Kashi may look into it and into the box
   cut: 0,                                                  // how many of the next pieces of a film are lost on their way
   slow: 0, zone: Intl.DateTimeFormat().resolvedOptions().timeZone,                    // the clock: how far it is from the right time, in ms
-  wifi: { wired: true, on: true, ssid: '', can: 'list', nets: [{ ssid: 'Khaneh', level: 4, lock: true, known: true }, { ssid: 'Mehman 5G', level: 3, lock: true, known: false }, { ssid: 'Cafe Bagh', level: 2, lock: false, known: false }, { ssid: 'TP-LINK_7A21', level: 1, lock: true, known: false }] }
+  wifi: { wired: true, on: true, ssid: '', can: 'list', given: ['Khaneh'], nets: [{ ssid: 'Khaneh', level: 4, lock: true, known: true }, { ssid: 'Mehman 5G', level: 3, lock: true, known: false }, { ssid: 'Cafe Bagh', level: 2, lock: false, known: false }, { ssid: 'TP-LINK_7A21', level: 1, lock: true, known: false }] }
 };
 /** What every locked network here opens with. */
 const PASS = '12345678';
@@ -333,13 +333,15 @@ async function api(method, url, token, o, body) {
       if (o.now) box.slow = o.now - Date.now();
       return OK;
     case 'GET /api/wifi': await later(300); return { status: 200, out: box.wifi.can === 'list' ? box.wifi : { ...box.wifi, nets: [] } };
-    case 'POST /api/wifi': return join(o);
+    case 'POST /api/wifi': if (o.later) { keepNet(o.ssid); return OK; } return join(o);
+    case 'POST /api/wifi/forget': if (box.wifi.ssid === o.ssid && !box.wifi.wired) return refuse(409, 'تلویزیون همین حالا روی همین وای‌فای است. اول به یکی دیگر یا به کابل وصلش کن.'); box.wifi.given = box.wifi.given.filter((x) => x !== o.ssid); return OK;
   }
   return refuse(404, 'پیدا نشد');
 }
 const UNSEEN = 'پیام روی تلویزیون نیامد. شاید چیزی پخش می‌شود که نمی‌گذارد.';
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const keepNet = (ssid) => { box.wifi.given = [ssid, ...box.wifi.given.filter((x) => x !== ssid)].slice(0, 8); };
 /** Onto another network, as long as it may take. */
 async function join({ ssid, pass }) {
   await later(500);
@@ -347,7 +349,7 @@ async function join({ ssid, pass }) {
   if (!wifi.can) return refuse(409, 'این تلویزیون اجازه نمی‌دهد وای‌فای از اینجا تنظیم شود');
   if (!n) return refuse(409, 'این وای‌فای پیدا نشد');
   if (n.lock && pass !== PASS && (pass || !n.known)) return refuse(409, 'رمز درست نیست');
-  n.known = true; wifi.on = true; wifi.ssid = ssid;
+  n.known = true; wifi.on = true; wifi.ssid = ssid; keepNet(ssid);
   return OK;
 }
 

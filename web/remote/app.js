@@ -591,8 +591,20 @@ function drawWifi() {
   $('wifiSaid').textContent = how + ' ' + then;
   $('wifiAgain').hidden = !can;
   $('nets').replaceChildren(...(list ? nets.map(network) : can ? [el('li', {}, joinForm(null, true))] : []));
-  drawWifiState();
+  drawGiven(); drawWifiState();
 }
+/** Those it goes back to by itself; one can be told of before the TV is there. */
+function drawGiven() {
+  const { given, can } = wifi;
+  $('wifiKept').hidden = !given || !can;
+  if ($('wifiKept').hidden) return;
+  $('wifiLater').hidden = false;
+  $('given').replaceChildren(...given.map((ssid) => el('li', {}, el('span', { textContent: ssid, dir: 'auto' }), el('button', { className: 'small', textContent: 'فراموش کن', ariaLabel: 'فراموش کردن ' + ssid, onclick: async () => {
+    if (!confirm(quoted(ssid) + ' از یاد تلویزیون برود؟')) return;
+    if (await tell('wifi/forget', { ssid }, 'از یادش رفت', 20)) { wifi.given = wifi.given.filter((x) => x !== ssid); for (const n of wifi.nets) if (n.ssid === ssid) n.known = false; drawWifi(); }
+  } }))));
+}
+$('wifiLater').onclick = () => { $('wifiLater').hidden = true; const row = el('li', {}, joinForm(null, true, true)); $('given').append(row); row.querySelector('input').focus(); };
 function network(n) {
   const b = el('button', { className: 'net' }), here = n.ssid === wifi.ssid;
   b.innerHTML = `<svg viewBox="0 0 24 24" role="img" aria-label="آنتن ${digits(String(n.level))} از ۴">${WAVES.map((d, i) => `<path d="${d}"${i < n.level ? '' : ' opacity=".25"'}/>`).join('')}</svg>`;
@@ -612,22 +624,27 @@ function network(n) {
 }
 /** The TV may go where this phone cannot see it. */
 const leaves = () => !state.wifi.wired && !!wifi.ssid && !way.away;
-/** Under the network one tapped: its password, as it is typed, and how it goes. [n]: null: its name is asked for too. */
-function joinForm(n, secret) {
+/** Under the network one tapped: its password, as it is typed, and how it goes. [n]: null: its name is asked for too. [later]: it is only to be kept. */
+function joinForm(n, secret, later) {
   const input = (label) => {
     const i = el('input', { type: 'text', dir: 'ltr' });
     for (const [k, v] of Object.entries({ autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go' })) i.setAttribute(k, v);
     return el('label', { textContent: label }, i);
   };
   const said = el('p', { className: 'hint' }); said.setAttribute('role', 'status');
-  if (leaves()) said.textContent = 'اگر بعد از آن تلویزیون پیدا نشد، این گوشی را هم به همین وای‌فای وصل کن.';
+  if (later) said.textContent = 'مثلاً وای‌فای خانه‌ای که تلویزیون قرار است برود آنجا. رمزش را درست بنویس: تا آنجا نرود امتحان نمی‌شود.';
+  else if (leaves()) said.textContent = 'اگر بعد از آن تلویزیون پیدا نشد، این گوشی را هم به همین وای‌فای وصل کن.';
   const name = !n && input('اسم وای‌فای، درست همان‌طور که هست'), pass = secret && input(n ? 'رمز این وای‌فای' : 'رمز (اگر ندارد خالی بگذار)');
-  const f = el('form', { className: 'join' }, ...[name, pass, said, el('button', { className: 'small', textContent: 'وصل کن' })].filter(Boolean));
+  const f = el('form', { className: 'join' }, ...[name, pass, said, el('button', { className: 'small', textContent: later ? 'یادش بماند' : 'وصل کن' })].filter(Boolean));
   f.onsubmit = async (e) => {
     e?.preventDefault();
     const ssid = n ? n.ssid : name.lastChild.value.trim(), all = $('wifiAll');
     if (all.disabled || !ssid) return;
     if (n && pass && !pass.lastChild.value) { said.textContent = 'رمز را بنویس.'; return pass.lastChild.focus(); }
+    if (later) {
+      if (await tell('wifi', { ssid, pass: pass.lastChild.value, later: true }, 'یادش ماند')) { wifi.given = [ssid, ...wifi.given.filter((x) => x !== ssid)]; drawWifi(); }
+      return;
+    }
     all.disabled = true; said.textContent = 'تلویزیون دارد وصل می‌شود. تا یک دقیقه صبر کن…';
     const left = leaves(), asked = token;
     let wrong = '', refused = false;
@@ -635,14 +652,14 @@ function joinForm(n, secret) {
     catch (e) { refused = e instanceof Refused; wrong = refused ? e.message : left ? 'جوابی نیامد. شاید تلویزیون رفته روی ' + quoted(ssid) + ': این گوشی را هم به همان وصل کن.' : 'تلویزیون جواب نداد. کمی بعد «دوباره بگرد» را بزن.'; }
     all.disabled = false;
     if (asked !== token) return;
-    if (!wrong) { toast('تلویزیون به ' + quoted(ssid) + ' وصل شد'); wifi.ssid = ssid; wifi.on = true; if (n) n.known = true; return drawWifi(); }
+    if (!wrong) { toast('تلویزیون به ' + quoted(ssid) + ' وصل شد'); wifi.ssid = ssid; wifi.on = true; if (n) n.known = true; if (wifi.given) wifi.given = [ssid, ...wifi.given.filter((x) => x !== ssid)]; return drawWifi(); }
     // the password it knew may be an old one
     if (refused && n?.lock && !secret) { const again = joinForm(n, true); f.replaceWith(again); again.querySelector('p').textContent = wrong; return again.querySelector('input').focus(); }
     said.textContent = wrong;
   };
   return f;
 }
-$('wifi').ontoggle = () => { if ($('wifi').open) lookForWifi(); else if (!$('wifiAll').disabled) $('nets').replaceChildren(); };
+$('wifi').ontoggle = () => { if ($('wifi').open) lookForWifi(); else if (!$('wifiAll').disabled) { $('nets').replaceChildren(); $('wifiKept').hidden = true; $('given').replaceChildren(); } };
 $('wifiAgain').onclick = lookForWifi;
 $('wifiThere').onclick = () => tell('setup', { what: 'wifi' }, 'روی تلویزیون باز شد');
 

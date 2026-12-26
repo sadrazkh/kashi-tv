@@ -128,8 +128,10 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             "cmd package set-home-activity $pkg/.HomeActivity",
             "appops set $pkg ACTIVATE_VPN allow",
             "appops set $pkg SYSTEM_ALERT_WINDOW allow",        // a message over a film: from Android 10 on only such an app may open a screen over another
-            // to see the Wi-Fi nets (Wifi); later Androids leave them to the shell user
-            "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION".takeIf { Build.VERSION.SDK_INT <= Build.VERSION_CODES.P },
+            // to see the Wi-Fi nets (Wifi), and to make one of its own for a phone (Hotspot)
+            "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION",
+            "pm grant $pkg android.permission.ACCESS_FINE_LOCATION",
+            "pm grant $pkg android.permission.NEARBY_WIFI_DEVICES".takeIf { Build.VERSION.SDK_INT >= 33 },
             "dumpsys deviceidle whitelist +$pkg",
             *Places.permissions(pkg).toTypedArray(),            // the files on a flash
             "appops write-settings",                    // Android 14 would keep them for half an hour in memory only

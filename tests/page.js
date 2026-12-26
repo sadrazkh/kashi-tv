@@ -144,6 +144,12 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('a wrong password is said, and stays to be mended', await said('رمز درست نیست') && await I.js(`document.querySelector('.join input').value === '12345687' && !document.getElementById('wifiAll').disabled`)); await I.shot('settings-wifi-wrong.png', process.env.SHOTS);
   await password('12345678'); check('the right one connects', await until(async () => (await tv()).ssid === 'Mehman 5G') && await I.sees(`document.getElementById('wifiSaid').textContent.includes('Mehman 5G') && !document.querySelector('.join')`));
   await net('Khaneh'); check('one it knows needs one tap', await until(async () => (await tv()).ssid === 'Khaneh'));
+  // for a home it is not in yet
+  const given = () => I.js(`[...document.querySelectorAll('#given li > span')].map((x) => x.textContent).join()`);
+  check('it tells which ones it goes back to', await given() === 'Khaneh,Mehman 5G', await given());
+  await I.press('#wifiLater'); await I.js(`{ const [n, p] = document.querySelectorAll('#given input'); n.value = 'Casa Abuela'; p.value = '87654321'; }`); await I.js(`document.getElementById('wifiKept').scrollIntoView()`); await I.shot('settings-wifi-later.png', process.env.SHOTS);
+  await I.press('#given .join button'); check('one can be told beforehand', await I.sees(`document.querySelectorAll('#given li').length === 3 && !document.querySelector('#given input')`) && await given() === 'Casa Abuela,Khaneh,Mehman 5G' && (await tv()).ssid === 'Khaneh', await given()); await I.shot('settings-wifi-given.png', process.env.SHOTS);
+  await I.js(`window.confirm = () => true; document.querySelector('#given button').click()`); check('and be forgotten', await I.sees(`document.querySelectorAll('#given li').length === 2`) && await given() === 'Khaneh,Mehman 5G');
   await again({ wired: false }); check('without the cable its name is there', (await clock('wifiNow')).includes('Khaneh'));
   await net('Cafe'); check('a phone that may lose the TV is told before', await said('این گوشی را هم') && (await tv()).ssid === 'Khaneh'); await I.shot('settings-wifi-move.png', process.env.SHOTS);
   await I.press('.join button'); check('and it goes', await until(async () => (await tv()).ssid === 'Cafe Bagh'), (await tv()).ssid); await I.sees(`!document.querySelector('.join')`);

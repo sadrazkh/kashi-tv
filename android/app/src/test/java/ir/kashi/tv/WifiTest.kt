@@ -1,6 +1,7 @@
 package ir.kashi.tv
 
 import android.net.wifi.WifiConfiguration
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,5 +48,79 @@ class WifiTest {
         for ((ssid, pass) in listOf("a\nb" to "", "a" to "1234567\n{\"ssid\":\"b\"}", "a\u0000" to "", "a" to "\u007f", "" to "12345678", "ا".repeat(17) to "")) assertFalse(ssid, WifiNets.fits(ssid, pass))
         val q = JSONObject().put("ssid", "x'; reboot; '").put("pass", "\"\\ \u2028").toString()
         assertFalse(q.contains('\n')); assertEquals("\"\\ \u2028", JSONObject(q).getString("pass"))
+    }
+
+    // ---- the nets it was given, and the way back onto one
+
+    @Test fun theNewestOfTheGivenNetsIsTheFirst() {
+        val saves = ArrayList<String>()
+        val g = GivenNets(null, saves::add)
+        g.add("home", "12345678"); g.add("cafe", ""); g.add("home", "")
+        assertEquals(listOf("home" to "12345678", "cafe" to ""), g.all().map { it.ssid to it.pass })       // no password given: the known one was right
+        g.add("home", "12345678"); assertEquals("nothing new, nothing written", 3, saves.size)
+        g.add("home", "another one"); assertEquals("another one", g.pass("home")); assertEquals("", g.pass("elsewhere"))
+        assertTrue(g.has("home", true)); assertFalse("an open one of this name is another net", g.has("home", false)); assertTrue(g.has("cafe", false))
+        assertEquals("after a power cut", g.all().map { it.ssid to it.pass }, GivenNets(saves.last()) {}.all().map { it.ssid to it.pass })
+        g.remove("cafe"); g.remove("nowhere"); assertEquals(listOf("home"), g.all().map { it.ssid }); assertFalse(saves.last().contains("cafe"))
+        for (i in 1..20) g.add("n$i", "password$i")
+        assertEquals((20 downTo 13).map { "n$it" }, g.all().map { it.ssid })
+        for (bad in listOf("", "{", "{}")) assertTrue(GivenNets(bad) {}.all().isEmpty())
+        assertFalse("${g.all().first()}".contains("password20"))
+    }
+
+    @Test fun itHelpsOnlyABoxThatIsOnNothingAndEverMoreSeldom() {
+        val k = WifiKeeper()
+        assertFalse(k.due(1_000, up = false, busy = false)); assertFalse(k.due(25_999, up = false, busy = false)); assertTrue(k.due(26_000, up = false, busy = false))
+        k.tried(40_000)
+        assertFalse(k.due(89_999, up = false, busy = false)); assertTrue(k.due(90_000, up = false, busy = false))
+        assertFalse("somebody is setting it", k.due(91_000, up = false, busy = true)); assertFalse("and then it waits anew", k.due(92_000, up = false, busy = false))
+        assertFalse(k.due(900_000, up = true, busy = false)); assertFalse(k.due(900_001, up = false, busy = false)); assertTrue("it was up: as at first", k.due(925_001, up = false, busy = false))
+        assertEquals(listOf(25L, 50L, 100L, 200L, 400L, 600L, 600L), listOf(0, 1, 2, 3, 4, 5, 500).map { WifiKeeper.pause(it) / 1_000 })
+    }
+
+    @Test fun theStrongestInReachThenTheNewest() {
+        val given = listOf("new", "old", "older", "away")
+        assertEquals(listOf("older", "new", "old", "of the TV"), WifiKeeper.order(given, listOf("of the TV" to 2, "old" to 2, "new" to 2, "older" to 4)))
+        assertTrue(WifiKeeper.order(given, emptyList()).isEmpty())
+        assertEquals("it cannot look around", listOf("new", "old", "older"), WifiKeeper.order(given, null))
+    }
+
+    // ---- with a phone
+
+    @Test fun aCameraReadsTheNet() {
+        assertEquals("WIFI:T:WPA;S:AndroidShare_1234;P:abcdef0123;;", Hotspot.qrText(Net("AndroidShare_1234", "abcdef0123")))
+        assertEquals("WIFI:T:WPA;S:a\\;b\\,c;P:\\\\\\:\\\"x;;", Hotspot.qrText(Net("a;b,c", "\\:\"x")))
+    }
+
+    private fun ask(d: Door, path: String, code: String, ssid: String = "", pass: String = "") = d.answer(path, JSONObject().put("code", code).put("ssid", ssid).put("pass", pass))
+    private fun door() = Door().apply { open(JSONArray().put(JSONObject().put("ssid", "home").put("lock", true).put("known", false)).put(JSONObject().put("ssid", "cafe").put("lock", false).put("known", false)), null) }
+
+    @Test fun nothingWithoutTheCodeOnTheTv() {
+        val d = door(); val code = d.code
+        assertTrue(code.matches(Regex("\\d{6}")))
+        repeat(4) { val a = ask(d, "/look", "1"); assertTrue(a.getBoolean("code")); assertFalse(a.has("nets")) }
+        assertTrue(ask(d, "/look", "").has("error")); assertEquals("no code is no guess", code, d.code)
+        assertTrue(ask(d, "/join", "1", "home", "12345678").has("error")); assertNull(d.got)
+        assertFalse("five wrong ones: another", d.code == code); assertTrue(ask(d, "/look", code).has("error"))
+        assertEquals("as a Persian keyboard writes it", 2, ask(d, "/look", d.code.map { '۰' + (it - '0') }.joinToString("").chunked(3).joinToString(" ")).getJSONArray("nets").length())
+    }
+
+    @Test fun onePhoneGivesOneNet() {
+        val d = door()
+        for ((ssid, pass) in listOf("home" to "", "home" to "1234567", "" to "12345678", "home" to "a".repeat(64))) assertTrue("$ssid $pass", ask(d, "/join", d.code, ssid, pass).has("error"))
+        assertNull(d.got)
+        assertTrue(ask(d, "/join", d.code, "home", "a wrong one").getBoolean("ok"))
+        assertEquals("a wrong one", d.got?.pass)
+        assertTrue("the box is on its way", ask(d, "/join", d.code, "cafe").has("error")); assertEquals("home", d.got?.ssid)
+        val round = ask(d, "/look", d.code).getInt("round")
+        d.open(JSONArray(), "رمز درست نبود"); assertNull(d.got)
+        val a = ask(d, "/look", d.code)
+        assertTrue(a.getInt("round") > round); assertEquals("رمز درست نبود", a.getString("said")); assertFalse("$a".contains("a wrong one"))
+        assertTrue("one that was not seen", ask(d, "/join", d.code, "hidden").getBoolean("ok"))
+    }
+
+    @Test fun theKeyboardHasAllAPasswordMayBeMadeOf() {
+        val all = (Keys.small + Keys.large + Keys.signs).onEach { assertEquals(it, Keys.COLUMNS, it.length) }.joinToString("").toSet()
+        assertEquals("", (33..126).map { it.toChar() }.filter { it !in all }.joinToString(""))       // and the space, which has a key of its own
     }
 }

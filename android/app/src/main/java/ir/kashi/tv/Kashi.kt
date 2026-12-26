@@ -52,7 +52,7 @@ object Kashi {
     fun toTiles(parts: Parts) = onMain {
         slides.value = false; leaving.value = false; allApps.value = false
         parts.cinema.run { player.close(); picture.value = null; screen.value = null }
-        parts.pairing.close()
+        parts.pairing.close(); parts.wifi.hotspot.open.value = false
     }
 
     @Volatile private var made: Parts? = null

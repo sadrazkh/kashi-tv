@@ -57,6 +57,9 @@ interface Box {
     fun wifi(): JSONObject
     /** Up to 40 seconds. An empty [pass]: it is open, or known to the box. */
     fun joinWifi(ssid: String, pass: String): String?
+    /** Kept for a home the box is not in yet. */
+    fun laterWifi(ssid: String, pass: String): String?
+    fun forgetWifi(ssid: String): String?
     val films: Shelf
 }
 
@@ -149,8 +152,9 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 val ssid = o.optString("ssid"); val pass = o.optString("pass")
                 if (ssid.toByteArray().size !in 1..32) error(400, "اسم وای‌فای درست نیست")
                 else if (pass.isNotEmpty() && pass.length !in 8..63) error(400, "رمز وای‌فای باید ۸ تا ۶۳ حرف باشد")
-                else unless(box.joinWifi(ssid, pass))
+                else unless(if (o.optBoolean("later")) box.laterWifi(ssid, pass) else box.joinWifi(ssid, pass))
             }
+            "POST /api/wifi/forget" -> unless(box.forgetWifi(o.optString("ssid")))
             "POST /api/vpn" -> unless(box.vpn(o.optBoolean("on")))
             "POST /api/vpn/import" -> done(box.vpnImport(o.optString("text").trim()), "این لینک کانفیگ نیست")
             "POST /api/vpn/bypass" -> { box.vpnBypass(o.optString("pkg"), o.optBoolean("bypass")); ok() }
