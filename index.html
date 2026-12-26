@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="9">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="تلویزیون">
+<meta name="theme-color" content="#251c35">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; connect-src 'self' https:">
+<title>کنترل تلویزیون</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="pair" class="screen" hidden>
+  <h1>وصل شدن به تلویزیون</h1>
+  <p id="pairText">روی تلویزیون «کنترل با گوشی» را باز کن. عددی که نشان می‌دهد را اینجا بنویس.</p>
+  <form id="pairForm">
+    <label>کد روی تلویزیون<input id="code" inputmode="numeric" autocomplete="off" maxlength="7" dir="ltr" required></label>
+    <label>اسم این گوشی<input id="phoneName" maxlength="30" placeholder="مثلاً مامان‌بزرگ" required></label>
+    <button class="main">وصل شو</button>
+  </form>
+</main>
+
+<main id="scan" class="screen alone" hidden>
+  <h1>وصل شدن به تلویزیون</h1>
+  <p>روی تلویزیون «کنترل با گوشی» را بزن. بعد دوربین این گوشی را روی مربع بگیر.</p>
+  <div id="finder" hidden><video id="eye" playsinline muted></video></div>
+  <p id="scanSaid" class="need" role="status" hidden></p>
+  <button id="scanStart" class="main">باز کردن دوربین</button>
+  <form id="pasteForm" class="line" hidden>
+    <label for="paste">لینک دعوت داری؟ اینجا بچسبانش</label>
+    <input id="paste" dir="ltr" autocomplete="off" required>
+    <button>باز کن</button>
+  </form>
+  <button id="scanStop" class="small" hidden>برگشت</button>
+</main>
+<main id="lost" class="screen alone" hidden>
+  <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 18q19-16 38 0M12 26q12-10 24 0M19 33q5-4 10 0M24 40h.1M8 6l32 36"/></svg>
+  <h1 id="lostWhat"></h1>
+  <p id="lostWhy" role="status"></p>
+  <button id="again" class="main">دوباره امتحان کن</button>
+  <button id="rescan" class="main">اسکن دوباره</button>
+  <button id="lostRemove" class="small">برداشتن این تلویزیون</button>
+  <section id="others">
+    <h2>تلویزیون‌های دیگر</h2>
+    <div class="tvs"></div>
+    <button id="lostTvs" class="small">همه‌ی تلویزیون‌ها</button>
+  </section>
+  <p id="lostTrying" class="hint">خودش هم دنبالش می‌گردد و هر وقت پیدا شد باز می‌شود.</p>
+</main>
+<main id="tvs" class="screen alone" hidden>
+  <h1>تلویزیون‌ها</h1>
+  <div class="tvs"></div>
+  <button id="tvScan" class="main">اسکن تلویزیون تازه</button>
+  <button id="tvEdit" class="small"></button>
+  <button id="tvBack" class="small">برگشت</button>
+</main>
+<div id="app" hidden>
+  <p id="status" role="status" hidden></p>
+  <header id="masthead" hidden>
+    <b><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#ffb936" d="M8 8h32v32H8z"/><path fill="#10a497" d="M24 1L47 24L24 47L1 24Z"/><path fill="#fff" d="M19 14L34 24L19 34Z"/></svg>کاشی</b>
+    <span id="which">متصل به تلویزیون</span>
+    <canvas id="live" role="img" aria-label="تصویر تلویزیون" width="960" height="540" hidden></canvas>
+    <button id="grow" aria-label="تمام صفحه"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    <p id="unseen">این تصویر روی گوشی نمی‌آید، ولی دکمه‌ها کار می‌کنند.</p>
+    <div id="bar">
+      <button id="shrink"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>کوچک</button>
+      <button data-key="home" class="go">خانه</button>
+      <button data-key="back">برگشت</button>
+      <button data-key="ok">تأیید</button>
+      <button data-key="play">پخش</button>
+      <div dir="ltr"><button data-key="voldown" data-repeat aria-label="صدا کم">−</button><button data-key="volup" data-repeat aria-label="صدا زیاد">+</button></div>
+    </div>
+  </header>
+
+  <main id="home" class="screen">
+    <section id="install" class="need" hidden>
+      <p><b>این برنامه را روی گوشی نگه دار</b></p>
+      <ol id="installIos" hidden>
+        <li>دکمه‌ی <svg viewBox="0 0 24 24" aria-label="اشتراک‌گذاری"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg> پایین یا بالای صفحه را بزن</li>
+        <li><span dir="ltr">Add to Home Screen</span> را بزن</li>
+        <li><span dir="ltr">Add</span> را بزن، همین حالا یک بار از آیکونش بازش کن، و از این به بعد هم از همان‌جا</li>
+      </ol>
+      <button id="installGo" class="small" hidden>نصب روی گوشی</button>
+      <button id="installLater" class="small">بعداً</button>
+    </section>
+    <div id="tiles"></div>
+    <form id="ytForm" class="line">
+      <input id="yt" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search">
+      <button aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17l5 5M18.5 10.5a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/></svg></button>
+    </form>
+    <section id="all" hidden>
+      <h2>همه‌ی برنامه‌های تلویزیون</h2>
+      <div id="allApps"></div>
+    </section>
+    <p id="appOffer" class="need" hidden>این صفحه یک برنامه هم دارد که همیشه باز می‌شود، حتی با وای‌فای اشتباه: <a id="appLink">بازش کن</a> و به صفحه‌ی اصلی گوشی اضافه کن.</p>
+    <p id="anywhere" class="need" hidden>این صفحه نشانی همیشگی هم دارد، در خانه و بیرون از خانه: <a id="anywhereLink">بازش کن</a> و به صفحه‌ی اصلی گوشی اضافه کن.</p>
+    <button id="showMore" class="quiet" hidden>نشان دادن تنظیمات</button>
+  </main>
+
+  <main id="keys" class="screen" hidden>
+    <div id="qr" class="need" hidden>
+      <a id="qrOpen" class="main" target="_blank" rel="noopener noreferrer"></a>
+      <p id="qrText" class="hint"></p>
+      <div id="qrMore">
+        <button id="qrCopy" class="small">کپی نشانی</button>
+        <button id="qrAway" class="small">نشان دادن دکمه‌ها</button>
+      </div>
+    </div>
+    <div id="pad" dir="ltr">
+      <button data-key="up" data-repeat aria-label="بالا"></button>
+      <button data-key="left" data-repeat aria-label="چپ"></button>
+      <button data-key="ok">تأیید</button>
+      <button data-key="right" data-repeat aria-label="راست"></button>
+      <button data-key="down" data-repeat aria-label="پایین"></button>
+    </div>
+    <div id="actions">
+      <button id="back" data-key="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8H9a6 6 0 1 0 0 12h4M15 3l6 5-6 5"/></svg>برگشت</button>
+      <button id="write" aria-controls="textForm" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 15.5h8M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1"/></svg>نوشتن</button>
+    </div>
+    <form id="textForm" class="line" hidden>
+      <label for="text" id="textSaid" role="status"></label>
+      <input id="text" placeholder="مثلاً اسم فیلم" enterkeyhint="search" autocomplete="off" autocapitalize="off" dir="auto">
+      <button>تأیید</button>
+    </form>
+  </main>
+
+  <main id="more" class="screen" hidden>
+    <section id="setup"></section>
+    <section>
+      <h2>پیام و یادآور</h2>
+      <form id="sayForm" novalidate>
+        <input id="say" maxlength="300" aria-label="چه روی تلویزیون بیاید؟" placeholder="مثلاً: قرصت را خوردی؟" enterkeyhint="send" autocomplete="off">
+        <button id="sayNow" class="main">همین حالا بفرست</button>
+        <div id="sayHour">
+          <label for="sayTime">یا سر ساعت<input id="sayTime" type="time"></label>
+          <div class="pick" role="radiogroup" aria-label="چند بار">
+            <label><input type="radio" name="often" checked><span>هر روز</span></label>
+            <label><input type="radio" name="often" id="sayOnce"><span>فقط یک بار</span></label>
+          </div>
+        </div>
+        <p id="sayAbroad" class="hint" hidden></p>
+        <button id="sayLater" type="button" class="small">سر ساعت بگذار</button>
+      </form>
+      <ul id="reminders"></ul>
+    </section>
+    <section>
+      <div class="row"><div><h2>فیلترشکن</h2><span id="vpnText"></span></div><button id="vpnSwitch" class="switch" role="switch" aria-label="فیلترشکن"></button></div>
+      <details id="vpnMore">
+        <summary>کانفیگ فیلترشکن</summary>
+        <form id="importForm" class="line">
+          <label for="config">اضافه کردن کانفیگ یا لینک اشتراک</label>
+          <input id="config" dir="ltr" autocomplete="off" placeholder="vless://…  https://…">
+          <button>بفرست</button>
+        </form>
+        <button id="vpnScreen" class="small">تنظیمات کامل فیلترشکن روی تلویزیون</button>
+      </details>
+    </section>
+    <details>
+      <summary>عکس‌های خانواده</summary>
+      <div class="row"><button id="photosTile" class="small">روی صفحه</button><button id="photosShow" class="small">نشان بده</button></div>
+      <label for="photoFiles">فرستادن عکس از این گوشی</label>
+      <input id="photoFiles" type="file" accept="image/*" multiple>
+      <div id="photos"></div>
+    </details>
+    <details>
+      <summary>باز کردن لینک روی تلویزیون</summary>
+      <form id="linkForm" class="line">
+        <input id="link" type="url" dir="ltr" aria-label="لینک" placeholder="https://…">
+        <button>باز کن</button>
+      </form>
+    </details>
+    <details>
+      <summary>برنامه‌ها و کاشی‌ها</summary>
+      <p class="hint">«روی صفحه» کاشی بزرگ می‌سازد، حداکثر ۵ تا. «بدون فیلترشکن» برای برنامه‌های ایرانی است.</p>
+      <ul id="apps"></ul>
+    </details>
+    <details id="themePicker" hidden>
+      <summary>تم تلویزیون و گوشی <span id="themeName" class="now"></span></summary>
+      <p class="hint">تم را انتخاب کن تا روی تلویزیون و همهٔ گوشی‌های متصل عوض شود.</p>
+      <div id="themes" role="group" aria-label="انتخاب تم"></div>
+    </details>
+    <details id="wifi" hidden>
+      <summary>وای‌فای تلویزیون <span id="wifiNow" class="now"></span></summary>
+      <fieldset id="wifiAll">
+        <p id="wifiSaid" class="hint" role="status"></p>
+        <ul id="nets"></ul>
+        <button id="wifiAgain" class="small">دوباره بگرد</button>
+        <button id="wifiThere" class="small">باز کردن وای‌فای روی تلویزیون</button>
+      </fieldset>
+    </details>
+    <details id="clock" hidden>
+      <summary>ساعت تلویزیون <span id="clockNow" class="now"></span></summary>
+      <p><b id="clockTime"></b> <span id="clockDay"></span></p>
+      <p id="clockSaid" class="hint" role="status"></p>
+      <button id="clockSame" class="small">با ساعت این گوشی یکی کن</button>
+      <label>تلویزیون به وقت کدام شهر باشد؟<select id="clockZone"></select></label>
+      <button id="clockByHand" class="small">تنظیم دستی روی تلویزیون</button>
+    </details>
+    <details>
+      <summary>گوشی‌های وصل‌شده</summary>
+      <ul id="devices"></ul>
+      <button id="invite" class="small">دعوت گوشی دیگر</button>
+      <p id="inviteText" class="hint"></p>
+    </details>
+    <details>
+      <summary>از شهر دیگر <span id="awayNow" class="now"></span></summary>
+      <p id="awayText" class="hint"></p>
+      <form id="awayForm" novalidate>
+        <label>نشانی رله<input id="awayUrl" type="url" dir="ltr" autocomplete="off" placeholder="https://…#…"></label>
+        <label id="awayKeyRow" hidden>کلید رله<input id="awayKey" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <button class="small">وصل کن</button>
+      </form>
+      <button id="awayOff" class="small" hidden>قطع کردن رله</button>
+      <div id="linkMaker" hidden>
+        <h2>لینک یک‌ضربه‌ای</h2>
+        <p class="hint">برای کسی بفرست. با زدن یک دکمه، همین کار روی تلویزیون انجام می‌شود و نه چیز دیگر.</p>
+        <form id="makeForm">
+          <label>چه کاری؟<select id="makeKind"><option value="link">باز کردن لینک یا ویدیو</option><option value="app">باز کردن برنامه</option><option value="message">نشان دادن پیام</option><option value="photos">نشان دادن عکس‌ها</option><option value="vpn">روشن کردن فیلترشکن</option></select></label>
+          <input id="makeValue" dir="auto" placeholder="https://…" aria-label="لینک یا متن">
+          <select id="makeApp" aria-label="برنامه" hidden></select>
+          <label id="makeVpnRow" class="tick"><input id="makeVpn" type="checkbox" checked> اول فیلترشکن را روشن کن</label>
+          <label>نوشته‌ی روی دکمه<input id="makeLabel" maxlength="60" placeholder="مثلاً دیدن سریال" required></label>
+          <label>تا کی کار کند؟<select id="makeFor"><option value="7">یک هفته</option><option value="1,once">فقط یک بار، تا فردا</option><option value="366">یک سال</option></select></label>
+          <button class="small">لینک بساز</button>
+        </form>
+        <ul id="links"></ul>
+      </div>
+    </details>
+    <details>
+      <summary>نصب برنامه</summary>
+      <p id="installSaid" class="need" role="status" hidden></p>
+      <div id="fromPhone">
+        <label for="apk">فایل APK از همین گوشی</label>
+        <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive">
+      </div>
+      <form id="installForm" class="line">
+        <label for="apkUrl">یا نشانی مستقیم فایل APK</label>
+        <input id="apkUrl" type="url" dir="ltr" placeholder="https://….apk">
+        <button>نصب کن</button>
+      </form>
+      <p class="hint">اگر تلویزیون پرسید، آنجا «نصب» را بزن.</p>
+      <div class="row"><span id="version"></span><button id="update" class="small">به‌روزرسانی کاشی</button></div>
+      <div id="autoRow" class="row" hidden><span id="autoText">کاشی خودش شب‌ها به‌روز شود</span><button id="autoUpdate" class="switch" role="switch" aria-labelledby="autoText"></button></div>
+    </details>
+    <details id="leaving">
+      <summary>خروج از کاشی</summary>
+      <p class="hint">کاشی پاک نمی‌شود. با دکمه‌ی «خانه»، یا خاموش و روشن شدن باکس، برمی‌گردد.</p>
+      <button id="leave" class="small">رفتن به صفحه‌ی خود باکس</button>
+      <button id="tvSettings" class="small">باز کردن تنظیمات تلویزیون</button>
+      <button id="remove" class="small">حذف کاشی از باکس</button>
+    </details>
+    <section>
+      <button id="hideMore" class="small">پنهان کردن تنظیمات روی این گوشی</button>
+      <p class="hint">فقط همین گوشی ساده‌تر می‌شود. دکمه‌ی برگرداندنش پایین صفحه‌ی «برنامه‌ها» است.</p>
+    </section>
+  </main>
+
+  <div id="strip">
+    <div id="volume" dir="ltr">
+      <button data-key="voldown" data-repeat aria-label="صدا کم">−</button>
+      <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19.2 5q7 7 0 14"/></svg>صدا</span>
+      <button data-key="volup" data-repeat aria-label="صدا زیاد">+</button>
+    </div>
+    <button data-key="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 8-11 8zM18 4v16h1V4z" fill="currentColor"/></svg>پخش</button>
+    <button data-key="home" class="go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 10.5 11 3q1-1 2 0l8.5 7.5M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9"/></svg>خانه</button>
+  </div>
+  <nav>
+    <button data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>برنامه‌ها</button>
+    <button data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M10 15h4M10 18h1"/></svg>کنترل</button>
+    <button data-tab="more" id="moreTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7H3M21 7h-9M3 17h9M19 17h2"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>تنظیمات</button>
+  </nav>
+</div>
+<div id="toast" role="alert" hidden></div>
+<script src="line.js"></script>
+<script src="way.js"></script>
+<script src="app.js"></script>
+<script src="shell.js"></script>
+</body>
+</html>

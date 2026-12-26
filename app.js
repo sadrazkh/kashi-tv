@@ -1,0 +1,856 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const THEMES = ['لعاب', 'غروب', 'صبح', 'مهتاب', 'کویر', 'ایوان', 'سفر', 'کلبه', 'شب‌نشینی'];
+const MAX_TILES = 5;
+/** The way to the box. The phones' app brings its own (web/app/way.js); else this page came from the box itself, or from the relay. */
+const way = window.way || { request: (path, opts) => fetch('api/' + path, opts), away: location.pathname.startsWith('/b/') };
+const APP = !!window.way;
+/** This phone's key to the box. The app may know several boxes, and keeps the key of each (web/app/way.js). */
+let token = APP ? way.token : localStorage.getItem('token');
+let state = null;
+let apps = [];
+
+/* ---------- the box ---------- */
+class Refused extends Error {}
+
+async function ask(path, body, seconds = way.away ? 20 : 6, read = (r) => r.json()) {
+  const ctl = new AbortController(), asked = token;
+  const timer = setTimeout(() => ctl.abort(), seconds * 1000);
+  let res;
+  try {
+    res = await way.request(path, {
+      method: body ? 'POST' : 'GET', signal: ctl.signal,
+      headers: Object.assign({ Authorization: 'Bearer ' + (token || '') }, body && { 'Content-Type': 'application/json' }),
+      body: body && JSON.stringify(body)
+    });
+  } finally { clearTimeout(timer); }
+  if (res.status === 401) { if (asked === token) forget(); throw new Refused('این گوشی باید دوباره وصل شود'); }
+  if (!res.ok) throw new Refused((await res.json()).error);
+  return read(res);
+}
+
+const why = (e) => (e instanceof Refused ? e.message : 'تلویزیون جواب نمی‌دهد');
+/** Ask, and say what went wrong. True when it was done. */
+async function tell(path, body, done, seconds) {
+  try { await ask(path, body, seconds); if (done) toast(done); return true; }
+  catch (e) { toast(why(e)); return false; }
+}
+/** A box of 0.4 or newer: its clock and its Wi-Fi can be set, and what came along with these. */
+const newer = () => !!state && 'clock' in state;
+
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text; $('toast').hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500);
+}
+
+function el(tag, props, ...children) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...children);
+  return n;
+}
+
+/* ---------- pairing ---------- */
+const latin = (s) => s.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).replace(/\D/g, '');
+
+function keepToken(t) { token = t; if (APP) way.keepToken(t); else if (t) localStorage.setItem('token', t); else localStorage.removeItem('token'); }
+function forget() { grow(false); keepToken(null); show(); }
+
+$('pairForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    keepToken((await ask('pair', { code: latin($('code').value), name: $('phoneName').value })).token);
+    $('code').value = '';
+    show();
+  } catch (err) { toast(why(err)); }
+};
+
+/* ---------- keys ---------- */
+let busy = 0;
+async function press(key) {
+  if (busy > 1) return;                 // a slow line must not go on moving after the finger is gone
+  busy++;
+  try { await tell('key', { key }); } finally { busy--; }
+}
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('[data-key]');
+  if (!b || e.button) return;
+  navigator.vibrate?.(12);
+  press(b.dataset.key);
+  if (!('repeat' in b.dataset)) return;
+  let every;
+  const wait = setTimeout(() => { every = setInterval(() => press(b.dataset.key), 160); }, 420);
+  const stop = () => { clearTimeout(wait); clearInterval(every); };
+  for (const t of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(t, stop, { once: true });
+});
+// a screen reader or a keyboard clicks without a pointer
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-key]'); if (b && e.detail === 0) press(b.dataset.key); });
+document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-key]')) e.preventDefault(); });
+
+/* ---------- forms ---------- */
+function form(id, input, send) {
+  $(id).onsubmit = async (e) => {
+    e.preventDefault();
+    const v = $(input).value.trim();
+    if (v && await send(v)) { $(input).value = ''; $(input).blur(); }
+  };
+}
+form('ytForm', 'yt', (v) => tell('link', { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(v) }, 'روی تلویزیون باز شد'));
+form('linkForm', 'link', (v) => tell('link', { url: v }, 'روی تلویزیون باز شد'));
+form('importForm', 'config', (v) => tell('vpn/import', { text: v }, 'روی تلویزیون تأییدش کن'));
+
+/* ---------- the TV's picture: a finger on it is one on the TV, a stroke is the arrows ---------- */
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+let looking = false, shot = 0, fieldId = 0, seen = false;
+/** One line about the picture, and behind it the picture. A box from before 0.3 has both in JSON. */
+async function unpack(res) {
+  if ((res.headers.get('Content-Type') || '').includes('json')) {
+    const r = await res.json();
+    return Object.assign(r, { jpeg: r.jpeg && Uint8Array.from(atob(r.jpeg), (c) => c.charCodeAt(0)) });
+  }
+  const all = new Uint8Array(await res.arrayBuffer()), end = all.indexOf(10);
+  return Object.assign(JSON.parse(new TextDecoder().decode(all.subarray(0, end))), { jpeg: end + 1 < all.length && all.subarray(end + 1) });
+}
+let waiting = null, painting = false, black = false;
+/** The newest picture only: one that is late gives way, and the next is asked for meanwhile. */
+async function paint(jpeg) {
+  waiting = jpeg;
+  if (painting) return;
+  painting = true;
+  while (waiting) {
+    const b = new Blob([waiting], { type: 'image/jpeg' }); waiting = null;
+    try {
+      const p = await createImageBitmap(b), c = $('live');
+      if (c.width !== p.width || c.height !== p.height) { c.width = p.width; c.height = p.height; }
+      c.getContext('2d').drawImage(p, 0, 0); p.close(); c.dataset.drawn = 1 + Number(c.dataset.drawn || 0);
+      if (looking && !black) showLive(true);
+    } catch { /* half a picture: the next one is on its way */ }
+  }
+  painting = false;
+}
+async function look() {
+  if (looking) return;
+  looking = true;
+  while (tab === 'keys' && token && !document.hidden && state && 'screen' in state && misses < 2) {
+    try {
+      const r = await ask(`screen?after=${shot}&field=${fieldId}&raw=1`, null, 30, unpack);
+      if (r.jpeg) { black = false; paint(r.jpeg); }
+      else if (r.dark) { black = true; showLive(false); }
+      if (r.fieldId !== fieldId) { drawQr(r.qr); drawField(r.field); }
+      shot = r.n; fieldId = r.fieldId;
+      if (!state.screen) await nap(500);
+    } catch { await nap(1500); }
+  }
+  looking = false; shot = 0; showLive(false);
+}
+
+/* the picture on the whole phone */
+let full = false, awake = null;
+async function grow(on) {
+  if (full === on) return;
+  full = on;
+  $('app').classList.toggle('full', on);
+  if (!on) { awake?.release(); awake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return; }
+  navigator.wakeLock?.request('screen').then((l) => { if (full) awake = l; else l.release(); }).catch(() => {});
+  // an iPhone has neither of these for a page: there it is laid on its side by style.css, for a phone turned by hand
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* as it is */ }
+}
+$('grow').onclick = () => grow(true);
+$('shrink').onclick = () => grow(false);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) grow(false); });
+
+/** Where in this node a finger is, by the node's own top left corner: the whole-phone picture lies on its side while the phone is held upright. */
+function within(node, e) {
+  const r = node.getBoundingClientRect();
+  return full && matchMedia('(orientation: portrait)').matches ? { x: e.clientY - r.top, y: r.right - e.clientX, w: r.height, h: r.width }
+    : { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+}
+function showLive(on = seen) { seen = on; on &&= tab === 'keys'; $('live').hidden = !on; $('app').classList.toggle('live', on); }
+
+/** Where on the TV this is, from 0 to 1; null: beside the picture. */
+function onTv(e) {
+  const at = within($('live'), e), k = Math.min(at.w / $('live').width, at.h / $('live').height);
+  const w = $('live').width * k, h = $('live').height * k;
+  const x = (at.x - (at.w - w) / 2) / w, y = (at.y - (at.h - h) / 2) / h;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+}
+let from = null;
+$('live').onpointerdown = (e) => { from = { ...within($('live'), e), went: false }; $('live').setPointerCapture(e.pointerId); };
+$('live').onpointermove = (e) => {
+  if (!from) return;
+  const now = within($('live'), e), dx = now.x - from.x, dy = now.y - from.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 44) return;
+  press(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
+  from = { ...now, went: true };
+};
+$('live').onpointerup = (e) => {
+  const at = from && !from.went && onTv(e); from = null;
+  if (!at) return;
+  navigator.vibrate?.(12);
+  const box = within($('masthead'), e), dot = el('i', { className: 'touch' });
+  dot.style.left = box.x + 'px'; dot.style.top = box.y + 'px';
+  $('masthead').append(dot); setTimeout(() => dot.remove(), 500);
+  tell('tap', at);
+};
+$('live').onpointercancel = () => { from = null; };
+
+/* ---------- writing on the TV ---------- */
+let field = null, sending = false, unsent = null;
+function writing(open) {
+  $('textForm').hidden = !open;
+  $('write').setAttribute('aria-expanded', String(open));
+  arrange();
+  if (open && !field) $('textSaid').textContent = 'اول روی تلویزیون برو روی جای نوشتن، بعد اینجا بنویس';
+}
+$('write').onclick = () => { writing($('textForm').hidden); if (!$('textForm').hidden) $('text').focus(); };
+
+/* ---------- a QR code on the TV: what it leads to is opened by the phone in the hand, and nobody has to scan it ---------- */
+/** Whose sign-in page an address is. The button names them, so it goes by their own host. */
+const SERVICES = [
+  ['یوتیوب', /^(yt\.be|(m\.|tv\.)?youtube\.com)\/(activate|tv|start|pair|link|device|signin|qr\/(activate|sign|log|link|pair))\b/],
+  ['گوگل', /^(google\.com\/device|accounts\.google\.com\/)/],
+  ['نتفلیکس', /^netflix\.com\/(\w\w(-\w\w)?\/)?(tv\d*|activate)\b/],
+  ['اسپاتیفای', /^(spotify\.com\/(\w\w(-\w\w)?\/)?pair\b|accounts\.spotify\.com\/)/],
+  ['توییچ', /^twitch\.tv\/activate\b/],
+  ['دیزنی پلاس', /^disneyplus\.com\/(\w\w(-\w\w)?\/)?(begin|activate)\b/],
+  ['پرایم ویدیو', /^(amazon|primevideo)\.com\/([\w-]+\/)?mytv\b/],
+  ['پلکس', /^(plex\.tv\/link|app\.plex\.tv\/auth)\b/]
+];
+let qr = null, qrAway = false;
+/** [url]: where the code on the TV leads to, as the box read it; null: there is none. Any other than a sign-in page is only offered, and a stranger's not to who has no use for more. */
+function drawQr(url) {
+  let to = null;
+  try { const u = new URL(url), at = u.hostname.replace(/^www\./, '') + u.pathname; if (u.protocol === 'https:') to = { url: u.href, host: u.hostname, who: SERVICES.find(([, is]) => is.test(at))?.[0] }; } catch { /* none */ }
+  if (to && !to.who && !settings() && !/(^|\.)(youtube\.com|yt\.be|google\.com)$/.test(to.host)) to = null;
+  if (to?.url === qr?.url) return;
+  qr = to; qrAway = false;
+  if (to) {
+    $('qr').classList.toggle('known', !!to.who);
+    $('qrOpen').href = to.url;
+    $('qrOpen').textContent = to.who ? `ورود به ${to.who} با این گوشی` : `باز کردن \u2068${to.host}\u2069 روی این گوشی`;
+    $('qrText').textContent = to.who ? 'فقط وقتی بزن که خودت روی تلویزیون ورود را زده‌ای. اگر کد خواست، کد روی تلویزیون را بنویس.'
+      + (navigator.standalone ? ' اگر حسابت آنجا باز نبود، نشانی را کپی کن و در Safari باز کن.' : '') : 'روی تلویزیون یک QR هست.';
+    $('qrAway').textContent = to.who ? 'نشان دادن دکمه‌ها' : 'نمی‌خواهم';
+    if (to.who) grow(false);
+  }
+  arrange();
+}
+/** What stands under the picture: writing before signing in, and that before the arrows. */
+function arrange() {
+  const write = !$('textForm').hidden, sign = !write && !!qr && !qrAway;
+  $('qr').hidden = !sign; $('pad').hidden = write || (sign && !!qr.who);
+}
+$('qrAway').onclick = () => { qrAway = true; arrange(); };
+$('qrCopy').onclick = async () => toast(await copy(qr.url) ? 'نشانی کپی شد' : qr.url);
+
+/** [now]: the place on the TV one can write in, as the box tells it; null: there is none. */
+function drawField(now) {
+  const was = field; field = now;
+  if (!now) { if (was) writing(false); return; }
+  $('textSaid').textContent = 'هر چه بنویسی همان لحظه روی تلویزیون می‌آید';
+  $('text').type = now.password ? 'password' : 'text';
+  $('text').placeholder = now.hint || 'اینجا بنویس';
+  if (document.activeElement !== $('text') && unsent === null) $('text').value = now.text;
+  // one writes with the phone upright, and with the keyboard on it there is no room for more
+  if (!was) { grow(false); writing(true); }
+}
+/** Each letter as it comes; a slow line gets the last word only. */
+async function sendText() {
+  unsent = $('text').value;
+  if (sending) return;
+  sending = true;
+  try { while (unsent !== null) { const v = unsent; unsent = null; if (!await tell('text', { text: v })) break; } }
+  finally { sending = false; unsent = null; }
+}
+$('text').oninput = () => { if (field) sendText(); };
+$('textForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!field && !await tell('text', { text: $('text').value })) return;
+  for (let i = 0; i < 40 && sending; i++) await nap(50);
+  $('text').blur();
+  if (field && !await tell('key', { key: 'enter' })) return;
+  $('text').value = ''; writing(false);
+};
+// an iPhone lays its keyboard over the page: the page is what is left of the screen then
+const room = window.visualViewport;
+room?.addEventListener('resize', () => {
+  document.documentElement.style.setProperty('--room', room.height + 'px');
+  const typing = document.activeElement === $('text') && room.height < screen.height - 180;
+  document.documentElement.toggleAttribute('data-typing', typing);
+  if (typing || room.height > innerHeight - 50) window.scrollTo(0, 0);
+});
+
+/* ---------- icons and photos (an <img> cannot carry the token) ---------- */
+const pictures = new Map();
+function picture(path) {
+  if (!pictures.has(path)) pictures.set(path, way.request(path, { headers: { Authorization: 'Bearer ' + token } })
+    .then((r) => (r.ok ? r.blob() : null)).then((b) => b && URL.createObjectURL(b)).catch(() => { pictures.delete(path); return null; }));
+  return pictures.get(path);
+}
+const icon = (pkg) => picture('icon?pkg=' + encodeURIComponent(pkg));
+/** Fetched when it is about to be seen: some lists are long, and each picture is work for the box. */
+const whenSeen = (node, f) => new IntersectionObserver((seen, watch) => { if (seen.some((s) => s.isIntersecting)) { watch.disconnect(); f(); } }).observe(node);
+
+/* ---------- drawing ---------- */
+let savingTheme = false, themeRevision = 0;
+function drawTheme() {
+  const available = Number.isInteger(state.theme) && state.theme >= 1 && state.theme <= THEMES.length;
+  const theme = available ? state.theme : 9;
+  $('themePicker').hidden = !state.owner || !available;
+  const root = document.documentElement;
+  if (root.dataset.theme !== String(theme)) {
+    root.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue('--night').trim();
+  }
+  if ($('themePicker').hidden) return;
+  if (!$('themes').childElementCount) {
+    THEMES.forEach((name, i) => {
+      const id = i + 1;
+      const button = el('button', { textContent: digits(String(id)) + '٫ ' + name, onclick: () => chooseTheme(id) });
+      button.dataset.theme = id;
+      $('themes').append(button);
+    });
+  }
+  $('themeName').textContent = THEMES[theme - 1];
+  for (const b of $('themes').children) b.setAttribute('aria-pressed', String(+b.dataset.theme === theme));
+}
+
+async function chooseTheme(theme) {
+  if (!state?.owner || savingTheme || state.theme === theme) return;
+  savingTheme = true;
+  $('themes').setAttribute('aria-busy', 'true');
+  try {
+    if (await tell('theme', { theme })) {
+      // A poll already on its way may still have the previous theme.
+      themeRevision++;
+      state.theme = theme;
+      drawTheme();
+    }
+  } finally {
+    savingTheme = false;
+    $('themes').removeAttribute('aria-busy');
+  }
+}
+
+function symbol(t) {
+  if (t.kind === 'photos') return 3;
+  if (t.kind === 'link') return 5;
+  if (/^yt$|youtube|smarttube/i.test(t.target)) return 0;
+  if (/filimo/i.test(t.target)) return 1;
+  if (/telewebion/i.test(t.target)) return 2;
+  return 6;
+}
+
+let drawnTiles = '';
+function drawTiles() {
+  const now = JSON.stringify(state.tiles);
+  if (now === drawnTiles) return;
+  drawnTiles = now;
+  $('tiles').replaceChildren(...state.tiles.map((t) => {
+    const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : tell('open', { pkg: t.target })) }, el('span', { textContent: t.label }));
+    b.dataset.color = t.color;
+    const id = symbol(t);
+    const img = el('img', { src: 'symbol-' + id + '.png', alt: '' });
+    b.prepend(img);
+    if (id === 6) icon(t.target).then((src) => {
+      if (src) { img.className = 'installed'; img.src = src; }
+    });
+    return b;
+  }));
+}
+
+/** Every app of the TV, for each phone: the same names, icons and order as on the TV itself. Read again when the box says they are others. */
+let drawnApps = null;
+async function loadApps() {
+  const now = String(state.apps);                        // an older box does not say, and is asked once
+  if (now === drawnApps) return;
+  const before = drawnApps; drawnApps = now;
+  try { apps = (await ask('apps')).apps; } catch { drawnApps = before; return; }
+  if (before) for (const k of [...pictures.keys()]) if (k.startsWith('icon')) pictures.delete(k);
+  $('all').hidden = !apps.length;
+  $('allApps').replaceChildren(...apps.map((a) => {
+    const img = el('img', { src: 'symbol-6.png', alt: '' }), b = el('button', { onclick: () => tell('open', { pkg: a.pkg }) }, img, el('span', { textContent: a.label }));
+    whenSeen(b, () => icon(a.pkg).then((src) => { if (src) { img.className = 'installed'; img.src = src; } }));
+    return b;
+  }));
+  if (tab === 'more') drawApps();
+}
+
+function trouble() {
+  const v = state.vpn;
+  if (!state.network) return 'تلویزیون به اینترنت وصل نیست';
+  if (v.wanted && v.config && !v.allowed) return 'فیلترشکن روی تلویزیون یک اجازه می‌خواهد. در تنظیمات روشنش کن و روی تلویزیون تأیید کن.';
+  if (v.wanted && v.state === 'connecting') return 'اینترنت آزاد دارد وصل می‌شود';
+  if (v.wanted && v.state !== 'connected') return 'اینترنت آزاد وصل نیست، تلویزیون دوباره امتحان می‌کند';
+  return '';
+}
+
+function need(text, button, what) {
+  return el('div', { className: 'need' }, el('p', { textContent: text }), el('button', { className: 'small', textContent: button, onclick: () => tell('setup', { what }, 'روی تلویزیون باز شد') }));
+}
+
+const autoUndone = () => !state.home || !state.keys || !state.realKeys || state.screen === false || state.fast === false;
+let drawnSetup = '';
+function drawMore() {
+  const v = state.vpn;
+  $('vpnText').textContent = !v.config ? 'هنوز کانفیگی ندارد' : v.state === 'connected' ? 'روشن است: ' + v.label : v.state === 'connecting' ? 'دارد وصل می‌شود' : v.state === 'error' && v.wanted ? 'وصل نشد: ' + v.error : 'خاموش است';
+  $('vpnSwitch').setAttribute('aria-checked', String(v.wanted));
+  $('installSaid').textContent = state.install; $('installSaid').hidden = !state.install;
+  $('version').textContent = 'نسخه‌ی ' + state.version;
+  $('autoRow').hidden = !('autoUpdate' in state); $('autoUpdate').setAttribute('aria-checked', String(!!state.autoUpdate));
+  if (!v.config && drawnSetup === '') $('vpnMore').open = true;
+  drawAway(); drawClock(); drawWifiState();
+  const now = [state.home, state.keys, state.realKeys, state.screen, state.fast, state.volume.fixed].join();
+  if (now === drawnSetup) return;
+  drawnSetup = now;
+  const needs = [];
+  if (autoUndone()) needs.push(el('div', { className: 'need' },
+    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش \u2068Developer options\u2069، «\u2068USB debugging\u2069» را روشن کن (اگر «\u2068Network debugging\u2069» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون روان روی گوشی می‌آید.' }),
+    el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) { await refresh(); if ($('wifi').open) lookForWifi(); } } })));
+  if (!state.home) needs.push(need('تا بعد از هر روشن شدن همین صفحه بیاید، «کاشی» را به‌عنوان صفحه‌ی اصلی انتخاب کن.', 'انتخاب صفحه‌ی اصلی روی تلویزیون', 'home'));
+  if (!state.keys) needs.push(need('برای کار کردن دکمه‌ها داخل یوتیوب و بقیه‌ی برنامه‌ها، یک بار «دکمه‌های کاشی» را روی تلویزیون روشن کن.', 'باز کردن تنظیمات روی تلویزیون', 'keys'));
+  if (!state.realKeys) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'اندروید این باکس ' + state.android + ' است. تا «تنظیم خودکار» انجام نشود، جهت‌نما در بعضی برنامه‌ها، مثل یوتیوب تلویزیون، کار نمی‌کند.' })));
+  if (state.volume.fixed) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'صدای این باکس ثابت است. صدا با کنترل خود تلویزیون کم و زیاد می‌شود.' })));
+  $('setup').replaceChildren(...needs);
+}
+
+const toggle = (label, on, onclick) => { const b = el('button', { className: 'small', textContent: label, onclick }); b.setAttribute('aria-pressed', String(on)); return b; };
+
+async function loadMore() {
+  const asked = token;
+  if ($('wifi').open) lookForWifi();
+  try {
+    const [a, d, r, p, l] = await Promise.all(['apps', 'devices', 'reminders', 'photos', 'links'].map((x) => ask(x)));
+    if (asked !== token) return;
+    apps = a.apps; reminders = r.reminders; photos = p.photos;
+    drawApps(); drawReminders(); drawPhotos(); drawLinks(l.links);
+    $('devices').replaceChildren(...d.devices.map((p) => el('li', {}, el('span', { textContent: p.name + (p.me ? ' (همین گوشی)' : p.owner && !newer() ? ' (مدیر)' : '') }),
+      ...(p.me ? [] : [el('button', { className: 'small', textContent: 'قطع کن', onclick: async () => { if (await tell('devices/remove', { id: p.id })) loadMore(); } })]))));
+  } catch (e) { toast(why(e)); }
+}
+
+function drawApps() {
+  $('apps').replaceChildren(...apps.map((a) => {
+    const onHome = state.tiles.some((t) => t.target === a.pkg);
+    return el('li', {}, el('span', { textContent: a.label }),
+      el('button', { className: 'small', textContent: 'باز کن', onclick: () => tell('open', { pkg: a.pkg }) }),
+      toggle('روی صفحه', onHome, () => putOnHome(a, !onHome)),
+      toggle('بدون فیلترشکن', a.bypass, async () => { if (await tell('vpn/bypass', { pkg: a.pkg, bypass: !a.bypass })) { a.bypass = !a.bypass; drawApps(); } }));
+  }));
+}
+
+async function putOnHome(a, on, kind = 'app') {
+  const rest = state.tiles.filter((t) => t.target !== a.pkg);
+  if (on && rest.length >= MAX_TILES) return toast('صفحه پر است. اول یکی را بردار.');
+  const used = new Set(rest.map((t) => t.color));
+  const color = Math.max(0, GLAZE.findIndex((_, i) => !used.has(i)));
+  const tiles = on ? [...rest, { kind, label: a.label, target: a.pkg, color }] : rest;
+  if (await tell('tiles', { tiles })) { state.tiles = tiles; drawTiles(); drawApps(); drawPhotos(); }
+}
+
+/* ---------- installing ---------- */
+form('installForm', 'apkUrl', (v) => tell('install', { url: v }, 'باکس دارد دانلودش می‌کند'));
+$('update').onclick = () => tell('update', {}, 'نسخه‌ی تازه دارد دانلود می‌شود', 30);
+$('autoUpdate').onclick = async () => { await tell('update/auto', { on: !state.autoUpdate }); refresh(); };
+$('apk').onchange = async () => {
+  const file = $('apk').files[0]; if (!file) return;
+  if (APP) {
+    toast('فایل دارد می‌رود. این صفحه را نبند.');
+    try { const r = await way.request('install/file', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: file }); toast(r.ok ? 'فایل رسید. اگر تلویزیون پرسید، «نصب» را بزن' : (await r.json()).error); }
+    catch { toast('فایل نرسید'); }
+    $('apk').value = ''; return refresh();
+  }
+  const x = new XMLHttpRequest();
+  x.open('POST', 'api/install/file'); x.setRequestHeader('Authorization', 'Bearer ' + token);
+  x.onloadend = () => {
+    let out = {}; try { out = JSON.parse(x.responseText); } catch { /* the line was cut */ }
+    toast(x.status === 200 ? 'فایل رسید. اگر تلویزیون پرسید، «نصب» را بزن' : out.error || 'فایل نرسید'); $('apk').value = ''; refresh();
+  };
+  toast('فایل دارد می‌رود. این صفحه را نبند.'); x.send(file);
+};
+
+/* ---------- the TV's clock ---------- */
+const CITIES = { 'Asia/Tehran': 'تهران', 'Asia/Kabul': 'کابل', 'Asia/Dubai': 'دبی', 'Europe/Istanbul': 'استانبول', 'Europe/Berlin': 'برلین', 'Europe/London': 'لندن', 'America/Toronto': 'تورنتو', 'America/Los_Angeles': 'لس‌آنجلس', 'Australia/Sydney': 'سیدنی' };
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const digits = (s) => s.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
+const cityOf = (zone) => CITIES[zone] || zone.split('/').pop().replaceAll('_', ' ');
+/** As it reads on the TV's own clock. */
+const there = (ms) => new Date(ms + (newer() ? state.clock.offset : -new Date().getTimezoneOffset()) * 6e4);
+const hour = (ms) => digits(there(ms).toISOString().slice(11, 16));
+const date = (ms) => there(ms).toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+/** What it shows now, as a reminder's time is written. */
+const minute = () => there(Date.now() + ahead).toISOString().slice(11, 16);
+/** The TV and this phone go by the clocks of two places. */
+const abroad = () => newer() && state.clock.offset !== -new Date().getTimezoneOffset();
+
+let ahead = 0, clockSent = 0;                            // how far the TV's clock is from this phone's, in ms
+const wrongClock = () => Math.abs(ahead) > 6e4;
+/** After a power cut many boxes wake in the past, and reminders go by this clock: it is put right without asking. [sent]: when state was asked for; the way it took is not the clock's fault. */
+function readClock(sent) {
+  const { now } = state.clock, came = Date.now();
+  ahead = now < sent ? now - sent : now > came ? now - came : 0;
+  // a phone too old to know that Iran has no summer time any more is often put an hour off by hand
+  const old = /Tehran|Iran/.test(ZONE) && new Date().getTimezoneOffset() !== -210;
+  if (!wrongClock() || old || came - clockSent < 3e5) return;
+  clockSent = came; ask('clock', { now: came }, 20).then(refresh, () => {});
+}
+function drawClock() {
+  $('clock').hidden = !newer(); $('sayAbroad').hidden = !newer() || !(abroad() || wrongClock());
+  if (!newer()) return;
+  const now = Date.now(), { zone } = state.clock, day = date(now);
+  $('clockNow').textContent = wrongClock() ? 'اشتباه است' : (abroad() ? cityOf(zone) + ' ' : '') + hour(now);
+  $('clockTime').textContent = hour(now + ahead); $('clockDay').textContent = date(now + ahead);
+  $('clockSaid').textContent = wrongClock() ? 'این ساعت اشتباه است. الان ' + (day === date(now + ahead) ? '' : day + '، ') + 'ساعت ' + hour(now) + ' است.'
+    : abroad() ? 'تلویزیون به وقت ' + cityOf(zone) + ' است، نه به وقت این گوشی. اگر خودش هم آنجاست، درست است؛ وگرنه دکمه‌ی پایین را بزن.' : 'درست است.';
+  $('sayAbroad').textContent = 'به ساعت تلویزیون، که الان ' + hour(now + ahead) + ' است. اگر این درست نیست، پایین همین صفحه «ساعت تلویزیون» را درست کن.';
+  if ($('clockZone').dataset.at === zone) return;
+  $('clockZone').dataset.at = zone;
+  $('clockZone').replaceChildren(...[...new Set([...Object.keys(CITIES), zone, ZONE])].map((z) => el('option', { value: z, textContent: cityOf(z) + (z === ZONE ? ' (این گوشی)' : ''), selected: z === zone })));
+}
+$('clockSame').onclick = async () => { if (await tell('clock', { now: Date.now(), zone: ZONE }, 'ساعت تلویزیون با این گوشی یکی شد', 20)) refresh(); };
+$('clockZone').onchange = async () => {
+  const zone = $('clockZone').value;
+  await tell('clock', { zone }, 'تلویزیون به وقت ' + cityOf(zone) + ' شد', 20);
+  $('clockZone').dataset.at = ''; refresh();
+};
+$('clockByHand').onclick = () => tell('setup', { what: 'clock' }, 'روی تلویزیون باز شد');
+
+/* ---------- a sentence on the TV: now, or at its hour ---------- */
+let reminders = [], drawnReminders = '';
+function today(r) {
+  if (r.seen) return 'امروز ساعت ' + hour(r.seen) + ' «دیدم» را زد';
+  if (r.shown) return 'امروز آمد، هنوز «دیدم» زده نشده';
+  return newer() && r.time < minute() ? (r.once ? 'فردا می‌آید' : 'امروز نیامده') : '';
+}
+function drawReminders() {
+  const now = JSON.stringify([newer(), reminders, reminders.map(today)]);
+  if (now === drawnReminders) return;
+  drawnReminders = now;
+  $('reminders').replaceChildren(...reminders.map((r) => el('li', {}, el('span', { textContent: digits(r.time) + '  ' + r.text }),
+    el('span', { className: 'hint', textContent: [newer() && (r.once ? 'فقط یک بار' : 'هر روز'), today(r)].filter(Boolean).join('، ') }),
+    ...(newer() ? [el('button', { className: 'small', textContent: 'الان بفرست', onclick: async () => { if (await tell('reminders/now', { id: r.id }, RINGS, 20)) readReminders().catch(() => {}); } })] : []),
+    el('button', { className: 'small', textContent: 'بردار', onclick: () => saveReminders((all) => all.filter((x) => x.id !== r.id)) }))));
+}
+async function readReminders() {
+  const asked = token, all = (await ask('reminders')).reminders;
+  if (asked === token) { reminders = all; drawReminders(); }
+}
+/** The box takes the whole list: it is read anew first, for another phone may have added to it. */
+async function saveReminders(change) {
+  try { await readReminders(); await ask('reminders', { reminders: change(reminders) }); } catch (e) { toast(why(e)); return false; }
+  readReminders().catch(() => {}); return true;
+}
+const RINGS = 'روی تلویزیون آمد و صدا می‌دهد، تا «دیدم» را بزند';
+function sentence() {
+  const text = $('say').value.trim();
+  if (!text) { toast('اول بنویس چه روی تلویزیون بیاید'); $('say').focus(); }
+  return text;
+}
+$('sayForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = sentence(); if (!text) return;
+  $('sayNow').disabled = true;
+  if (await tell('message', newer() ? { text, ring: true } : { text }, newer() ? RINGS : 'پیام روی تلویزیون است', 20)) $('say').value = '';
+  $('sayNow').disabled = false;
+};
+$('sayLater').onclick = async () => {
+  const text = sentence(), time = $('sayTime').value, now = minute();
+  if (!text) return;
+  if (!time) { toast('ساعتش را هم بگذار'); return $('sayTime').focus(); }
+  if (text.length > 120) return toast('برای یادآور کوتاه‌تر بنویس');
+  $('sayLater').disabled = true;
+  if (await saveReminders((all) => [...all, newer() ? { text, time, once: $('sayOnce').checked } : { text, time }])) {
+    toast(newer() && time === now ? 'همین حالا می‌آید' : (newer() && time < now ? 'از فردا ' : '') + 'ساعت ' + digits(time) + ' روی تلویزیون می‌آید'); $('sayForm').reset();
+  }
+  $('sayLater').disabled = false;
+};
+
+/* ---------- the TV's Wi-Fi ---------- */
+let wifi = null, looksForWifi = null;                    // the TV that is looking, by its token
+function drawWifiState() {
+  $('wifi').hidden = !('wifi' in state);
+  $('wifiNow').textContent = state.wifi?.wired ? 'با کابل' : wifi?.ssid ? '\u2068' + wifi.ssid : '';
+}
+async function lookForWifi() {
+  if (looksForWifi === token || $('wifiAll').disabled) return;
+  const asked = looksForWifi = token; $('wifiAgain').disabled = true;
+  $('wifiSaid').textContent = 'تلویزیون دارد دنبال وای‌فای می‌گردد…';
+  try { const w = await ask('wifi', null, 25); if (asked === token) { wifi = w; state.wifi = { wired: w.wired }; drawWifi(); } }
+  catch (e) { if (asked === token) $('wifiSaid').textContent = why(e); }
+  if (looksForWifi === asked) { looksForWifi = null; $('wifiAgain').disabled = false; }
+}
+const WAVES = ['M12 19.5h.01', 'M8.5 15.8a5 5 0 0 1 7 0', 'M5.2 12.2a9.7 9.7 0 0 1 13.6 0', 'M2 8.7a14.3 14.3 0 0 1 20 0'];
+const LOCK = '<svg viewBox="0 0 24 24" role="img" aria-label="رمز می‌خواهد"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const quoted = (ssid) => '«\u2068' + ssid + '\u2069»';     // a Latin name keeps its own direction
+function drawWifi() {
+  const { on, ssid, wired, can, nets } = wifi, list = can === 'list';
+  const how = ssid ? 'تلویزیون به وای‌فای ' + quoted(ssid) + ' وصل است' + (wired ? '، با کابل هم.' : '.') : wired ? 'تلویزیون با کابل وصل است.' : on ? 'تلویزیون به هیچ وای‌فایی وصل نیست.' : 'وای‌فای تلویزیون خاموش است.';
+  const then = !can ? 'این تلویزیون نمی‌گذارد وای‌فایش را از اینجا تنظیم کنی. روی خود تلویزیون تنظیمش کن.' + (autoUndone() ? ' اگر «تنظیم خودکار» را بزنی، از اینجا هم می‌شود.' : '')
+    : !list ? 'فهرست وای‌فای‌ها نیامد. اسم و رمزش را بنویس.' : nets.length ? (ssid ? 'برای عوض کردنش یکی را بزن.' : 'برای وصل شدن به وای‌فای، یکی را بزن.') : 'هیچ وای‌فایی پیدا نشد.';
+  $('wifiSaid').textContent = how + ' ' + then;
+  $('wifiAgain').hidden = !can;
+  $('nets').replaceChildren(...(list ? nets.map(network) : can ? [el('li', {}, joinForm(null, true))] : []));
+  drawWifiState();
+}
+function network(n) {
+  const b = el('button', { className: 'net' }), here = n.ssid === wifi.ssid;
+  b.innerHTML = `<svg viewBox="0 0 24 24" role="img" aria-label="آنتن ${digits(String(n.level))} از ۴">${WAVES.map((d, i) => `<path d="${d}"${i < n.level ? '' : ' opacity=".25"'}/>`).join('')}</svg>`;
+  b.append(el('span', { textContent: n.ssid, dir: 'auto' }), el('small', { textContent: here ? 'وصل است' : n.known ? 'رمزش را دارد' : n.lock ? '' : 'بی‌رمز' }));
+  if (n.lock && !n.known) b.insertAdjacentHTML('beforeend', LOCK);
+  const row = el('li', {}, b);
+  b.onclick = () => {
+    const was = row.childElementCount > 1;
+    for (const f of document.querySelectorAll('#nets form')) f.remove();
+    if (here || was) return;
+    const f = joinForm(n, n.lock && !n.known); row.append(f);
+    // known or open, and nothing to say before: that tap was all of it
+    if (!f.querySelector('input') && !leaves()) f.onsubmit(); else f.querySelector('input')?.focus();
+    f.scrollIntoView({ block: 'nearest' });
+  };
+  return row;
+}
+/** The TV may go where this phone cannot see it. */
+const leaves = () => !state.wifi.wired && !!wifi.ssid && !way.away;
+/** Under the network one tapped: its password, as it is typed, and how it goes. [n]: null: its name is asked for too. */
+function joinForm(n, secret) {
+  const input = (label) => {
+    const i = el('input', { type: 'text', dir: 'ltr' });
+    for (const [k, v] of Object.entries({ autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go' })) i.setAttribute(k, v);
+    return el('label', { textContent: label }, i);
+  };
+  const said = el('p', { className: 'hint' }); said.setAttribute('role', 'status');
+  if (leaves()) said.textContent = 'اگر بعد از آن تلویزیون پیدا نشد، این گوشی را هم به همین وای‌فای وصل کن.';
+  const name = !n && input('اسم وای‌فای، درست همان‌طور که هست'), pass = secret && input(n ? 'رمز این وای‌فای' : 'رمز (اگر ندارد خالی بگذار)');
+  const f = el('form', { className: 'join' }, ...[name, pass, said, el('button', { className: 'small', textContent: 'وصل کن' })].filter(Boolean));
+  f.onsubmit = async (e) => {
+    e?.preventDefault();
+    const ssid = n ? n.ssid : name.lastChild.value.trim(), all = $('wifiAll');
+    if (all.disabled || !ssid) return;
+    if (n && pass && !pass.lastChild.value) { said.textContent = 'رمز را بنویس.'; return pass.lastChild.focus(); }
+    all.disabled = true; said.textContent = 'تلویزیون دارد وصل می‌شود. تا یک دقیقه صبر کن…';
+    const left = leaves(), asked = token;
+    let wrong = '', refused = false;
+    try { await ask('wifi', { ssid, pass: pass ? pass.lastChild.value : '' }, 50); }
+    catch (e) { refused = e instanceof Refused; wrong = refused ? e.message : left ? 'جوابی نیامد. شاید تلویزیون رفته روی ' + quoted(ssid) + ': این گوشی را هم به همان وصل کن.' : 'تلویزیون جواب نداد. کمی بعد «دوباره بگرد» را بزن.'; }
+    all.disabled = false;
+    if (asked !== token) return;
+    if (!wrong) { toast('تلویزیون به ' + quoted(ssid) + ' وصل شد'); wifi.ssid = ssid; wifi.on = true; if (n) n.known = true; return drawWifi(); }
+    // the password it knew may be an old one
+    if (refused && n?.lock && !secret) { const again = joinForm(n, true); f.replaceWith(again); again.querySelector('p').textContent = wrong; return again.querySelector('input').focus(); }
+    said.textContent = wrong;
+  };
+  return f;
+}
+$('wifi').ontoggle = () => { if ($('wifi').open) lookForWifi(); else if (!$('wifiAll').disabled) $('nets').replaceChildren(); };
+$('wifiAgain').onclick = lookForWifi;
+$('wifiThere').onclick = () => tell('setup', { what: 'wifi' }, 'روی تلویزیون باز شد');
+
+/* ---------- photos ---------- */
+let photos = [];
+const PHOTOS = { pkg: 'photos', label: 'عکس‌ها' };
+const photosOnHome = () => state.tiles.some((t) => t.kind === 'photos');
+function drawPhotos() {
+  $('photosTile').setAttribute('aria-pressed', String(photosOnHome()));
+  $('photos').replaceChildren(...photos.map((name) => {
+    const b = el('button', { onclick: async () => { if (confirm('این عکس از تلویزیون پاک شود؟') && await tell('photos/remove', { name })) { photos = photos.filter((n) => n !== name); b.remove(); } } });
+    b.setAttribute('aria-label', 'پاک کردن این عکس');
+    whenSeen(b, () => picture('photo?small=1&name=' + name).then((src) => src && b.append(el('img', { src, alt: '' }))));
+    return b;
+  }));
+}
+$('photosTile').onclick = () => putOnHome(PHOTOS, !photosOnHome(), 'photos');
+$('photosShow').onclick = () => tell('photos/show', {}, 'روی تلویزیون است');
+/** At most a TV's size, so it is quick to send and light on the box. */
+async function smaller(file) {
+  const img = el('img', { src: URL.createObjectURL(file) });
+  try {
+    await img.decode();
+    const k = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = el('canvas', { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) });
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+  } finally { URL.revokeObjectURL(img.src); }
+}
+$('photoFiles').onchange = async () => {
+  const files = [...$('photoFiles').files]; let sent = 0, wrong = '';
+  for (const f of files) {
+    toast('عکس ' + digits(String(sent + 1)) + ' از ' + digits(String(files.length)));
+    try {
+      const r = await way.request('photo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg' }, body: await smaller(f) });
+      if (r.ok) sent++; else { wrong = (await r.json()).error; break; }
+    } catch { wrong = 'یکی از عکس‌ها نرفت'; }
+  }
+  $('photoFiles').value = '';
+  toast(wrong || 'همه فرستاده شد');
+  photos = (await ask('photos')).photos; drawPhotos();
+};
+
+/* ---------- another city ---------- */
+const FAR = {
+  straight: 'این گوشی همین حالا مستقیم و رمزشده به تلویزیون وصل است. رله فقط این دو را به هم معرفی کرده.',
+  bridge: 'این گوشی همین حالا رمزشده وصل است. بسته‌ها از رله رد می‌شوند، ولی رله نمی‌تواند آن‌ها را بخواند.',
+  relay: 'این گوشی همین حالا از خود رله وصل است. برای راه مستقیم و رمزشده، رله و باکس باید نسخه‌ی ۰.۶ یا تازه‌تر باشند و پورت UDP 443 سرور باز.'
+};
+function drawAway() {
+  const w = state.away;
+  if (APP && w.up && way.away) way.how().then((how) => { if (FAR[how] && way.away) $('awayText').textContent = FAR[how]; }).catch(() => {});
+  else $('awayText').textContent = !w.url ? 'با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.'
+    : !w.up ? 'رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.' : way.away ? 'رله وصل است و این گوشی همین حالا از همان راه وصل است.' : 'رله وصل است. از شهر دیگر هم کار می‌کند.';
+  $('awayNow').textContent = w.url ? (w.up ? 'وصل است' : 'جواب نمی‌دهد') : '';
+  $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url;
+  $('fromPhone').hidden = way.away && !way.line?.up;     // too large for the relay itself
+  const a = state.app || {};
+  // the app opens on any network and goes by the relay itself; the relay's own page is for where the app cannot be opened
+  $('appOffer').hidden = APP || !a.url || !a.here; $('appLink').href = a.url + '#k=' + token + '-' + a.here + (w.url && '-' + encodeURIComponent(w.url));
+  $('anywhere').hidden = APP || !w.url || way.away || !$('appOffer').hidden;
+  $('anywhereLink').href = w.url + '#k=' + token;
+  $('invite').hidden = !newer() || !a.here || !appAddress();
+  $('inviteText').hidden = $('invite').hidden;
+  $('inviteText').textContent = 'لینکش فقط یک بار و تا یک روز کار می‌کند.' + (w.url ? '' : ' تا رله نداری، آن گوشی باید در خانه و روی وای‌فای تلویزیون باشد.');
+}
+/** Where the phones' app is, for a phone that does not have it yet. */
+const appAddress = () => (APP ? location.origin + location.pathname : state.app?.url);
+$('invite').onclick = async () => {
+  try { const { code } = await ask('invite', {}); share(`${appAddress()}#i=${code}-${state.app.here}-${encodeURIComponent(state.away.url)}`); } catch (e) { toast(why(e)); }
+};
+$('awayForm').onsubmit = async (e) => {
+  e.preventDefault();
+  // the address and the key are one line, as the relay prints them; who has only the address is asked for the key
+  const [url, key = $('awayKey').value] = $('awayUrl').value.split('#').map((x) => x.trim());
+  if (!url) return $('awayUrl').focus();
+  if (!key.trim()) { $('awayKeyRow').hidden = false; toast('کلید رله را هم بنویس'); return $('awayKey').focus(); }
+  if (await tell('away', { url, key: key.trim() }, 'رله وصل شد', 25)) { $('awayForm').reset(); $('awayKeyRow').hidden = true; refresh(); }
+};
+$('awayOff').onclick = async () => { if (confirm('رله قطع شود؟ لینک‌ها و نشانی بیرون از خانه از کار می‌افتند.') && await tell('away', { url: '' })) refresh(); };
+
+const HINTS = { link: 'https://…', message: 'متن پیام' };
+$('makeKind').onchange = () => {
+  const k = $('makeKind').value;
+  $('makeValue').hidden = !HINTS[k]; $('makeValue').placeholder = HINTS[k] || ''; $('makeApp').hidden = k !== 'app'; $('makeVpnRow').hidden = !['link', 'app'].includes(k);
+  $('makeApp').replaceChildren(...apps.map((a) => el('option', { value: a.pkg, textContent: a.label })));
+};
+$('makeForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const kind = $('makeKind').value, [days, once] = $('makeFor').value.split(',');
+  const steps = [{ kind, value: kind === 'app' ? $('makeApp').value : HINTS[kind] ? $('makeValue').value : '' }];
+  if (!$('makeVpnRow').hidden && $('makeVpn').checked) steps.unshift({ kind: 'vpn' });
+  try {
+    const { code } = await ask('links', { label: $('makeLabel').value, steps, days: Number(days), once: !!once });
+    $('makeLabel').value = ''; $('makeValue').value = '';
+    drawLinks((await ask('links')).links); share(quick(code));
+  } catch (err) { toast(why(err)); }
+};
+function drawLinks(links) {
+  $('links').replaceChildren(...links.map((l) => el('li', {}, el('span', { textContent: l.label }),
+    el('span', { className: 'hint', textContent: (l.once ? 'یک بار، ' : '') + 'تا ' + new Date(l.until).toLocaleDateString('fa-IR', { day: 'numeric', month: 'long' }) }),
+    el('button', { className: 'small', textContent: 'بفرست', onclick: () => share(quick(l.code)) }),
+    el('button', { className: 'small', textContent: 'بردار', onclick: async () => { if (await tell('links/remove', { code: l.code })) drawLinks((await ask('links')).links); } }))));
+}
+const quick = (code) => state.away.url + 'l#' + code;
+async function share(url) {
+  if (navigator.share) { try { return await navigator.share({ url }); } catch (e) { if (e.name === 'AbortError') return; } }
+  toast(await copy(url) ? 'لینک کپی شد. برایش بفرست.' : url);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* the page of the home network is plain http, where the clipboard is not given */ }
+  const box = el('textarea', { value: text }); document.body.append(box); box.select();
+  const done = document.execCommand('copy'); box.remove();
+  return done;
+}
+
+$('vpnScreen').onclick = () => tell('setup', { what: 'vpn' }, 'روی تلویزیون باز شد');
+$('leave').onclick = () => tell('setup', { what: 'leave' }, 'صفحه‌ی خود باکس آمد');
+$('tvSettings').onclick = () => tell('setup', { what: 'settings' }, 'روی تلویزیون باز شد');
+$('remove').onclick = () => { if (confirm('کاشی از باکس حذف شود؟ کانفیگ فیلترشکن، کاشی‌ها، عکس‌ها و گوشی‌های وصل‌شده هم پاک می‌شوند.')) tell('setup', { what: 'remove' }, 'روی تلویزیون تأیید کن'); };
+$('vpnSwitch').onclick = async () => { await tell('vpn', { on: !state.vpn.wanted }); refresh(); };
+
+/* ---------- screens ---------- */
+/** The settings are everybody's; who has no use for them hides them on the phone in the hand. */
+const settings = () => !!state?.owner && !localStorage.getItem('kashi-plain');
+function drawTabs() {
+  $('moreTab').hidden = !settings(); $('showMore').hidden = !state?.owner || settings();
+  if (!settings() && tab === 'more') go('home');
+}
+$('hideMore').onclick = () => { localStorage.setItem('kashi-plain', '1'); drawTabs(); toast('تنظیمات روی این گوشی پنهان شد'); };
+$('showMore').onclick = () => { localStorage.removeItem('kashi-plain'); drawTabs(); go('more'); };
+
+let tab = 'home';
+function go(name) {
+  if (name === 'more' && !settings()) return;
+  if (name !== 'keys') { writing(false); grow(false); }
+  if (name !== 'more') for (const i of $('nets').querySelectorAll('input')) i.value = '';     // a password is not left behind
+  tab = name;
+  $('masthead').hidden = !state || tab === 'more' || misses >= 2;
+  for (const t of ['home', 'keys', 'more']) $(t).hidden = t !== name;
+  for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === name);
+  if (name === 'more') loadMore();
+  showLive();
+  if (name === 'keys') look();
+}
+document.querySelector('nav').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
+
+let misses = 0;
+/** The app goes over to another box: nothing of the one before stays on the page. [seen]: what this one said last, or null. */
+function another(seen) {
+  grow(false); writing(false);
+  for (const p of pictures.values()) p.then((src) => src && URL.revokeObjectURL(src));
+  pictures.clear();
+  token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
+  drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
+  $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
+  for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets']) $(id).replaceChildren();
+  if (state) { drawTheme(); drawTiles(); }
+}
+async function refresh() {
+  if (!token || document.hidden) return;
+  const revision = themeRevision, asked = token, sent = Date.now();
+  try {
+    const next = await ask('state');
+    if (asked !== token) return;                         // the answer of the box before this one
+    if (revision !== themeRevision) next.theme = state.theme;
+    // the box has a newer page than this one
+    if (!APP && state && state.version !== next.version) return location.reload();
+    state = next;
+    misses = 0;
+    if (newer()) readClock(sent);
+    if (APP) { way.saw(state); way.lost(false); }
+    drawTheme(); drawTiles(); drawMore(); loadApps();
+    drawTabs();
+    // who sent one waits for its «دیدم»
+    if (tab === 'more' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
+    $('status').textContent = trouble();
+    look();
+  } catch (e) {
+    if (e instanceof Refused || asked !== token || Date.now() - way.woke < 1000) return;
+    if (++misses >= 2) grow(false);
+    if (APP) return way.lost(true);
+    if (misses < 2) return;
+    $('status').textContent = way.away ? 'به تلویزیون نمی‌رسم. شاید باکس خاموش است یا اینترنت ندارد.' : 'به تلویزیون وصل نیستم. گوشی باید به وای‌فای خانه وصل باشد. اگر وصل است، دوباره QR تلویزیون را اسکن کن.';
+  }
+  $('status').hidden = !$('status').textContent;
+  $('masthead').hidden = tab === 'more' || misses >= 2;
+}
+
+function show() {
+  if (navigator.standalone === false) history.replaceState(null, '', location.pathname + (APP ? way.address(token) : token ? '#k=' + token : ''));
+  // without a code of the TV's there is nothing to pair with: it is looked for again
+  if (APP && !token && !(way.box && $('code').value)) return way.find();
+  $('pair').hidden = !!token;
+  $('app').hidden = !token;
+  if (token) { go('home'); refresh(); }
+}
+
+// An iPhone gives a page on the home screen its own empty storage: without the key in the address
+// it saves, the phone would have to pair again there.
+const saved = /^#k=([0-9a-f]{64})$/.exec(location.hash);
+if (saved && !token) keepToken(saved[1]);
+const scanned = saved || APP ? '' : latin(location.hash);
+if (scanned.length === 6) {
+  $('code').value = scanned;
+  history.replaceState(null, '', location.pathname);
+  // the QR of a box this phone is already paired with just opens it
+}
+if (!APP) show();                                        // the app begins in shell.js
+if (!token && scanned) $('phoneName').focus();
+setInterval(refresh, 2500);
+document.addEventListener('visibilitychange', refresh);
