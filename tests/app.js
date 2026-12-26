@@ -104,11 +104,11 @@ function serve() {
   await P.js(`go('home')`); await P.press('[data-key=home]');
 
   // ---- a film goes over the line, in pieces, and on from where it was when the line is gone in the middle
-  const hers = path.join(dir, 'Dar.Barouye.Elly.2009.mkv'), bytes = crypto.randomBytes(7e6), sum = crypto.createHash('md5').update(bytes).digest('hex'), film = async (name) => (await A.tv()).films.find((f) => f.name === name); fs.writeFileSync(hers, bytes);
+  const hers = path.join(dir, 'Dar.Barouye.Elly.2009.mkv'), bytes = crypto.randomBytes(7e6), sum = crypto.createHash('md5').update(bytes).digest('hex'), sent = async (name) => (await A.tv()).films.find((f) => f.name === name); fs.writeFileSync(hers, bytes);
   await P.js(`go('films')`); await P.sees(`document.querySelectorAll('#filmList li').length === 4`); check('a film\'s picture comes over the line', await P.sees(`$('filmList').querySelector('img')?.naturalWidth > 0`)); await P.shot('app-films.png');
   await P.js(`{ const r = way.request.bind(way); window.pieces = []; way.request = async (p, o) => { if (!p.startsWith('films/piece')) return r(p, o); pieces.push(Number(/at=(\\d+)/.exec(p)[1])); if (pieces.length === 2) { const sent = r(p, o); pcs.at(-1).close(); return sent; } return r(p, o); }; }`);
   await P.files('#filmFiles', [hers]); await P.sees(`!$('newFilm').hidden`); await P.press('#newGo');
-  check('a film is sent over the line, though it broke', await until(async () => (({ state, sum: s }) => state === 'ready' && s === sum)(await film('Dar.Barouye.Elly.2009.mkv') || {}), 40), JSON.stringify([await film('Dar.Barouye.Elly.2009.mkv'), await P.js(`[pieces, jobs.length, !!way.line?.up]`)]));
+  check('a film is sent over the line, though it broke', await until(async () => (({ state, sum: s }) => state === 'ready' && s === sum)(await sent('Dar.Barouye.Elly.2009.mkv') || {}), 40), JSON.stringify([await sent('Dar.Barouye.Elly.2009.mkv'), await P.js(`[pieces, jobs.length, !!way.line?.up]`)]));
   check('and went on where it was', await P.js(`pieces[1] === 2097152 && pieces.slice(2).every((at) => at >= 2097152) && !onItsWay()`), await P.js(`pieces.join()`)); await P.js(`go('home')`); await P.sees(`misses === 0 && way.line?.up`);
 
   // ---- it opens with no internet at all
