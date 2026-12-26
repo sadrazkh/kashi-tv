@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.irnetfree.vpn.core.Store
@@ -226,8 +227,8 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
         val there = places.now.value.map { it.root.canonicalPath } + places.now.value.map { it.root.path }
         player.show.value?.file?.let { f -> if (f.path.startsWith("/storage/") && there.none { f.path.startsWith("$it/") }) Kashi.onMain { player.close() } }
         screen.value?.let { if (it.place.isNotEmpty() && places.find(it.place) == null) screen.value = At() }
-        // one that was in all the while is no news; and nobody's film is broken into for it
-        if (!first && new.isNotEmpty() && player.show.value == null && !ctx.getSystemService(AudioManager::class.java).isMusicActive && ctx.getSystemService(PowerManager::class.java).isInteractive && Kashi.message.value == null)
+        // one that was in all the while is no news, and after a power cut Android finds it a moment late; and nobody's film is broken into for it
+        if (!first && SystemClock.elapsedRealtime() > 180_000 && new.isNotEmpty() && player.show.value == null && !ctx.getSystemService(AudioManager::class.java).isMusicActive && ctx.getSystemService(PowerManager::class.java).isInteractive && Kashi.message.value == null)
             showFilms(At(new.last().id))?.let { Log.i(TAG, "plugged in: $it") }
         first = false
         for (f in films.sweep(player.show.value?.id)) Log.i(TAG, "its time had come: ${f.id}")

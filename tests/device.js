@@ -83,6 +83,26 @@ async function goesDown(what, pkg) {
 }
 const forward = () => { adb('forward', 'tcp:18765', 'tcp:8765'); quiet(() => adb('emu', 'redir', 'add', 'tcp:18766:8765')); quiet(() => adb('emu', 'redir', 'add', 'udp:18767:8766')); };
 
+/** A film site on this machine: a film, a page with a link to it, and one that comes slowly until [site.fast]. */
+const FILM = fs.readFileSync(path.join(__dirname, 'film.mkv')), SITE = 8795, site = { fast: false, asked: [] };
+http.createServer((q, res) => {
+  site.asked.push(`${q.url} ${q.headers.range || ''}`);
+  if (q.url === '/page.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<a href="/The.Link.2021.1080p.mkv">1080p</a> <a href="/about">x</a>'); }
+  if (!q.url.endsWith('.mkv')) { res.writeHead(404); return res.end(); }
+  const from = Number((q.headers.range || '').match(/bytes=(\d+)-/)?.[1] || 0), body = FILM.subarray(from);
+  res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Content-Range': `bytes ${from}-${FILM.length - 1}/${FILM.length}`, ETag: '"film"' });
+  if (!q.url.startsWith('/slow') || site.fast) return res.end(body);
+  let at = 0; const t = setInterval(() => { res.write(body.subarray(at, at += 3000)); if (at >= body.length) { clearInterval(t); res.end(); } }, 100); res.on('close', () => clearInterval(t));
+}).listen(SITE);
+const films = async () => (await ask('films')).films || [], film = async (id) => (await films()).find((f) => f.id === id) || {};
+const playing = async () => (await state()).films.playing;
+/** Sent as a phone sends it. */
+async function send(name, body, more, piece = 200000) {
+  const f = await ask('films/new', { name, size: body.length, ...more });
+  let at = f.got; while (f.id && at < body.length) { const r = await ask(`films/piece?id=${f.id}&at=${at}`, body.subarray(at, at + piece)); if (r.status !== 200 || !(r.got > at)) return { ...f, ...r }; at = r.got; }
+  return f;
+}
+
 /** The phones' app in a real Chrome, with nothing but its line: the emulator lends its port to this machine alone, so it is passed on. */
 const LINE = 18768, PAGE = 18769, home = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
 let chrome = null, phone = null;
@@ -431,6 +451,73 @@ const socks = net.createServer((c) => {
   await sleep(1500); shot('photos'); await ask('key', { key: 'left' }); await ask('key', { key: 'back' });
   check('and Back leads to the home screen', await until(async () => (await screen()).text.includes('کنترل با گوشی')));
 
+  // ---- films: from a phone, by a link, and off a flash
+  const shelf = await ask('films'), store = shelf.places?.[0] || {};
+  note(`films: may see the files: ${shelf.may}; free ${Math.round(store.free / 1e6)} of ${Math.round(store.total / 1e6)} MB`);
+  check('the automatic set-up let it see the files', shelf.may === true && store.box === true && store.free > 0, JSON.stringify(shelf).slice(0, 300));
+  const sent1 = await send('The.Film.2020.1080p.BluRay.mkv', FILM, { keep: 'seen' });
+  const got1 = await film(sent1.id); check('a film comes from the phone in pieces', got1.state === 'ready' && got1.title === 'The Film (2020)' && got1.size === FILM.length, JSON.stringify([sent1, got1]));
+  check('what is no film is not taken', (await ask('films/new', { name: 'a.exe', size: 5, keep: 'seen' })).status === 409);
+  // «سلام» as Windows writes it
+  const srt = Buffer.concat([Buffer.from('1\r\n00:00:00,500 --> 00:01:29,000\r\n'), Buffer.from([0xd3, 0xe1, 0xc7, 0xe3]), Buffer.from(' 123\r\n\r\n')]);
+  await send('other.srt', srt, { film: sent1.id }); check('and a subtitle for it', (await film(sent1.id)).subs === 1, JSON.stringify(await film(sent1.id)));
+  check('it has a picture', (await ask('films/picture?id=' + sent1.id)).bytes > 500);
+  await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
+  const on = await ask('films/play', { id: sent1.id }); check('the phone plays it over another app', on.status === 200 && await until(() => top().startsWith(PKG)), JSON.stringify(on) + top());
+  const p1 = await until(async () => { const p = await playing(); return p && p.at > 1500 && !p.waiting && p; }, 30); check('it runs', p1 && p1.length > 85000 && p1.length < 95000, JSON.stringify(p1 || await playing()) + quiet(() => sh('logcat -d -s Player ExoPlayerImplInternal').slice(-500)));
+  check('both sounds can be heard, AC3 too, and it has the subtitle', p1 && p1.sounds.length === 2 && p1.sound === 0 && p1.subs.length === 1 && p1.sub === 0, JSON.stringify(p1));
+  await sleep(1500); shot('film');
+  await ask('key', { key: 'ok' }); const p2 = await until(async () => { const p = await playing(); return p?.paused && p; }, 5); check('OK stops it', p2, JSON.stringify(await playing())); shot('film-paused');
+  await ask('key', { key: 'right' }); await sleep(900); const p3 = await playing(); check('right goes on ten seconds', p3 && p2 && Math.abs(p3.at - p2.at - 10000) < 1500, `${p2?.at} → ${p3?.at}`);
+  await ask('key', { key: 'down' }); await sleep(900); shot('film-menu'); await ask('key', { key: 'back' }); await sleep(500); check('its choices open and close', !!(await playing()));
+  await ask('player', { do: 'sound', n: 1 }); await ask('player', { do: 'sub', n: -1 }); await ask('player', { do: 'seek', to: 40000 }); await ask('key', { key: 'play' });
+  const p4 = await until(async () => { const p = await playing(); return p && !p.paused && p.at > 40500 && p.at < 60000 && p; }, 15); check('the phone chooses sound, subtitle and place', p4 && p4.sound === 1 && p4.sub === -1, JSON.stringify(p4 || await playing()));
+  await ask('message', { text: 'شام حاضر است' }); const p5 = await until(async () => { const p = await playing(); return p?.paused && p; }, 8); check('it waits under a message', p5 && (await screen()).text.includes('شام'), JSON.stringify(await playing()));
+  await ask('key', { key: 'ok' }); check('and goes on after it', await until(async () => { const p = await playing(); return p && !p.paused && p.at > p5?.at; }, 10), JSON.stringify(await playing()));
+  await ask('key', { key: 'back' }); check('Back ends it', await until(async () => !(await playing()), 5)); const left = await film(sent1.id); check('and it knows where it was', left.at > 40000 && !left.seen && left.until === null, JSON.stringify(left));
+  await ask('films/play', { id: sent1.id }); const p6 = await until(async () => { const p = await playing(); return p && !p.waiting && p; }, 15); check('it goes on from there', p6?.at > 30000, JSON.stringify(p6));
+  await ask('player', { do: 'seek', to: 89000 }); const seen = await until(async () => { const f = await film(sent1.id); return f.seen && f; }, 20); check('watched to its end, it goes in half an hour', seen && seen.until > Date.now() + 20 * 60000 && seen.until < Date.now() + 40 * 60000, JSON.stringify(seen || await playing()));
+  await sleep(1000); shot('film-end'); await ask('key', { key: 'ok' }); check('and the TV leaves it', await until(async () => !(await playing()), 5));
+
+  const choice = await ask('films/link', { url: `http://10.0.2.2:${SITE}/page.html`, keep: '2d' }, BOX, token, 40); check('a page tells what films it has', choice.choose?.length === 1 && choice.choose[0].name === 'The.Link.2021.1080p.mkv', JSON.stringify(choice));
+  const brought = await ask('films/link', { url: choice.choose?.[0].url, keep: '2d' }, BOX, token, 40), here2 = await until(async () => { const f = await film(brought.id); return f.state === 'ready' && f; }, 30);
+  check('the box brings one by its link', here2 && here2.size === FILM.length && here2.until > Date.now() + 47 * 3600e3, JSON.stringify([brought, here2 || await films()]));
+
+  // a flash: Android can make itself one
+  const volume = () => (sh('sm list-volumes public').match(/public:\S+ mounted (\S+)/) || [])[1];
+  sh('sm set-virtual-disk true'); const disk = await until(() => (sh('sm list-disks').match(/disk:\S+/) || [])[0], 20);
+  if (disk) quiet(() => sh(`sm partition ${disk} public`));
+  const uuid = disk && await until(volume, 40);
+  if (!uuid) check('Android makes itself a flash', false, sh('sm list-volumes all'));
+  else {
+    const vol = sh('sm list-volumes public').match(/public:\S+/)[0], at = `/mnt/media_rw/${uuid}`;
+    adb('push', path.join(__dirname, 'film.mkv'), '/data/local/tmp/film.mkv');
+    note('the flash: ' + quiet(() => sh(`su 0 sh -c 'mkdir -p ${at}/Series ${at}/Old && cp /data/local/tmp/film.mkv ${at}/Series/S01E02.mkv && cp /data/local/tmp/film.mkv ${at}/Series/S01E10.mkv && cp /data/local/tmp/film.mkv ${at}/Old/Old.Film.1979.avi.mkv && echo x > ${at}/note.txt && ls ${at}' 2>&1`)).replace(/\s+/g, ' '));
+    await ask('key', { key: 'home' }); sh(`sm unmount ${vol}`); check('a flash pulled out is gone', await until(async () => (await ask('films')).places.length === 1, 15));
+    await sleep(1000); sh(`sm mount ${vol}`);
+    const seenFlash = await until(async () => { const t = (await screen()).text; return t.includes('Old Film (1979)') && t; }, 25); check('plugged in, its films are on the TV by themselves', seenFlash && seenFlash.includes('Series') && !seenFlash.includes('Android'), (await screen()).text); shot('flash');
+    const places = (await ask('films')).places, flash = places.find((x) => !x.box); check('the phone knows it', flash?.id === uuid, JSON.stringify(places));
+    const list = await ask('files?place=' + uuid); check('and what is on it', list.entries?.map((e) => e.kind + ' ' + e.path).join() === 'folder Series,video Old/Old.Film.1979.avi.mkv,other note.txt', JSON.stringify(list));
+    check('nothing outside it', (await ask(`files?place=${uuid}&path=../../data`)).status === 409 && (await ask(`files?place=${uuid}&path=Android`)).status === 409);
+    // with the remote alone: the folder, its first film, play
+    for (const k of ['ok', 'ok', 'ok']) { await ask('key', { key: k }); await sleep(1800); }
+    const p7 = await until(async () => { const p = await playing(); return p && p.at > 500 && p; }, 20); check('three times OK plays the first of a series', p7?.title === 'فصل ۱ قسمت ۲', JSON.stringify(p7) + (await screen()).text.slice(0, 300));
+    await ask('player', { do: 'seek', to: 89000 }); await sleep(3500); shot('film-next'); await ask('key', { key: 'ok' }); check('and after it the next one', await until(async () => (await playing())?.title === 'فصل ۱ قسمت ۱۰', 15), JSON.stringify(await playing()));
+    note(`the flash can be written to: ${flash?.write}`);
+    if (flash?.write) {
+      check('a file on it can be deleted', (await ask('files/remove', { place: uuid, path: 'note.txt' })).status === 200 && !(await ask('files?place=' + uuid)).entries.some((e) => e.name === 'note.txt'));
+      const onIt = await send('On.Flash.mkv', FILM, { keep: 'never', place: uuid }); check('a film can be put on it', (await film(onIt.id)).place === uuid && (await film(onIt.id)).state === 'ready', JSON.stringify(onIt));
+    }
+    sh(`sm unmount ${vol}`); check('pulled out under a film, the film ends', await until(async () => !(await playing()), 15), JSON.stringify(await playing()));
+    quiet(() => sh('sm set-virtual-disk false'));
+  }
+  await ask('tiles', { tiles: [...(await state()).tiles, { kind: 'films', label: 'فیلم‌ها', target: 'films', color: 1 }] });
+  await ask('key', { key: 'home' }); await sleep(1500); shot('films-tile'); await tap(/^فیلم‌ها$/); await sleep(2500); shot('films'); const mineOn = (await screen()).text; check('the films have their place on the home screen', mineOn.includes('The Link (2021)') && mineOn.includes('فیلم‌های من'), mineOn);
+  check('a film can be deleted', (await ask('films/remove', { id: brought.id })).status === 200 && !(await film(brought.id)).id);
+  await ask('key', { key: 'home' });
+  const slow = await ask('films/link', { url: `http://10.0.2.2:${SITE}/slow.mkv`, keep: '7d' }, BOX, token, 40);
+  check('a slow one is on its way', await until(async () => { const f = await film(slow.id); return f.state === 'coming' && f.got > 0; }, 20), JSON.stringify([slow, await film(slow.id)]));
+
   // ---- another city: a relay on this runner, and a link for somebody who was never paired
   const bridge = createBridge(); bridge.socket.bind(RELAY); bridge.socket.unref();
   relay = createRelay({ key: RELAY_KEY, web: path.join(__dirname, '..', 'web', 'remote'), bridge }).listen(RELAY, '0.0.0.0');
@@ -515,6 +602,8 @@ const socks = net.createServer((c) => {
   check('the chosen theme survived the restart', (await state()).theme === 8);
   check('its home screen is Kashi', await until(() => top().startsWith(PKG), 40), top());
   check('the keys work', await until(async () => (await state()).keys, 40));
+  site.fast = true; const whole = await until(async () => { const f = await film(slow.id); return f.state === 'ready' && f; }, 60); check('the film that was on its way is brought to its end', whole && whole.size === FILM.length, JSON.stringify([await film(slow.id), site.asked.slice(-4)]));
+  check('where the films were left is still known', (await film(sent1.id)).seen === true, JSON.stringify(await films()));
   check('the VPN comes back by itself', await until(async () => (await state()).vpn.state === 'connected', 120), JSON.stringify((await state()).vpn));
   check('the relay comes back by itself', await until(async () => (await ask('state', null, outside)).status === 200, 60));
   if (byLine) {
