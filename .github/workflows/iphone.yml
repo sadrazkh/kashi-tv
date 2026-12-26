@@ -5,7 +5,7 @@ name: iphone
 on:
   push:
     branches: ['**', '!ci-shots', '!gh-pages']
-    paths: ['link/**', 'web/app/line.js', 'web/remote/**', 'tests/line.js', 'tests/chrome.js', '.github/workflows/iphone.yml']
+    paths: ['link/**', 'relay/server.js', 'web/app/line.js', 'web/remote/**', 'tests/line.js', 'tests/chrome.js', '.github/workflows/iphone.yml']
   workflow_dispatch:
 
 permissions:

@@ -280,7 +280,7 @@ const server = http.createServer((req, res) => {
       return send(200, 'application/json', JSON.stringify({ code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid }));
     }
     if (url.pathname.startsWith('/api/')) {
-      const r = await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body);
+      const r = (req.headers['x-far'] && onlyAtHome(url.pathname, body)) || await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body);
       return send(r.status, r.type || 'application/json', r.raw || JSON.stringify(r.out));
     }
     const name = url.pathname === '/l' ? 'link.html' : url.pathname.slice(1) || 'index.html';

@@ -5,8 +5,9 @@
 // The browser's page is one of https, as the app is; the box is this machine by its home address.
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), https = require('https');
 const { browser, check, done, sleep, until } = require('./chrome.js');
+const { createRelay, createBridge } = require('../relay/server.js');
 const root = path.join(__dirname, '..'), link = path.resolve(process.argv[2]), ios = process.argv[3] === 'ios';
-const SIM = 8795, UDP = 8796, PAGE = 8797, SAFE = 8798, WATCHED = 8799, DEBUG = 9395, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-line-'));
+const SIM = 8795, UDP = 8796, PAGE = 8797, SAFE = 8798, WATCHED = 8799, RELAY = 8810, CALLS = 8811, DEBUG = 9395, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-line-'));
 const home = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address || '127.0.0.1';
 process.env.TELL = '1';                                  // the times too
 
@@ -51,20 +52,41 @@ async function trial(box, code, long) {
   return out;
 }
 
-const kids = []; let chrome;
+/** As trial(), for a phone that is not at home: the relay introduces it. The modems between them are in tests/far.js; here is what this browser makes of it. */
+async function abroad(box, token) {
+  const out = [], own = RTCPeerConnection.prototype.setRemoteDescription;
+  for (const way of ['straight', 'bridge']) {
+    // a door that stays shut: only the bridge is left
+    if (way === 'bridge') RTCPeerConnection.prototype.setRemoteDescription = function (d) { return own.call(this, { ...d, sdp: d.sdp.replace(/ \S+ (\d+ typ srflx)/, ' 192.0.2.66 $1') }); };
+    const t = performance.now(); let line;
+    try {
+      line = await Line.open(box, 15); const ms = Math.round(performance.now() - t), auth = { Authorization: 'Bearer ' + token };
+      const how = await line.how(); out.push(['from afar, ' + way + ': the line opens', how === way, `${how} ${ms} ms`]);
+      out.push([`from afar, ${way}: the box answers on it`, (await line.call('api/state', { headers: auth })).status === 200]);
+      out.push([`from afar, ${way}: six digits pair nobody`, (await line.call('api/pair', { method: 'POST', body: '{"code":"123456"}' })).status === 403]);
+      const at = performance.now(), sent = await line.call('api/install/file', { method: 'POST', headers: auth, body: new Blob([new Uint8Array(5e6)]) }); out.push([`from afar, ${way}: a file of 5 MB`, sent.status === 200, Math.round(performance.now() - at) + ' ms']);
+      line.close();
+    } catch (e) { out.push([`from afar, ${way}`, false, String(e && e.stack || e)]); line?.close(); }
+  }
+  return out;
+}
+
+const kids = []; let chrome, home1;
 function startLink() {
   const k = spawn(link, ['-listen', ':' + UDP, '-http', `http://127.0.0.1:${SIM}`, '-key', path.join(dir, 'link.pem')], { stdio: ['pipe', 'pipe', 'inherit'] });
-  kids.push(k); k.stdin.write(home + '\n');
+  kids.push(k); k.stdin.write(home + '\n'); home1 = k;
   return new Promise((yes, no) => { k.stdout.once('data', (d) => yes({ k, print: JSON.parse(d).print })); k.once('exit', (c) => no(new Error('the link ended: ' + c))); });
 }
 const newCode = async () => { await tv({ key: 'home' }); if ((await tv()).code) await tv({ key: 'back' }); const { code } = await tv({ focus: 4 }); return code; };
 
-const source = () => fs.readFileSync(path.join(root, 'web/app/line.js'), 'utf8') + ';' + trial;
+const source = () => fs.readFileSync(path.join(root, 'web/app/line.js'), 'utf8') + ';' + trial + ';' + abroad;
 let results;
 const serve = (req, res) => {
   if (req.method === 'POST') { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { results?.(JSON.parse(b)); res.end(); }); return; }
   const q = new URL(req.url, 'http://x').searchParams;
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  if (q.has('token')) return res.end(`<!DOCTYPE html><meta charset="utf-8"><title>line</title><p>…</p><script>${source()}
+    abroad(${q.get('box')}, '${q.get('token')}').then((r) => fetch('/', { method: 'POST', body: JSON.stringify(r) }));</script>`);
   res.end(q.has('box') ? `<!DOCTYPE html><meta charset="utf-8"><title>line</title><p>…</p><script>${source()}
     trial(${q.get('box')}, ${JSON.stringify(q.get('code'))}, ${q.get('long')}).catch((e) => [['the page', false, String(e)]]).then((r) => fetch('/', { method: 'POST', body: JSON.stringify(r) }));</script>` : '');
 };
@@ -99,7 +121,7 @@ async function remote() {
 const said = (where, list) => { if (!list) return check(where + ': the page said something', false); for (const [what, ok, more] of list) check(`${where}: ${what}`, ok, more); };
 
 (async () => {
-  kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT: SIM, FRESH: '' }, stdio: 'ignore' }));
+  kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT: SIM, FRESH: '', LINE: `http://127.0.0.1:${CALLS}/` }, stdio: 'ignore' }));
   await until(() => tv());
   const first = await startLink(), { print } = first, box = { hosts: [home], port: UDP, print };
   check('the box has a certificate', /^[0-9a-f]{64}$/.test(print), home);
@@ -113,6 +135,13 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
   ssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'web.key', '-out', 'web.csr', '-subj', '/CN=localhost');
   ssl('x509', '-req', '-in', 'web.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'web.pem', '-days', '30', '-sha256', '-extfile', 'v3.cnf');
   https.createServer({ key: fs.readFileSync(path.join(dir, 'web.key')), cert: fs.readFileSync(path.join(dir, 'web.pem')) }, serve).listen(SAFE);
+  // a relay, and the box's app that hands its calls to the link
+  http.createServer((q, r) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { home1.stdout.once('data', (l) => r.end(l)); home1.stdin.write(b + '\n'); }); }).listen(CALLS);
+  const bridge = createBridge(), token = await key(), asked = (what, o) => fetch(`http://localhost:${SIM}/api/${what}`, { method: o ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token }, body: o && JSON.stringify(o) }).then((r) => r.json());
+  bridge.socket.bind(RELAY); createRelay({ key: 'a-key-for-this-test', web: path.join(root, 'web/remote'), bridge }).listen(RELAY);
+  await asked('away', { url: `http://${home}:${RELAY}`, key: 'a-key-for-this-test' }); const relay = await until(async () => { const { away } = await asked('state'); return away.up && away.url; });
+  check('the box has joined a relay', relay, relay);
+  const fromAfar = `http://localhost:${PAGE}/?token=${token}&box=${encodeURIComponent(JSON.stringify({ relay, print }))}`;
   const address = async (base, long) => `${base}/?box=${encodeURIComponent(JSON.stringify(box))}&code=${await newCode()}&long=${long}`;
 
   if (ios) {
@@ -131,6 +160,9 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
     const list = new Promise((r) => { results = r; }), page = `http://localhost:${WATCHED}/#k=${await key()}`; let got;
     for (let i = 0; i < 3 && !got; i++) { try { sim('openurl', 'booted', page); } catch (e) { console.log(String(e.message).slice(0, 300)); } got = await Promise.race([list, sleep(70000)]); }
     said('iPhone, the remote', got);
+    const more = new Promise((r) => { results = r; }); got = null;
+    for (let i = 0; i < 3 && !got; i++) { try { sim('openurl', 'booted', fromAfar); } catch (e) { console.log(String(e.message).slice(0, 300)); } got = await Promise.race([more, sleep(60000)]); }
+    said('iPhone', got);
     return;
   }
 
@@ -140,6 +172,8 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
   await page(390, 844, 2, true, `http://localhost:${WATCHED}/#k=${await key()}`); said(name + ', the remote', await Promise.race([list, sleep(60000)]));
   list = new Promise((r) => { results = r; });
   await page(390, 844, 2, true, await address(`http://localhost:${PAGE}`, true)); said(name + ', this machine\'s page', await Promise.race([list, sleep(120000)]));
+  list = new Promise((r) => { results = r; });
+  await page(390, 844, 2, true, fromAfar); said(name, await Promise.race([list, sleep(60000)]));
   // the app's real case: a page from the internet on https, and a box at a home address
   const far = await page(390, 844, 2, true, 'https://example.com/');
   check('a page from the internet is open', await far.js('isSecureContext && location.host') === 'example.com');

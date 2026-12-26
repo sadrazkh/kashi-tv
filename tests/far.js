@@ -107,6 +107,6 @@ else if (role === 'phone') phone(...args).catch((e) => { tell(['the phone\'s run
 else if (role === 'world') world(...args).catch((e) => check('the run finished', false, e.stack)).finally(() => done('Far', () => { for (const n of ['kbox', 'kphone']) try { sh(`ip netns pids ${n} | xargs -r kill -9`); } catch { /* gone */ } }));
 else {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-far-'));
-  build();
+  try { build(); } catch (e) { check('the two homes are built', false, e.stderr || e.stack); done('Far', clean); return; }
   spawn('ip', ['netns', 'exec', 'kworld', process.execPath, __filename, 'world', path.resolve(role), dir], { stdio: 'inherit' }).on('exit', (c) => { clean(); fs.rmSync(dir, { recursive: true, force: true }); process.exit(c ?? 1); });
 }
