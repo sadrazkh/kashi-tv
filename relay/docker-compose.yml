@@ -11,6 +11,9 @@ services:
     read_only: true
     environment:
       RELAY_KEY: ${RELAY_KEY:?run start.sh first}
+      UDP_PORT: 8443
+      UDP_SHOWN: 443
+    ports: ["443:8443/udp"]
     volumes:
       - ./server.js:/relay/server.js:ro
       - ./web:/relay/web:ro
@@ -25,7 +28,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?run start.sh first}
       RELAY: relay:8080
-    ports: ["80:80", "443:443"]
+    ports: ["80:80", "443:443/tcp"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy:/data

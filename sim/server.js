@@ -76,7 +76,8 @@ async function away(r) {
       for (const a of asks) (async () => {
         const url = new URL(a.path, 'http://box'); for (const [k, v] of Object.entries(a.query)) url.searchParams.set(k, v);
         // six figures could be guessed from outside, an invitation could not
-        const out = a.path === '/api/pair' && !/"code":"[0-9a-f]{32}"/.test(Buffer.from(a.body, 'base64')) ? refuse(403, 'وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود') : await answer(a.method, url, a.token, Buffer.from(a.body, 'base64'));
+        const sent = Buffer.from(a.body, 'base64');
+        const out = a.path === '/api/line' ? await introduce(r, a.query.udp, JSON.parse(sent)) : onlyAtHome(a.path, sent) || await answer(a.method, url, a.token, sent);
         await relay(r, 'answer', { id: a.id, status: out.status, type: out.type || 'application/json', body: Buffer.from(out.raw || JSON.stringify(out.out)).toString('base64') });
       })().catch(() => {});
     } catch { box.relayUp = false; await new Promise((ok) => setTimeout(ok, 2000)); }
@@ -84,6 +85,12 @@ async function away(r) {
 }
 
 const refuse = (status, error) => ({ status, out: { error } });
+const onlyAtHome = (path, sent) => path === '/api/pair' && !/"code":"[0-9a-f]{32}"/.test(sent) && refuse(403, 'وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود');
+/** A phone from afar wants a line. LINE: where the test that runs the real link (link/) hands it on. */
+async function introduce(r, udp, { line, at }) {
+  const said = process.env.LINE && await fetch(process.env.LINE, { method: 'POST', body: JSON.stringify({ line, to: at, via: `${new URL(r.url).hostname}:${udp}` }) }).then((x) => x.json());
+  return said?.at?.length ? { status: 200, out: { at: said.at } } : refuse(409, 'این راه آماده نیست');
+}
 const OK = { status: 200, out: { ok: true } };
 
 /** One request, from the home network or from the relay. */

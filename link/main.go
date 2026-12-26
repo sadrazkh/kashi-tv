@@ -10,6 +10,9 @@
 //	DTLS, SCTP, one data channel       →  pion
 //	requests on it, many at a time     →  the box's own web server on 127.0.0.1, which checks each phone's key
 //
+// A phone in another country has its word brought by the relay (Away.kt), and then opens the same line:
+// straight here through both modems, or over the relay's bridge, that passes on what it cannot read.
+//
 // It runs as a child of the app and ends with it. web/app/line.js is the phone's end.
 package main
 
@@ -53,6 +56,7 @@ import (
 
 const (
 	maxLines = 24               // phones, and what is left of their earlier lines
+	maxFar   = 8                // those that are not at home, beside them
 	maxAsks  = 32               // requests at a time on one line
 	silence  = 30 * time.Second // a browser that is there says so every few seconds
 	piece    = 16<<10 - 5       // with its five bytes ahead: the largest message every browser takes
@@ -75,8 +79,19 @@ type server struct {
 
 	mu     sync.Mutex
 	byName map[string]*line
-	byAddr map[netip.AddrPort]*line
+	byPath map[path]*line
+	guests map[string]*guest
+	asked  map[[stun.TransactionIDSize]byte]chan netip.AddrPort
 }
+
+// path is where a phone is heard: the socket, and who writes there.
+type path struct {
+	c *net.UDPConn
+	a netip.AddrPort
+}
+
+// guest is a phone that is not at home and was let in by the relay's word, under this line's name.
+type guest struct{ until time.Time }
 
 func main() {
 	listen := flag.String("listen", ":8766", "UDP address for the phones")
@@ -106,10 +121,27 @@ func main() {
 	}
 	print := sha256.Sum256(cert.Certificate[0])
 	hexed := hex.EncodeToString(print[:])
+	quiet := logging.NewDefaultLoggerFactory()
+	quiet.DefaultLogLevel = logging.LogLevelDisabled
+	s := &server{
+		udp: udp, cert: cert, base: strings.TrimRight(*base, "/"), logs: quiet,
+		// the web server ends an idle connection after 30 seconds: never send on one it is just ending
+		client: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 10 * time.Second}},
+		byName: map[string]*line{}, byPath: map[path]*line{}, guests: map[string]*guest{}, asked: map[[stun.TransactionIDSize]byte]chan netip.AddrPort{},
+	}
 	var here atomic.Pointer[netip.Addr]
-	go func() { // the app says the box's address, a line each time it is another; when it is gone, so is this
+	fmt.Printf("{\"print\":%q}\n", hexed)
+	go func() { // the app says the box's address, a line each time it is another, and who calls from afar; when it is gone, so is this
 		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
-			if a, err := netip.ParseAddr(strings.TrimSpace(in.Text())); err == nil && a.Is4() {
+			if b := in.Bytes(); len(b) > 0 && b[0] == '{' {
+				var q call
+				if json.Unmarshal(b, &q) == nil {
+					go func() {
+						out, _ := json.Marshal(called{q.Line, s.call(q)})
+						fmt.Printf("%s\n", out)
+					}()
+				}
+			} else if a, err := netip.ParseAddr(strings.TrimSpace(in.Text())); err == nil && a.Is4() {
 				here.Store(&a)
 			}
 		}
@@ -118,15 +150,6 @@ func main() {
 		}
 	}()
 	go name("kashi-"+hexed[:8]+".local", &here)
-	quiet := logging.NewDefaultLoggerFactory()
-	quiet.DefaultLogLevel = logging.LogLevelDisabled
-	s := &server{
-		udp: udp, cert: cert, base: strings.TrimRight(*base, "/"), logs: quiet,
-		// the web server ends an idle connection after 30 seconds: never send on one it is just ending
-		client: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 10 * time.Second}},
-		byName: map[string]*line{}, byAddr: map[netip.AddrPort]*line{},
-	}
-	fmt.Printf("{\"print\":%q}\n", hexed)
 	log.Fatal(s.read())
 }
 
@@ -181,46 +204,62 @@ func (s *server) read() error {
 			}
 			return err
 		}
-		if n == 0 || !home(from.Addr()) {
-			continue
+		if n > 0 {
+			s.hear(buf[:n], path{s.udp, from})
 		}
-		switch b := buf[:n]; {
-		case b[0] < 2 && stun.IsMessage(b):
-			s.greet(append([]byte(nil), b...), from)
-		case b[0] >= 20 && b[0] <= 63: // DTLS
-			s.mu.Lock()
-			l := s.byAddr[from]
-			if l != nil {
-				l.to = from // a phone with two networks asks on both; it is answered on the one it speaks on
-			}
-			s.mu.Unlock()
-			if l != nil {
-				_, _ = l.in.Write(b, nil)
-			}
+	}
+}
+
+func (s *server) hear(b []byte, from path) {
+	switch {
+	case b[0] < 2 && stun.IsMessage(b):
+		s.greet(append([]byte(nil), b...), from)
+	case b[0] >= 20 && b[0] <= 63: // DTLS
+		s.mu.Lock()
+		l := s.byPath[from]
+		if l != nil {
+			l.to = from // a phone with two networks asks on both; it is answered on the one it speaks on
+		}
+		s.mu.Unlock()
+		if l != nil {
+			_, _ = l.in.Write(b, nil)
 		}
 	}
 }
 
 // greet answers a browser's "are you there". The name it asks for is new for each line and is also
-// the line's password: what guards the box is its certificate, and each phone's own key.
-func (s *server) greet(b []byte, from netip.AddrPort) {
+// the line's password: what guards the box is its certificate, and each phone's own key. From outside
+// the home only a guest is answered.
+func (s *server) greet(b []byte, from path) {
 	m := &stun.Message{Raw: b}
 	var user stun.Username
-	if m.Decode() != nil || m.Type != stun.BindingRequest || user.GetFrom(m) != nil {
+	if m.Decode() != nil {
+		return
+	}
+	if m.Type == stun.BindingSuccess {
+		s.told(m)
+		return
+	}
+	if m.Type != stun.BindingRequest || user.GetFrom(m) != nil {
 		return
 	}
 	name, _, ok := strings.Cut(user.String(), ":")
-	if !ok || len(name) < 24 || len(name) > 64 || !strings.HasPrefix(name, "kashi") || stun.NewShortTermIntegrity(name).Check(m) != nil {
+	if !ok || !goodName(name) || stun.NewShortTermIntegrity(name).Check(m) != nil {
 		return
 	}
 	s.mu.Lock()
+	g := s.guests[name]
+	if g == nil && (from.c != s.udp || !home(from.a.Addr())) {
+		s.mu.Unlock()
+		return
+	}
 	l, isNew := s.byName[name], false
 	if l == nil {
-		if len(s.byName) >= maxLines {
+		if g == nil && len(s.byName)-len(s.guests) >= maxLines {
 			s.mu.Unlock()
 			return
 		}
-		l, isNew = &line{s: s, name: name, in: packetio.NewBuffer(), far: net.UDPAddrFromAddrPort(from), to: from}, true
+		l, isNew = &line{s: s, name: name, outside: g != nil, in: packetio.NewBuffer(), far: net.UDPAddrFromAddrPort(from.a), to: from}, true
 		l.in.SetLimitSize(1 << 20)
 		s.byName[name] = l
 	}
@@ -228,15 +267,171 @@ func (s *server) greet(b []byte, from netip.AddrPort) {
 	if isNew || m.Contains(stun.AttrUseCandidate) {
 		l.to = from
 	}
-	s.byAddr[from] = l
+	s.byPath[from] = l
 	s.mu.Unlock()
 	if isNew {
 		go l.run()
 	}
-	a := from.Addr().Unmap()
-	out, err := stun.Build(m, stun.BindingSuccess, &stun.XORMappedAddress{IP: a.AsSlice(), Port: int(from.Port())}, stun.NewShortTermIntegrity(name), stun.Fingerprint)
+	out, err := stun.Build(m, stun.BindingSuccess, &stun.XORMappedAddress{IP: from.a.Addr().Unmap().AsSlice(), Port: int(from.a.Port())}, stun.NewShortTermIntegrity(name), stun.Fingerprint)
 	if err == nil {
-		_, _ = s.udp.WriteToUDPAddrPort(out.Raw, from)
+		_, _ = from.c.WriteToUDPAddrPort(out.Raw, from.a)
+	}
+}
+
+func goodName(s string) bool { return len(s) >= 24 && len(s) <= 64 && strings.HasPrefix(s, "kashi") }
+
+// call is a phone that is not at home, as the app tells of it: the name of the line it is about to open,
+// how it looks from outside, and where the relay takes datagrams. called is the answer: where to knock.
+type call struct {
+	Line string   `json:"line"`
+	To   []string `json:"to"`
+	Via  string   `json:"via"`
+}
+type called struct {
+	Line string   `json:"line"`
+	At   []string `json:"at"`
+}
+
+// call lets the phone in. A modem lets in only whom its own home has written to, so both ends write first;
+// where even that opens no way (many a mobile network), there is the relay's bridge.
+func (s *server) call(q call) []string {
+	via, err := netip.ParseAddrPort(q.Via)
+	if err != nil || !via.Addr().Is4() || !goodName(q.Line) {
+		return []string{}
+	}
+	g := &guest{until: time.Now().Add(40 * time.Second)}
+	s.mu.Lock()
+	if s.guests[q.Line] != nil || !s.room() {
+		s.mu.Unlock()
+		return []string{}
+	}
+	s.guests[q.Line] = g
+	s.mu.Unlock()
+	at := []string{}
+	if me, ok := s.outside(via); ok {
+		at = append(at, me.String())
+		go s.knock(q.To)
+	}
+	c, err := net.ListenUDP("udp4", nil)
+	if err != nil {
+		return at
+	}
+	go s.bridge(q.Line, g, c, via)
+	return append(at, via.String())
+}
+
+// room for one more guest, under s.mu: one who never came gives his place.
+func (s *server) room() bool {
+	if len(s.guests) < maxFar {
+		return true
+	}
+	oldest := ""
+	for name, g := range s.guests {
+		if s.byName[name] == nil && (oldest == "" || g.until.Before(s.guests[oldest].until)) {
+			oldest = name
+		}
+	}
+	delete(s.guests, oldest)
+	return oldest != ""
+}
+
+// outside asks the relay how this box looks from there.
+func (s *server) outside(via netip.AddrPort) (netip.AddrPort, bool) {
+	m, err := stun.Build(stun.TransactionID, stun.BindingRequest)
+	if err != nil {
+		return netip.AddrPort{}, false
+	}
+	said := make(chan netip.AddrPort, 1)
+	s.mu.Lock()
+	s.asked[m.TransactionID] = said
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.asked, m.TransactionID)
+		s.mu.Unlock()
+	}()
+	for i := 0; i < 4; i++ {
+		_, _ = s.udp.WriteToUDPAddrPort(m.Raw, via)
+		select {
+		case a := <-said:
+			return a, true
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	return netip.AddrPort{}, false
+}
+
+func (s *server) told(m *stun.Message) {
+	var x stun.XORMappedAddress
+	if x.GetFrom(m) != nil {
+		return
+	}
+	a, ok := netip.AddrFromSlice(x.IP)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	said := s.asked[m.TransactionID]
+	delete(s.asked, m.TransactionID)
+	s.mu.Unlock()
+	if said != nil {
+		said <- netip.AddrPortFrom(a.Unmap(), uint16(x.Port))
+	}
+}
+
+// knock writes to the phone, for this home's modem to let its answers in. To the internet only: nobody
+// makes this box write to what is beside it.
+func (s *server) knock(to []string) {
+	var at []netip.AddrPort
+	for _, t := range to {
+		if a, err := netip.ParseAddrPort(t); err == nil && a.Addr().Is4() && a.Addr().IsGlobalUnicast() && !home(a.Addr()) && len(at) < 4 {
+			at = append(at, a)
+		}
+	}
+	for i := 0; i < 40 && len(at) > 0; i++ {
+		for _, a := range at {
+			_, _ = s.udp.WriteToUDPAddrPort([]byte{0}, a)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// bridge is this line's place at the relay, held for as long as the line is there.
+func (s *server) bridge(name string, g *guest, c *net.UDPConn, via netip.AddrPort) {
+	defer c.Close()
+	var joined atomic.Bool
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, from, err := c.ReadFromUDPAddrPort(buf)
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			if err != nil || n == 0 || netip.AddrPortFrom(from.Addr().Unmap(), from.Port()) != via {
+				continue
+			}
+			if string(buf[:n]) == "kashi-here" {
+				joined.Store(true)
+				continue
+			}
+			s.hear(buf[:n], path{c, from})
+		}
+	}()
+	for i := 0; ; i++ {
+		s.mu.Lock()
+		mine := s.guests[name] == g
+		over := !mine || (s.byName[name] == nil && time.Now().After(g.until))
+		if over && mine {
+			delete(s.guests, name)
+		}
+		s.mu.Unlock()
+		if over {
+			return
+		}
+		if !joined.Load() || i%40 == 0 {
+			_, _ = c.WriteToUDPAddrPort([]byte("kashi-join "+name), via)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 }
 
@@ -246,8 +441,10 @@ type line struct {
 	name string
 	in   *packetio.Buffer
 	far  net.Addr // to DTLS it stays where it began; Wi-Fi may move it
+	// not of this home: the box's web server is told so with each request
+	outside bool
 	// under s.mu
-	to    netip.AddrPort
+	to    path
 	heard time.Time
 }
 
@@ -259,7 +456,7 @@ func (l *line) WriteTo(b []byte, _ net.Addr) (int, error) {
 	l.s.mu.Lock()
 	to := l.to
 	l.s.mu.Unlock()
-	return l.s.udp.WriteToUDPAddrPort(b, to)
+	return to.c.WriteToUDPAddrPort(b, to.a)
 }
 func (l *line) Close() error                       { return l.in.Close() }
 func (l *line) LocalAddr() net.Addr                { return l.s.udp.LocalAddr() }
@@ -274,10 +471,13 @@ func (l *line) run() {
 		_ = l.Close()
 		l.s.mu.Lock()
 		delete(l.s.byName, l.name)
-		for a, x := range l.s.byAddr {
+		for a, x := range l.s.byPath {
 			if x == l {
-				delete(l.s.byAddr, a)
+				delete(l.s.byPath, a)
 			}
+		}
+		if g := l.s.guests[l.name]; g != nil {
+			g.until = time.Time{}
 		}
 		l.s.mu.Unlock()
 	}()
@@ -328,16 +528,17 @@ func (l *line) run() {
 	if err != nil {
 		return
 	}
-	(&channel{s: l.s, c: c, asks: map[uint32]*ask{}}).serve(ctx)
+	(&channel{s: l.s, c: c, outside: l.outside, asks: map[uint32]*ask{}}).serve(ctx)
 }
 
 // channel is the requests on one line.
 type channel struct {
-	s     *server
-	c     *datachannel.DataChannel
-	write sync.Mutex
-	mu    sync.Mutex
-	asks  map[uint32]*ask
+	s       *server
+	c       *datachannel.DataChannel
+	outside bool
+	write   sync.Mutex
+	mu      sync.Mutex
+	asks    map[uint32]*ask
 }
 
 type ask struct {
@@ -445,6 +646,9 @@ func (c *channel) do(ctx context.Context, id uint32, r request, in io.Reader) er
 	q.Header.Set("Authorization", "Bearer "+r.Token)
 	if r.Type != "" {
 		q.Header.Set("Content-Type", r.Type)
+	}
+	if c.outside {
+		q.Header.Set("X-Far", "1")
 	}
 	w, err := c.s.client.Do(q)
 	if err != nil {

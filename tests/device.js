@@ -5,7 +5,7 @@
 // SOCKS server) and the relay of another city run here.
 const { execFile, execFileSync } = require('child_process');
 const fs = require('fs'), net = require('net'), path = require('path'), dgram = require('dgram'), http = require('http'), os = require('os');
-const { createRelay } = require('../relay/server.js');
+const { createRelay, createBridge } = require('../relay/server.js');
 const { browser } = require('./chrome.js'), { qr } = require('./qr.js');
 const [apk, shots = 'shots', standin] = process.argv.slice(2);
 fs.mkdirSync(shots, { recursive: true });
@@ -100,6 +100,11 @@ async function openPhone() {
 /** Runs in that page; [line] there stays open between two of these. */
 const onPhone = (code) => phone.js(`(async () => { const ask = async (p) => { const r = await line.call('api/' + p, { headers: { Authorization: 'Bearer ${token}' } }); return r.json(); }; ${code} })().catch((e) => 'no: ' + e.message)`);
 const openLine = (print) => onPhone(`window.line?.close(); const t = performance.now(); window.line = await Line.open({ hosts: ['${home}'], port: ${LINE}, print: '${print}' }, 12); const s = await ask('state'); return s.tiles ? Math.round(performance.now() - t) : JSON.stringify(s);`);
+
+/** The same from another country: the relay on this machine introduces the two, and the line stays open as [distant]. */
+const fromAfar = (relay, print) => onPhone(`window.distant?.close(); const t = performance.now(); window.distant = await Line.open({ relay: '${relay}/', print: '${print}' }, 15);
+  const to = async (p, o) => { const r = await distant.call('api/' + p, { method: o ? 'POST' : 'GET', headers: { Authorization: 'Bearer ${token}' }, body: o && JSON.stringify(o) }); return r.status; };
+  const s = await to('state'), ms = Math.round(performance.now() - t); return [s, await to('pair', { code: '123456', name: 'x' }), await distant.how(), ms + ' ms'].join(' ');`);
 
 /** The width and height a JPEG says it has; null: it is none. */
 function jpegSize(b) {
@@ -422,14 +427,17 @@ const socks = net.createServer((c) => {
   check('and Back leads to the home screen', await until(async () => (await screen()).text.includes('کنترل با گوشی')));
 
   // ---- another city: a relay on this runner, and a link for somebody who was never paired
-  relay = createRelay({ key: RELAY_KEY, web: path.join(__dirname, '..', 'web', 'remote') }).listen(RELAY, '0.0.0.0');
+  const bridge = createBridge(); bridge.socket.bind(RELAY); bridge.socket.unref();
+  relay = createRelay({ key: RELAY_KEY, web: path.join(__dirname, '..', 'web', 'remote'), bridge }).listen(RELAY, '0.0.0.0');
   check('a wrong relay key is refused', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: 'not-the-key-at-all' })).status === 409);
-  check('the relay is joined', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: RELAY_KEY })).status === 200 && await until(async () => (await state()).away.up), JSON.stringify((await state()).away));
-  const outside = (await state()).away.url.replace(/\/$/, '').replace('10.0.2.2', '127.0.0.1');
+  check('the relay is joined', (await ask('away', { url: `http://${home}:${RELAY}`, key: RELAY_KEY })).status === 200 && await until(async () => (await state()).away.up), JSON.stringify((await state()).away));
+  const outside = (await state()).away.url.replace(/\/$/, '');
   check('a paired phone reaches the box from outside', (await ask('state', null, outside)).owner === true);
   check('a stranger does not', (await ask('state', null, outside, 'x')).status === 401);
   const six = await ask('pair', { code: '123456' }, outside); check('six digits pair nobody from outside', six.status === 403 && /فقط در خانه/.test(six.error), JSON.stringify(six));
   const far = await lookRaw(0, 0, outside); check('the TV\'s picture gets there as it is', far.raw && far.jpeg.length > 100 && jpegSize(far.jpeg), JSON.stringify({ ...far, jpeg: far.jpeg.length }));
+  if (!phone) await openPhone();
+  const line = await fromAfar(outside, print); check('from another country the app has a line of its own to the box, and six digits pair nobody on it', /^200 403 (straight|bridge) /.test(line), line); note('from afar: ' + line);
   const { code: invited } = await ask('invite', {}), second = await ask('pair', { code: invited, name: 'مامان' }, outside, '');
   check('a phone in another city pairs by an invitation', /^[0-9a-f]{32}$/.test(invited) && second.status === 200 && second.token, JSON.stringify(second));
   check('and that works once', (await ask('pair', { code: invited }, outside, '')).status === 403);
@@ -470,6 +478,8 @@ const socks = net.createServer((c) => {
     check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from kashi.test'), 15), reached.slice(-5).join());
     let ok = 0; for (let i = 0; i < 20; i++) if ((await ask('state', null, LAN).catch(() => ({}))).status === 200) ok++;
     check('the phone keeps its connection while the VPN is on', ok === 20, ok + ' of 20');
+    const still = await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' } })).status`); check('the line from another country outlives the VPN\'s start', still === 200, still);
+    const beside = await fromAfar(outside, print); check('and a new one opens beside the VPN', beside.startsWith('200 403 '), beside);
     if (byLine) {
       const same = await onPhone(`if (!line.up) return 'gone'; for (let i = 0; i < 20; i++) if ((await ask('state')).vpn.state !== 'connected') return 'no answer'; return 'ok'`);
       check('the app\'s line outlives the VPN\'s start', same === 'ok', same);

@@ -2,7 +2,7 @@
 // sudo node relay/try.js kashi-relay.zip — the download as a person uses it: unpacked and started, with Docker and
 // without it, and a pretend box and phone behind its https. For a throwaway server only (the workflow's): it takes
 // ports 80 and 443, installs packages and removes the relay that is there. The tests of server.js itself: test.js.
-const { spawnSync } = require('child_process'), crypto = require('crypto'), fs = require('fs'), http = require('http'), https = require('https'), os = require('os'), path = require('path');
+const { spawnSync } = require('child_process'), dgram = require('dgram'), crypto = require('crypto'), fs = require('fs'), http = require('http'), https = require('https'), os = require('os'), path = require('path');
 const { check, done, sleep, until } = require('../tests/chrome.js');
 const NAME = 'tv.localhost', HOME = '/opt/kashi-relay', UNITS = ['kashi-relay', 'kashi-caddy'];
 const SECRET = crypto.randomBytes(32).toString('hex'), ID = crypto.createHash('sha256').update(SECRET).digest('hex').slice(0, 32);
@@ -21,6 +21,13 @@ const ask = (where, { method = 'GET', headers, body } = {}) => new Promise((ok, 
     const parts = []; a.on('data', (c) => parts.push(c)); a.on('end', () => ok({ status: a.statusCode, type: a.headers['content-type'], body: Buffer.concat(parts) }));
   });
   r.on('timeout', () => r.destroy(new Error('timeout'))).on('error', no); r.end(body);
+});
+
+/** Asks its UDP port 443 "how do I look from there", as a phone does: this machine's own port, or null. */
+const seen = () => new Promise((ok) => {
+  const s = dgram.createSocket('udp4'), q = Buffer.concat([Buffer.from([0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42]), crypto.randomBytes(12)]), host = sh('hostname -I').split(' ')[0];
+  s.on('message', (m) => { ok(m.subarray(8, 20).equals(q.subarray(8)) ? { same: (m.readUInt16BE(26) ^ 0x2112) === s.address().port } : null); s.close(); });
+  s.send(q, 443, host); setTimeout(() => ok(null), 3000);
 });
 
 /** A box and its phone, by the line start.sh gave. */
@@ -43,11 +50,12 @@ async function carries(how, line) {
   check(`${how}: a key goes at once, a picture on its way or not`, pressed.status === 200 && ms < 1000, `${pressed.status} ${ms} ms`);
   const p = await picture;
   check(`${how}: the picture comes as it was sent`, p.status === 200 && p.type === 'application/octet-stream' && p.body.equals(jpeg) && p.ms < 2500, `${p.status} ${p.type} ${p.body.length} ${p.ms} ms`);
+  const { udp } = JSON.parse((await phone('line')).body); check(`${how}: phone and box can meet there`, udp === 443 && await seen(), udp);
   check(`${how}: the phone's page is there`, String((await phone('')).body).includes('pairForm'));
   on = false; await phone('api/state'); await living;
   await Promise.all(answers);              // start.sh holds this process next, and one still on its way would be counted late
 }
-const free = () => sh(`ss -Hltn '( sport = :80 or sport = :443 )'`) === '';
+const free = () => sh(`ss -Hltun '( sport = :80 or sport = :443 )'`) === '';
 const nothing = () => !fs.existsSync(HOME) && !UNITS.some((u) => fs.existsSync(`/etc/systemd/system/${u}.service`)) && !fs.existsSync('/var/lib/kashi-caddy') && free()
   && sh('docker ps -aq --filter label=com.docker.compose.project=kashi-relay; docker volume ls -q --filter label=com.docker.compose.project=kashi-relay') === '';
 

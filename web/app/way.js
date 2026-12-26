@@ -1,6 +1,6 @@
 'use strict';
-// How the app reaches a TV: by the straight line at home (line.js), else by the owner's relay, if there
-// is one. It knows every TV of this phone and speaks with the one that is open. app.js asks here for
+// How the app reaches a TV: by the straight line at home (line.js), else by such a line from wherever the
+// phone is, that the owner's relay only introduces; and where a network lets neither through, by the relay itself. It knows every TV of this phone and speaks with the one that is open. app.js asks here for
 // what the box's own page asks the box itself.
 window.way = new class {
   /** Ends when another TV is opened, and with it all that was going on with this one. */
@@ -8,10 +8,16 @@ window.way = new class {
   #opening = null;
   #tryAt = 0;
   #taken = false;
+  /** The line from afar that is being opened, how long the requests wait for it, and when to try again. */
+  #reaching = null;
+  #reachWait = 0;
+  #reachAt = 0;
+  /** When the phone, speaking from afar, looks again whether it is home by now. */
+  #homeAt = 0;
   line = null;
   /** When the phone came back to this page: what was asked before that is lost, and says nothing of the TV. */
   woke = 0;
-  /** Requests go by the relay now. */
+  /** This phone is not where the TV is: requests go by the line from afar, or by the relay. */
   away = false;
   /** The relay answers, and says the box is not there. */
   off = false;
@@ -37,7 +43,9 @@ window.way = new class {
       // a phone lets a page's lines die while it sleeps, and tells the page much later
       if (Date.now() - left > 4000) { this.woke = Date.now(); this.line?.close(); this.#anew(); }
     });
-    window.addEventListener('online', () => this.#anew());
+    // a line from afar may live on through a change of network, and the new one be the TV's own
+    const moved = () => { this.#anew(); this.#homeAt = 0; };
+    window.addEventListener('online', moved); navigator.connection?.addEventListener?.('change', moved);
   }
 
   /* ---------- the TVs of this phone ---------- */
@@ -121,7 +129,9 @@ window.way = new class {
   /** Looks for it from the start, at home first. */
   again() { this.line?.close(); this.away = this.off = false; this.#anew(); }
   /** What is being tried belongs to another network, or another TV. */
-  #anew() { this.#opening = null; this.#tryAt = 0; this.#taken = false; }
+  #anew() { this.#opening = this.#reaching = null; this.#tryAt = this.#reachAt = 0; this.#taken = false; }
+  /** 'home'; from afar 'straight', 'bridge' (both locked between phone and TV) or 'relay'. */
+  async how() { return !this.away ? 'home' : this.line?.up ? this.line.how() : 'relay'; }
 
   #dial() {
     if (this.#opening) return this.#opening;
@@ -130,7 +140,9 @@ window.way = new class {
     const mine = this.#opening = Line.open({ hosts: this.#taken ? [name] : [...ips, name], port: 8766, print }, 15, here)
       .then((l) => {
         if (here.aborted) { l.close(); throw new Error('another TV now'); }
-        if (this.line?.up) { l.close(); return this.line; }
+        const was = this.line?.up && this.line;
+        if (was && !was.far) { l.close(); return was; }
+        if (was) setTimeout(() => was.close(), 20000);         // home again, with something still on its way there
         this.line = l; this.away = this.off = this.#taken = false; return l;
       })
       .catch((e) => {
@@ -139,6 +151,21 @@ window.way = new class {
         throw e;
       })
       .finally(() => { if (this.#opening === mine) { this.#opening = null; this.#tryAt = Date.now() + 10000; } });
+    return mine;
+  }
+
+  /** The line from afar. */
+  #reach() {
+    if (this.#reaching) return this.#reaching;
+    const { away: relay, print } = this.box, here = this.#here.signal;
+    this.#reachWait = Date.now() + 3500;
+    const mine = this.#reaching = Line.open({ relay, print }, 12, here)
+      .then((l) => {
+        if (here.aborted) { l.close(); throw new Error('another TV now'); }
+        if (this.line?.up) { l.close(); return this.line; }
+        l.far = true; this.line = l; this.away = true; this.off = false; this.#homeAt = Date.now() + 60000; return l;
+      })
+      .finally(() => { if (this.#reaching === mine) { this.#reaching = null; this.#reachAt = Date.now() + 30000; } });
     return mine;
   }
 
@@ -154,9 +181,15 @@ window.way = new class {
       else if (!this.away) line = await Promise.race([opening.catch(() => null), new Promise((r) => setTimeout(r, 1500))]);
       here.throwIfAborted(); opts.signal?.throwIfAborted();
     }
+    if (!line && (this.#reaching || Date.now() >= this.#reachAt)) {
+      this.away = true;
+      line = await Promise.race([this.#reach().catch(() => null), new Promise((r) => setTimeout(r, Math.max(0, this.#reachWait - Date.now())))]);
+      here.throwIfAborted(); opts.signal?.throwIfAborted();
+    }
     if (!line) return this.#byRelay(relay, path, opts, here);
+    if (line.far && path === 'state' && Date.now() >= this.#homeAt) { this.#homeAt = Date.now() + 60000; this.#dial().catch(() => {}); }
     // this one is asked every moment and answered at once: no answer is a dead line
-    const timer = path === 'state' && setTimeout(() => line.close(), 3000);
+    const timer = path === 'state' && setTimeout(() => line.close(), line.far ? 8000 : 3000);
     try { return await line.call('api/' + path, opts); } finally { clearTimeout(timer); }
   }
 

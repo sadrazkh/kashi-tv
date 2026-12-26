@@ -2,12 +2,16 @@ package ir.kashi.tv
 
 import android.content.Context
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URL
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -22,24 +26,50 @@ class Link(private val ctx: Context) {
     @Volatile var site = false
         private set
 
+    @Volatile private var program: Process? = null
+    private val calls = ConcurrentHashMap<String, CompletableFuture<List<String>>>()
+
+    /**
+     * A phone that is not at home is about to open the line of this name: where it may knock, or null.
+     * [to]: how the phone looks from outside; [via]: where the relay takes datagrams.
+     */
+    fun call(line: String, to: List<String>, via: String): List<String>? {
+        val p = program ?: return null
+        val said = CompletableFuture<List<String>>()
+        if (calls.putIfAbsent(line, said) != null) return null
+        return try {
+            say(p, JSONObject().put("line", line).put("to", JSONArray(to)).put("via", via).toString())
+            said.get(4, TimeUnit.SECONDS).ifEmpty { null }
+        } catch (e: Exception) { null } finally { calls.remove(line) }
+    }
+
+    private fun say(p: Process, line: String) = synchronized(calls) { p.outputStream.write("$line\n".toByteArray()); p.outputStream.flush() }
+
+    private fun hear(o: JSONObject) {
+        if (!o.has("line")) { print = o.getString("print"); return }
+        val at = o.getJSONArray("at")
+        calls[o.getString("line")]?.complete((0 until at.length()).map(at::getString))
+    }
+
     /** Runs it until it ends. */
     fun run() {
         val p = ProcessBuilder("${ctx.applicationInfo.nativeLibraryDir}/libkashilink.so", "-listen", ":$PORT",
             "-http", "http://127.0.0.1:${Kashi.PORT}", "-key", File(ctx.filesDir, "link.pem").path).redirectErrorStream(true).start()
         try {
+            program = p
             thread(name = "link") {
                 runCatching {
-                    p.inputStream.bufferedReader().forEachLine { l -> if (l.startsWith("{")) print = JSONObject(l).getString("print") else Log.i(TAG, l) }
+                    p.inputStream.bufferedReader().forEachLine { l -> if (l.startsWith("{")) hear(JSONObject(l)) else Log.i(TAG, l) }
                 }
             }
             var told: String? = null
             while (p.isAlive) {
                 val now = homeAddress()
-                if (now != null && now != told) { p.outputStream.write("$now\n".toByteArray()); p.outputStream.flush(); told = now }
+                if (now != null && now != told) { say(p, now); told = now }
                 Thread.sleep(3_000)
             }
             Log.w(TAG, "ended: ${p.exitValue()}")
-        } finally { p.destroy() }
+        } finally { program = null; p.destroy() }
     }
 
     fun lookForSite() {

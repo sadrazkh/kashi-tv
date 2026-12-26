@@ -96,7 +96,7 @@ object Kashi {
         /** The relay's word for this box, made once: its address there is made of it. */
         private val secret = prefs.getString("secret", null) ?: ByteArray(32).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
             .also { prefs.edit().putString("secret", it).apply() }
-        val away = Away(api, secret)
+        val away = Away(api, secret, link::call)
         var place: Away.Place?
             get() = prefs.getString("relay", null)?.let { Away.Place(it, prefs.getString("relayKey", "")!!) }
             set(v) { prefs.edit().putString("relay", v?.url).putString("relayKey", v?.key).apply() }

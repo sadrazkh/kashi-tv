@@ -75,6 +75,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         when (what) {
             "POST /api/pair" -> {
                 val code = o.optString("code")
+                if (OUTSIDE in query && !Pairing.isInvitation(code)) return error(403, "وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود")
                 val t = pairing.pair(code, o.optString("name"))
                     ?: return error(403, if (Pairing.isInvitation(code)) "این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر." else "کد درست نیست. کد روی تلویزیون را نگاه کن.")
                 return json(JSONObject().put("token", t))
@@ -201,6 +202,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
     companion object {
         const val DEFAULT_THEME = 9
+        /** In a request's query when it does not come from this home, by whichever way. */
+        const val OUTSIDE = "outside"
         val THEMES = 1..9
         private const val GONE = "این لینک دیگر کار نمی‌کند"
 

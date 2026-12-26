@@ -1,7 +1,8 @@
 'use strict';
 // node --test relay/test.js — a pretend box, a phone and the real relay between them.
 const test = require('node:test'), assert = require('node:assert'), http = require('http'), path = require('path'), crypto = require('crypto');
-const { createRelay, who } = require('./server');
+const dgram = require('dgram');
+const { createRelay, createBridge, who } = require('./server');
 const KEY = 'a key of the relay', SECRET = crypto.randomBytes(32).toString('hex');
 const ID = crypto.createHash('sha256').update(SECRET).digest('hex').slice(0, 32);
 
@@ -173,6 +174,71 @@ test('says no in words, and goes on', async (t) => {
   assert.equal(await ask('HEAD', api), 405); assert.equal(await ask('DELETE', api), 405);
   assert.equal(await ask('POST', '/box/poll', { Authorization: 'Bearer no' }, large), 401);
   assert.equal(await ask('GET', '/'), 200);
+});
+
+/** A socket that keeps what comes to it. */
+async function end(t, port) {
+  const s = dgram.createSocket('udp4'), got = []; let waits = [];
+  s.on('message', (m) => { const w = waits.shift(); if (w) w(m); else got.push(m); });
+  await new Promise((r) => s.bind(0, '127.0.0.1', r)); t.after(() => s.close());
+  return { port: s.address().port, send: (m) => s.send(m, port, '127.0.0.1'), next: () => got.length ? Promise.resolve(got.shift()) : new Promise((ok) => { waits.push(ok); setTimeout(() => { waits = waits.filter((w) => w !== ok); ok(null); }, 300); }) };
+}
+/** A STUN message as a browser sends it: 1, a question; 0x101, the answer to it. */
+function stun(kind, id, user = '', chosen = false) {
+  const u = Buffer.from(user), pad = Buffer.alloc(-u.length & 3), attr = (type, ...b) => { const v = Buffer.concat(b), h = Buffer.alloc(4); h.writeUInt16BE(type, 0); h.writeUInt16BE(b[0]?.length || 0, 2); return Buffer.concat([h, v]); };
+  const body = Buffer.concat([...(user ? [attr(6, u, pad)] : []), ...(chosen ? [attr(0x25)] : [])]), h = Buffer.alloc(20);
+  h.writeUInt16BE(kind, 0); h.writeUInt16BE(body.length, 2); h.writeUInt32BE(0x2112a442, 4); h.write(id.padEnd(12, '.'), 8, 'latin1');
+  return Buffer.concat([h, body]);
+}
+const NAME = 'kashi' + 'a1'.repeat(13) + 'z', DATA = Buffer.concat([Buffer.from([22]), crypto.randomBytes(900)]);
+async function meeting(t) {
+  const bridge = createBridge(); await new Promise((r) => bridge.socket.bind(0, '127.0.0.1', r)); t.after(() => bridge.socket.close());
+  const port = bridge.socket.address().port, url = await relay(t, { bridge });
+  return { url, port, ends: await Promise.all([1, 2, 3].map(() => end(t, port))) };
+}
+
+test('a line: the phone is introduced, and what the two say is passed on and nothing else', async (t) => {
+  const { url, port, ends: [phone, box_, other] } = await meeting(t), asked = [];
+  await living(t, url, (a) => { asked.push(a); return [200, 'application/json', '{"at":["192.0.2.1:5"]}']; });
+  const at = await fetch(`${url}/b/${ID}/line`); assert.equal(at.headers.get('access-control-allow-origin'), '*'); assert.deepEqual(await at.json(), { udp: port });
+  // before it is asked for, nobody is passed on
+  phone.send(stun(1, 'early', NAME + ':x')); box_.send(Buffer.from('kashi-join ' + NAME)); assert.equal(await box_.next(), null);
+
+  const r = await fetch(`${url}/b/${ID}/api/line`, { method: 'POST', body: JSON.stringify({ line: NAME, at: ['198.51.100.7:9'] }) });
+  assert.deepEqual(await r.json(), { at: ['192.0.2.1:5'] }); assert.equal(asked[0].query.udp, String(port)); assert.equal(asked[0].token, '');
+
+  box_.send(Buffer.from('kashi-join ' + NAME)); assert.equal(String(await box_.next()), 'kashi-here');
+  const knock = stun(1, 'one', NAME + ':x'); phone.send(knock); assert.deepEqual(await box_.next(), knock);
+  const yes = stun(0x101, 'one'); box_.send(yes); assert.deepEqual(await phone.next(), yes);
+  phone.send(DATA); assert.deepEqual(await box_.next(), DATA);
+  box_.send(DATA); assert.deepEqual(await phone.next(), DATA);
+  other.send(DATA); assert.equal(await box_.next(), null);                       // a stranger's
+  // the same phone from another address: answered there, and moved only when it says so
+  const again = stun(1, 'two', NAME + ':x'); other.send(again); assert.deepEqual(await box_.next(), again);
+  box_.send(stun(0x101, 'two')); assert.deepEqual(await other.next(), stun(0x101, 'two'));
+  box_.send(DATA); assert.deepEqual(await phone.next(), DATA);
+  other.send(stun(1, 'three', NAME + ':x', true)); await box_.next(); box_.send(DATA); assert.deepEqual(await other.next(), DATA);
+});
+
+test('a line: it tells each how it looks from outside', async (t) => {
+  const { ends: [phone] } = await meeting(t);
+  phone.send(stun(1, 'who am I')); const m = await phone.next();
+  assert.equal(m.readUInt16BE(0), 0x101); assert.equal(m.toString('latin1', 8, 20), 'who am I....');
+  assert.equal(m.readUInt16BE(26) ^ 0x2112, phone.port); assert.equal([0, 1, 2, 3].map((i) => m[28 + i] ^ m[4 + i]).join('.'), '127.0.0.1');
+  for (const junk of [Buffer.alloc(0), Buffer.alloc(1), crypto.randomBytes(40), stun(1, 'x').subarray(0, 19), Buffer.from('kashi-join ' + NAME), stun(1, 'x', 'nobody:x')]) phone.send(junk);
+  assert.equal(await phone.next(), null); phone.send(stun(1, 'still there')); assert.ok(await phone.next());
+});
+
+test('a line: only by a good name, only where there is a bridge, and never too many', async (t) => {
+  const { url, ends: [one] } = await meeting(t), ask = (to, line) => fetch(`${to}/b/${ID}/api/line`, { method: 'POST', body: JSON.stringify({ line, at: [] }) }).then((r) => r.status);
+  await living(t, url, () => [200, 'application/json', '{"at":[]}']);
+  for (const bad of [undefined, '', 'kashi', NAME + 'x', NAME.toUpperCase(), 5]) assert.equal(await ask(url, bad), 404);
+  const plain = await relay(t); await living(t, plain, () => [200, 'application/json', '{}']);
+  assert.equal((await fetch(`${plain}/b/${ID}/line`)).status, 404); assert.equal(await ask(plain, NAME), 404);
+  const name = (i) => 'kashi' + String(i).padStart(27, '0');
+  for (let i = 0; i < 17; i++) assert.equal(await ask(url, name(i)), 200);
+  one.send(Buffer.from('kashi-join ' + name(0))); assert.equal(await one.next(), null);            // the oldest gave its place
+  one.send(Buffer.from('kashi-join ' + name(16))); assert.ok(await one.next());
 });
 
 test('refuses to start with a short key', () => { assert.throws(() => createRelay({ key: 'short', web: '.' })); });

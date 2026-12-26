@@ -4,7 +4,7 @@
 //   node tests/app.js                  without the two: a stand-in for the line, and no camera
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const { browser, check, done, sleep, until } = require('./chrome.js'), { film } = require('./qr.js');
-const { createRelay } = require('../relay/server.js'), { site } = require('../tools/site.js');
+const { createRelay, createBridge } = require('../relay/server.js'), { site } = require('../tools/site.js');
 const root = path.join(__dirname, '..'), [jsqr, link] = process.argv.slice(2).map((p) => path.resolve(p));
 const SITE = 8803, RELAY = 8805, DEBUG = 9398, KEY = 'a-key-for-this-test';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-app-')), shots = process.env.SHOTS || null, films = path.join(dir, 'tv.y4m');
@@ -13,7 +13,7 @@ const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json:
 /** The app's page; each name is a phone of its own, with nothing stored. */
 const app = (phone = '') => `http://${phone && phone + '.'}localhost:${SITE}/kashi-tv/`;
 
-const kids = []; let chrome, relay, web;
+const kids = []; let chrome, relay, bridge, web;
 /** A box: the simulator, and its end of the line; without the program, something that answers as it would. */
 class Tv {
   constructor(n, at) { Object.assign(this, { at, sim: 8801 + n * 10, stand: 8804 + n * 10, udp: 8766 + n, print: ['ab', 'cd'][n].repeat(32), pem: path.join(dir, n + '.pem') }); }
@@ -23,7 +23,9 @@ class Tv {
   async square() { await this.tv({ key: 'home' }); if ((await this.tv()).code) await this.tv({ key: 'back' }); return `https://sadrazkh.github.io/kashi-tv/#${(await this.tv({ focus: 4 })).code}-${this.at}-${this.print}`; }
   async plug() {
     await this.start();
-    kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT: this.sim, HERE: `${this.at}-${this.print}`, SITE: app() }, stdio: 'ignore' }));
+    kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT: this.sim, HERE: `${this.at}-${this.print}`, SITE: app(), LINE: link ? `http://127.0.0.1:${this.sim + 2}` : '' }, stdio: 'ignore' }));
+    // a phone from afar: the box's app hands its call to the link and its answer back (Link.kt)
+    if (link) this.calls = http.createServer((q, r) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { if (this.child.exitCode !== null) return r.end('{}'); this.child.stdout.once('data', (l) => r.end(l)); this.child.stdin.write(b + '\n'); }); }).listen(this.sim + 2);
     await until(() => this.tv());
   }
   async start() {
@@ -44,10 +46,11 @@ const A = new Tv(0, home), B = new Tv(1, '10.11.12.13'), OTHERS = '192.0.2.66';
 
 /** Ahead of the app: the page keeps its lines for the test, and the second box is found where it really is. */
 const lines = () => `window.pcs = []; { const R = RTCPeerConnection; window.RTCPeerConnection = class extends R { constructor(...a) { super(...a); pcs.push(this); }
-  setRemoteDescription(d) { return super.setRemoteDescription({ ...d, sdp: d.sdp.replaceAll('${B.at} 8766', '${home} ${B.udp}').replaceAll('kashi-${B.print.slice(0, 8)}.local 8766', 'kashi-${B.print.slice(0, 8)}.local ${B.udp}') }); } }; }`;
+  setRemoteDescription(d) { if (window.abroad) d = { ...d, sdp: d.sdp.replace(/ \\S+ (\\d+ typ host)/g, ' ${OTHERS} $1') }; return super.setRemoteDescription({ ...d, sdp: d.sdp.replaceAll('${B.at} 8766', '${home} ${B.udp}').replaceAll('kashi-${B.print.slice(0, 8)}.local 8766', 'kashi-${B.print.slice(0, 8)}.local ${B.udp}') }); } }; }`;
 /** As line.js: found by an address of the box, or by its name alone; another box at the address is seen by its certificate. */
 const STANDIN = () => `class Line {
   static async open({ hosts, print }, seconds, signal) {
+    if (!hosts) throw new Error('not introduced');
     const { at, stand } = ${JSON.stringify(Object.fromEntries([A, B].map((b) => [b.print, { at: b.at, stand: b.stand }])))}[print], l = new Line();
     if (hosts[0] === '${OTHERS}') throw new Error('another box');
     await new Promise((yes, no) => { signal.addEventListener('abort', () => no(new Error('closed'))); setTimeout(yes, window.late || 0); if (hosts.length > 1 && !hosts.includes(at)) { setTimeout(no, seconds * 1000, new Error('no answer')); yes = () => {}; } });
@@ -71,7 +74,7 @@ function serve() {
   await Promise.all([A.plug(), B.plug()]);
   fs.writeFileSync(path.join(dir, 'none.js'), ''); site(path.join(dir, 'site'), jsqr || path.join(dir, 'none.js'));
   if (!link) fs.writeFileSync(path.join(dir, 'site', 'line.js'), STANDIN());
-  const f = path.join(dir, 'site', 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", link ? `connect-src 'self' http://127.0.0.1:${RELAY}` : 'connect-src *'));
+  const f = path.join(dir, 'site', 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", link ? `connect-src 'self' http://${home}:${RELAY}` : 'connect-src *'));
   serve();
   chrome = await browser(DEBUG, shots, '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + films);
   const phone = (name, hash = '', before = '') => chrome.page(390, 844, 2, true, app(name) + hash, lines() + before);
@@ -168,9 +171,18 @@ function serve() {
   await P.press('#lostRemove'); check('that one is taken off the phone, and the other opens', await P.sees(`${on(A)} && way.tvs.length === 1 && document.getElementById('which').textContent === 'متصل به مامان'`, 15));
 
   // ---- from another city, by the relay
-  relay = createRelay({ key: KEY, web: path.join(root, 'web', 'remote') }).listen(RELAY);
-  await P.js(`ask('away', ${JSON.stringify({ url: `http://127.0.0.1:${RELAY}`, key: KEY })}, 25)`);
+  bridge = createBridge(); bridge.socket.bind(RELAY);
+  relay = createRelay({ key: KEY, web: path.join(root, 'web', 'remote'), bridge }).listen(RELAY);
+  await P.js(`ask('away', ${JSON.stringify({ url: `http://${home}:${RELAY}`, key: KEY })}, 25)`);
   const away = await P.sees(`way.box.away.includes('/b/') && way.box.away`); check('it learns of the relay', away);
+  if (link) {
+    // tests/far.js has the real modems; here is what the app makes of such a line
+    await P.js(`window.abroad = true; way.again(); 1`);
+    check('from afar it has a line of its own to the TV', await P.sees(`way.away && way.line?.far && way.line.up && misses === 0 && way.how().then((h) => h === 'straight')`, 20), await P.js(`way.how()`));
+    await P.js(`go('settings')`); check('and says so', await P.sees(`document.getElementById('awayText').textContent === FAR.straight && !document.getElementById('fromPhone').hidden && document.getElementById('awayOff').hidden`)); await P.shot('app-far.png');
+    await P.js(`go('home'); window.abroad = false; dispatchEvent(new Event('online'))`);
+    check('back home it takes the way at home, and no request is lost', await P.sees(`!way.away && way.line?.up && !way.line.far && misses === 0`, 20));
+  }
   await A.stop();
   check('away from home it goes by the relay', await P.sees(`way.away && document.getElementById('lost').hidden && misses === 0`, 25));
   await P.js(`press('volup')`); const before = (await A.tv()).volume; await P.js(`press('volup')`); check('and its keys work there', await until(async () => (await A.tv()).volume > before));
@@ -215,4 +227,4 @@ function serve() {
   const O = await chrome.page(390, 844, 2, true, `http://localhost:${A.sim}/#k=${token}`);
   check('the old page offers the app', await O.sees(`!document.getElementById('appOffer').hidden`) && (await O.js(`document.getElementById('appLink').href`)).startsWith(`${app()}#k=${token}-${home}-${A.print}`));
 })().catch((e) => check('the run finished', false, e.stack))
-  .finally(() => done('App', () => { kids.forEach((k) => k.kill()); for (const b of [A, B]) { b.child?.kill(); b.server?.closeAllConnections(); b.server?.close(); } chrome?.close(); for (const s of [web, relay]) { s?.closeAllConnections(); s?.close(); } }));
+  .finally(() => done('App', () => { kids.forEach((k) => k.kill()); for (const b of [A, B]) { b.child?.kill(); b.server?.closeAllConnections(); b.server?.close(); b.calls?.close(); } bridge?.socket.close(); chrome?.close(); for (const s of [web, relay]) { s?.closeAllConnections(); s?.close(); } }));

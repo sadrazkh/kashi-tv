@@ -1,12 +1,14 @@
 'use strict';
-// The straight line from this page to the box at home; link/main.go is its other end. A page on https
-// may not ask a plain http address, but it may open a WebRTC line to one. What two browsers would tell
-// each other through a server first is known here from the QR code: the box's address, and its certificate.
+// The straight line from this page to the box; link/main.go is its other end. A page on https may not
+// ask a plain http address, but it may open a WebRTC line to one. What two browsers would tell each other
+// through a server first is known here from the QR code: the box's address at home, and its certificate.
+// From anywhere else the owner's relay introduces the two (relay/server.js): each is told how the other looks
+// from outside. The certificate is still the QR code's, so the relay can neither read the line nor stand in for the box.
 
 const HEAD = 1, BODY = 2, END = 3, STOP = 4, PIECE = 16 * 1024 - 5, AHEAD = 256 * 1024;
 
 class Line {
-  /** [box]: { hosts, port, print }. A line that is open, or an error within [seconds], or when [signal] ends it. */
+  /** [box]: { hosts, port, print } at home, { relay, print } from anywhere else. A line that is open, or an error within [seconds], or when [signal] ends it. */
   static async open(box, seconds = 5, signal) {
     const line = new Line(), stop = () => line.close();
     signal?.addEventListener('abort', stop);
@@ -29,7 +31,7 @@ class Line {
   onclose = null;
   get up() { return !this.#over && this.#dc.readyState === 'open'; }
 
-  async #dial({ hosts, port, print }) {
+  async #dial({ hosts, port, print, relay }) {
     this.#dc.binaryType = 'arraybuffer';
     this.#dc.onclose = () => this.close();
     this.#dc.onmessage = (e) => this.#hear(e.data);
@@ -39,17 +41,49 @@ class Line {
       if (now === 'failed' && /connected|completed/.test(found)) this.#no(new Error('another box'));
       if (/failed|closed|disconnected/.test(now)) this.close();
     };
+    let outside;
+    if (relay) {
+      const { udp } = await (await fetch(relay + 'line')).json();
+      this.#pc.setConfiguration({ iceServers: [{ urls: `stun:${new URL(relay).hostname}:${udp}` }] });
+      outside = this.#outside();
+    }
     await this.#pc.setLocalDescription(await this.#pc.createOffer());
     // new for each line, and its password too
     const name = 'kashi' + [...crypto.getRandomValues(new Uint8Array(27))].map((b) => (b % 36).toString(36)).join('');
+    const at = relay ? await this.#introduce(relay, name, await outside) : hosts.map((h, i) => `${2130706431 - i} ${h} ${port} typ host`);
     await this.#pc.setRemoteDescription({ type: 'answer', sdp: [
       'v=0', 'o=- 1 1 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=ice-lite', 'a=group:BUNDLE 0',
       'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0', 'a=mid:0',
       'a=ice-ufrag:' + name, 'a=ice-pwd:' + name,
       'a=fingerprint:sha-256 ' + print.toUpperCase().match(/../g).join(':'), 'a=setup:passive',
       'a=sctp-port:5000', 'a=max-message-size:65536',
-      ...hosts.map((h, i) => `a=candidate:${i + 1} 1 udp ${2130706431 - i} ${h} ${port} typ host`), 'a=end-of-candidates', ''
+      ...at.map((a, i) => `a=candidate:${i + 1} 1 udp ${a}`), 'a=end-of-candidates', ''
     ].join('\r\n') });
+  }
+
+  /** How this phone looks from outside; nothing where its network lets no datagram through. */
+  #outside() {
+    return new Promise((yes) => {
+      const at = new Set(), end = () => yes([...at]);
+      this.#pc.onicecandidate = ({ candidate: c }) => {
+        const m = c && / udp \d+ (\d[\d.]+) (\d+) typ srflx/i.exec(c.candidate);
+        if (m) { at.add(m[1] + ':' + m[2]); setTimeout(end, 100); } else if (!c) end();
+      };
+      setTimeout(end, 3000);
+    });
+  }
+  /** Tells the box who is about to knock, and hears where: its own door first, and the relay's bridge for when that stays shut. */
+  async #introduce(relay, name, outside) {
+    const r = await fetch(relay + 'api/line', { method: 'POST', body: JSON.stringify({ line: name, at: outside }) });
+    if (!r.ok) throw new Error('not introduced');
+    const at = (await r.json()).at.map((a) => /^((?:\d{1,3}\.){3}\d{1,3}):(\d{1,5})$/.exec(a)).filter(Boolean);
+    return at.map(([, ip, port], i) => (i === at.length - 1 ? `16777215 ${ip} ${port} typ relay` : `2130706431 ${ip} ${port} typ srflx`) + ' raddr 0.0.0.0 rport 0');
+  }
+  /** Of a line from afar: 'straight', or 'bridge': over the relay, that cannot read it. */
+  async how() {
+    const all = [...(await this.#pc.getStats()).values()], chosen = all.find((s) => s.type === 'transport')?.selectedCandidatePairId;
+    const pair = all.find((s) => s.type === 'candidate-pair' && (chosen ? s.id === chosen : s.nominated && s.state === 'succeeded'));
+    return all.find((s) => s.id === pair?.remoteCandidateId)?.candidateType === 'relay' ? 'bridge' : 'straight';
   }
 
   close() {

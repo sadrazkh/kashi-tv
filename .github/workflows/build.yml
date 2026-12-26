@@ -222,6 +222,10 @@ jobs:
           mkdir -p jsqr && tar -xzf jsqr.tgz -C jsqr --strip-components=1
       - name: The app
         run: node tests/app.js jsqr/dist/jsQR.js ./kashilink
+      # the phone behind one modem, the TV behind another
+      - name: From another country
+        env: { TELL: '1' }
+        run: sudo -E "$(command -v node)" tests/far.js ./kashilink
       - name: Make its page
         run: node tools/site.js site jsqr/dist/jsQR.js
       - uses: actions/upload-artifact@v4

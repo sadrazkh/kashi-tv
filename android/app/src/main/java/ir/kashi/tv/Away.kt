@@ -1,8 +1,10 @@
 package ir.kashi.tv
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.URL
 import java.security.MessageDigest
@@ -14,8 +16,11 @@ import java.util.concurrent.Executors
  * home, so the box asks the relay for the phones' requests and answers each one. The requests are those
  * of the home network, checked by the same Api — but pairing by the TV's six digits needs the TV before
  * one's eyes: from here only an invitation pairs.
+ *
+ * The phones' app only has itself introduced here ([line], Link.call), and then speaks with this box by a
+ * line of its own that the relay cannot read.
  */
-class Away(private val api: Api, private val secret: String) {
+class Away(private val api: Api, private val secret: String, private val line: (String, List<String>, String) -> List<String>? = { _, _, _ -> null }) {
     data class Place(val url: String, val key: String)
 
     /** Whether the last word with the relay went well. */
@@ -45,9 +50,8 @@ class Away(private val api: Api, private val secret: String) {
 
     private fun answer(p: Place, a: JSONObject) {
         val path = a.getString("path"); val body = Base64.getDecoder().decode(a.getString("body"))
-        val query = a.getJSONObject("query").let { q -> q.keys().asSequence().associateWith { q.getString(it) } } + ("far" to "1")
-        val r = if (path == "/api/pair" && !invited(body)) Api.error(403, "وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود")
-        else try { api.handle(a.getString("method"), path, query, a.optString("token"), body) }
+        val query = a.getJSONObject("query").let { q -> q.keys().asSequence().associateWith { q.getString(it) } } + ("far" to "1") + (Api.OUTSIDE to "1")
+        val r = try { if (path == "/api/line") introduce(p, query["udp"], body) else api.handle(a.getString("method"), path, query, a.optString("token"), body) }
         catch (e: Exception) { Api.error(500, "نشد") }
         val id = a.getString("id")
         val (out, about) = if (raw) r.body to mapOf("Content-Type" to r.type, "X-Ask" to id, "X-Status" to "${r.status}")
@@ -56,7 +60,14 @@ class Away(private val api: Api, private val secret: String) {
         try { post(p, "answer", out, 20_000, about) } catch (e: IOException) { post(p, "answer", out, 20_000, about) }
     }
 
-    private fun invited(body: ByteArray) = runCatching { Pairing.isInvitation(JSONObject(String(body, Charsets.UTF_8)).optString("code")) }.getOrDefault(false)
+    /** Open to whoever knows this box's address at the relay: a line is nothing yet, each request on it brings its own key. */
+    private fun introduce(p: Place, udp: String?, body: ByteArray): Api.Reply {
+        val o = JSONObject(String(body, Charsets.UTF_8)); val name = o.optString("line"); val to = o.optJSONArray("at") ?: JSONArray()
+        val port = udp?.toIntOrNull()?.takeIf { it in 1..65535 }
+        val relay = InetAddress.getAllByName(URL(p.url).host).firstOrNull { it is Inet4Address }?.hostAddress
+        val at = if (port == null || relay == null || !LINE.matches(name)) null else line(name, (0 until minOf(to.length(), 4)).map(to::getString), "$relay:$port")
+        return if (at == null) Api.error(409, "این راه آماده نیست") else Api.json(JSONObject().put("at", JSONArray(at)))
+    }
 
     private class Refused : IOException()
 
@@ -73,6 +84,7 @@ class Away(private val api: Api, private val secret: String) {
     }
 
     companion object {
+        private val LINE = Regex("kashi[0-9a-z]{27}")
         private val NOTHING = "{}".toByteArray()
         private val JSON = mapOf("Content-Type" to "application/json")
 

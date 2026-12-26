@@ -84,7 +84,7 @@ name_leads_here() {
 }
 ports_are_free() {
   local by first
-  by="$(ss -Hltnp '( sport = :80 or sport = :443 )' 2>/dev/null || true)"
+  by="$(ss -Hltnp '( sport = :80 or sport = :443 )' 2>/dev/null || true; ss -Hlunp 'sport = :443' 2>/dev/null || true)"
   [ -n "$by" ] || return 0
   by="$(grep -o '(("[^"]*"' <<<"$by" | cut -d'"' -f2 | sort -u || true)"
   first="$(head -n1 <<<"$by")"
@@ -175,8 +175,9 @@ StartLimitIntervalSec=0
 [Service]
 ExecStart=/usr/bin/node $home/server.js
 EnvironmentFile=$home/.env
-Environment=HOST=127.0.0.1 PORT=$port
+Environment=HOST=127.0.0.1 PORT=$port UDP_PORT=443
 DynamicUser=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 ProtectHome=yes
 PrivateDevices=yes
 Restart=always
@@ -248,4 +249,6 @@ until got="$(answer)"; [ "$got" = ok ]; do
 done
 
 say '' 'رله آماده است. در گوشی به «تنظیمات» و بعد «از شهر دیگر» برو و این یک خط را آنجا بگذار:' '' \
-  "https://$domain#$(kept RELAY_KEY)" '' 'کلید رله در همین خط است؛ برای کسی نفرستش.'
+  "https://$domain#$(kept RELAY_KEY)" '' 'کلید رله در همین خط است؛ برای کسی نفرستش.' '' \
+  'پورت UDP 443 را هم در پنل شرکت سرور (فایروال) باز بگذار، تا گوشی و تلویزیون مستقیم و رمزشده به هم وصل شوند. بدون آن هم کار می‌کند، کندتر.' \
+  'اگر ufw روشن است:' '  ufw allow 443/udp'

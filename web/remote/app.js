@@ -686,13 +686,19 @@ $('photoFiles').onchange = async () => {
 };
 
 /* ---------- another city ---------- */
+const FAR = {
+  straight: 'این گوشی همین حالا مستقیم و رمزشده به تلویزیون وصل است. رله فقط این دو را به هم معرفی کرده.',
+  bridge: 'این گوشی همین حالا رمزشده وصل است. بسته‌ها از رله رد می‌شوند، ولی رله نمی‌تواند آن‌ها را بخواند.',
+  relay: 'این گوشی همین حالا از خود رله وصل است. برای راه مستقیم و رمزشده، رله و باکس باید نسخه‌ی ۰.۶ یا تازه‌تر باشند و پورت UDP 443 سرور باز.'
+};
 function drawAway() {
   const w = state.away;
-  $('awayText').textContent = !w.url ? 'با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.'
+  if (APP && w.up && way.away) way.how().then((how) => { if (FAR[how] && way.away) $('awayText').textContent = FAR[how]; }).catch(() => {});
+  else $('awayText').textContent = !w.url ? 'با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.'
     : !w.up ? 'رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.' : way.away ? 'رله وصل است و این گوشی همین حالا از همان راه وصل است.' : 'رله وصل است. از شهر دیگر هم کار می‌کند.';
   $('awayNow').textContent = w.url ? (w.up ? 'وصل است' : 'جواب نمی‌دهد') : '';
   $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url;
-  $('fromPhone').hidden = way.away;                      // too large for the relay
+  $('fromPhone').hidden = way.away && !way.line?.up;     // too large for the relay itself
   const a = state.app || {};
   // the app opens on any network and goes by the relay itself; the relay's own page is for where the app cannot be opened
   $('appOffer').hidden = APP || !a.url || !a.here; $('appLink').href = a.url + '#k=' + token + '-' + a.here + (w.url && '-' + encodeURIComponent(w.url));

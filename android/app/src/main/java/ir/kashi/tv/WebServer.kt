@@ -39,7 +39,8 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
             return reply(r)
         }
         val body = if (s.method == Method.POST) readBody(s) ?: return text(413, "too large").apply { addHeader("Connection", "close") } else ByteArray(0)
-        val query = s.parameters.mapValues { it.value.firstOrNull() ?: "" }
+        // the link says it of a phone in another city, whose requests come from this box itself
+        val query = s.parameters.mapValues { it.value.firstOrNull() ?: "" } + if ("x-far" in s.headers) mapOf(Api.OUTSIDE to "1") else emptyMap()
         return reply(api.handle(s.method.name, s.uri, query, token, body))
     }
 

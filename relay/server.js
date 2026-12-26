@@ -4,12 +4,18 @@
 //   RELAY_KEY   the word a box must know to use this relay (12 characters or more)
 //   PORT        8080 when not set
 //   HOST        the address to listen on; every one when not set
+//   UDP_PORT    where phones and boxes meet for a line of their own; without it there is none, and all goes by https
+//   UDP_SHOWN   the same as they see it, where another port leads here (Docker)
 //
 // The box stands behind a home modem nobody can reach into, so it asks here for the phones' requests
 // (POST /box/poll, held until there is one) and sends each answer back (POST /box/answer). A phone
 // opens /b/<box>/ : the same page the box serves at home, from here, with its api/ carried to the box.
 // The box itself checks every phone's token. Nothing is stored and no request is logged.
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+//
+// The phones' app does better: it asks here only to be introduced (POST /b/<box>/api/line), and then the two
+// speak straight with each other, from one country to another, or over the bridge below where their modems let
+// no such line through. That line is locked between the two of them, so this server cannot read it.
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', ttf: 'font/ttf', png: 'image/png', webp: 'image/webp' };
 const HOLD = 25000, GONE = 15000, ANSWER = 60000, WAITING = 30, PHONE_BODY = 3 << 20, BOX_BODY = 12 << 20;
@@ -28,7 +34,82 @@ function who(req) {
   return a.includes(':') ? (a.split('::')[0] + ':0:0:0:0').split(':').slice(0, 4).join(':') : a;       // a home has a whole /64 of them
 }
 
-function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER }) {
+const LINES = 1000, LINES_OF_A_BOX = 16, QUIET = 60000, COOKIE = 0x2112a442;
+/** A line's name: new for each, and known only to the phone, its box and this relay. */
+const LINE = /^kashi[0-9a-z]{27}$/;
+
+/** What a STUN message says that matters here, or null: { asks, user, chosen, id }. */
+function stun(m) {
+  if (m.length < 20 || m[0] > 1 || m.readUInt32BE(4) !== COOKIE || m.readUInt16BE(2) + 20 !== m.length) return null;
+  const s = { asks: m.readUInt16BE(0) === 1, user: '', chosen: false, id: m.toString('latin1', 8, 20) };
+  for (let i = 20; i + 4 <= m.length;) {
+    const type = m.readUInt16BE(i), n = m.readUInt16BE(i + 2);
+    if (type === 0x0006) s.user = m.toString('latin1', i + 4, i + 4 + n);
+    if (type === 0x0025) s.chosen = true;
+    i += 4 + n + (-n & 3);
+  }
+  return s;
+}
+/** "This is how you look from here": all that a STUN server says. */
+function seenAs(m, from) {
+  const out = Buffer.alloc(32); out.writeUInt16BE(0x0101, 0); out.writeUInt16BE(12, 2); m.copy(out, 4, 4, 20);
+  out.writeUInt16BE(0x0020, 20); out.writeUInt16BE(8, 22); out[25] = 1; out.writeUInt16BE(from.port ^ (COOKIE >>> 16), 26);
+  from.address.split('.').forEach((n, i) => { out[28 + i] = Number(n) ^ m[4 + i]; });
+  return out;
+}
+
+/**
+ * Where phone and box meet. It tells each how it looks from outside, and passes the datagrams of a line on
+ * from the one to the other: only of lines asked for over https a moment ago, and never to anybody else.
+ */
+function createBridge() {
+  const socket = dgram.createSocket('udp4'), lines = new Map(), ends = new Map();
+  const at = (a) => a.address + ':' + a.port, to = (a, m) => socket.send(m, a.port, a.address, () => {});
+  /** Who writes from [a] is on this side of this line from now on. */
+  function end(l, side, a) {
+    const k = at(a); ends.set(k, { l, side }); l.ends.delete(k); l.ends.add(k);
+    if (l.ends.size > 8) { const old = l.ends.values().next().value; l.ends.delete(old); if (ends.get(old)?.l === l) ends.delete(old); }
+  }
+  function drop(name) { const l = lines.get(name); lines.delete(name); for (const k of l.ends) if (ends.get(k)?.l === l) ends.delete(k); }
+
+  socket.on('message', (m, from) => {
+    const s = stun(m), name = s?.asks ? s.user.split(':')[0] : '';
+    if (s?.asks && !name) return to(from, seenAs(m, from));
+    if (name) {                                            // a phone knocks
+      const l = lines.get(name); if (!l) return;
+      l.seen = Date.now();
+      // it may knock from two addresses at once: each is answered, and the one it chooses gets the rest
+      if (!l.phone || s.chosen) l.phone = from;
+      end(l, 'phone', from);
+      l.asked.set(s.id, from); if (l.asked.size > 32) l.asked.delete(l.asked.keys().next().value);
+      if (l.box) to(l.box, m);
+      return;
+    }
+    const joins = m.length < 64 && /^kashi-join (\w+)$/.exec(m.toString('latin1'));
+    if (joins) { const l = lines.get(joins[1]); if (l) { l.seen = Date.now(); l.box = from; end(l, 'box', from); to(from, Buffer.from('kashi-here')); } return; }
+    const e = ends.get(at(from)); if (!e) return;
+    if (e.side === 'phone') { e.l.phone = from; if (e.l.box) to(e.l.box, m); return; }
+    const phone = (s && e.l.asked.get(s.id)) || e.l.phone;
+    if (phone) to(phone, m);
+  });
+  socket.on('error', () => {});                            // one datagram that could not be sent; a taken port is heard by who listens
+  const timer = setInterval(() => { for (const [name, l] of lines) if (Date.now() - l.seen > QUIET) drop(name); }, 15000); timer.unref();
+  socket.on('close', () => clearInterval(timer));
+  return {
+    socket,
+    /** A line of this box is about to begin. False: too many. */
+    expect(name, box) {
+      if (lines.has(name)) return true;
+      const same = [...lines].filter(([, l]) => l.of === box);
+      if (same.length >= LINES_OF_A_BOX) drop(same.sort((a, b) => a[1].seen - b[1].seen)[0][0]);
+      if (lines.size >= LINES) return false;
+      lines.set(name, { of: box, seen: Date.now(), box: null, phone: null, asked: new Map(), ends: new Set() });
+      return true;
+    }
+  };
+}
+
+function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER, bridge = null, shown = 0 }) {
   if (String(key || '').length < 12) throw new Error('RELAY_KEY must be 12 characters or more');
   const boxes = new Map();                  // id → { asks: [], poll: response | null, seen }
   const open = new Map();                   // request id → { box, done }
@@ -89,6 +170,7 @@ function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER }) {
   }
 
   async function fromPhone(req, res, id, name, url) {
+    if (name === 'line') { res.setHeader('Access-Control-Allow-Origin', '*'); return bridge ? json(res, 200, { udp: shown || bridge.socket.address().port }) : json(res, 404, {}); }
     if (!name.startsWith('api/')) {
       const file = name === '' ? 'index.html' : name === 'l' ? 'link.html' : name;
       if (!/^[a-z0-9_-]+(\.[a-z0-9]+)+$/.test(file) || !fs.existsSync(path.join(web, file))) return send(res, 404, 'text/plain', 'not found');
@@ -105,7 +187,13 @@ function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER }) {
     const b = boxes.get(id);
     if (!b || (!b.poll && Date.now() - b.seen > gone)) return send(res, 503, 'application/json', OFF);
     if (b.asks.length >= WAITING) return json(res, 503, { error: 'تلویزیون سرش شلوغ است، کمی صبر کن' });
-    const body = await read(req, PHONE_BODY);
+    const body = await read(req, PHONE_BODY), query = Object.fromEntries(url.searchParams);
+    if (name === 'api/line') {
+      const line = JSON.parse(body.toString('utf8') || '{}').line;
+      if (!bridge || !LINE.test(line)) return json(res, 404, {});
+      if (!bridge.expect(line, id)) return json(res, 503, {});
+      query.udp = String(shown || bridge.socket.address().port);
+    }
     const ask = crypto.randomBytes(12).toString('hex');
     const late = setTimeout(() => w.done(504, 'application/json', JSON.stringify({ error: 'تلویزیون جواب نداد' })), answer);
     // nobody has come for it: the box went off after its last wait
@@ -118,7 +206,7 @@ function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER }) {
     } };
     open.set(ask, w);
     res.on('close', forget);
-    b.asks.push({ id: ask, method: req.method, path: '/' + name, query: Object.fromEntries(url.searchParams), token: String(req.headers.authorization || '').replace(/^Bearer /, ''), body: body.toString('base64') });
+    b.asks.push({ id: ask, method: req.method, path: '/' + name, query, token: String(req.headers.authorization || '').replace(/^Bearer /, ''), body: body.toString('base64') });
     hand(b);
   }
 
@@ -135,7 +223,7 @@ function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER }) {
   server.keepAliveTimeout = 150000;
   return server;
 }
-module.exports = { createRelay, who };
+module.exports = { createRelay, createBridge, who };
 
 if (require.main === module) {
   // beside this file in the relay's own download, in web/remote in the repository
@@ -144,6 +232,9 @@ if (require.main === module) {
   const fail = (e) => { console.error(e.message); process.exit(1); };
   // the first process of a container is not ended by a signal it does not know
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit(0));
-  try { createRelay({ key: process.env.RELAY_KEY, web }).on('error', fail).listen(port, process.env.HOST, () => console.log(`Kashi relay on port ${port}`)); }
-  catch (e) { fail(e); }
+  const udp = Number(process.env.UDP_PORT) || 0, bridge = udp ? createBridge() : null;
+  try {
+    createRelay({ key: process.env.RELAY_KEY, web, bridge, shown: Number(process.env.UDP_SHOWN) || udp }).on('error', fail).listen(port, process.env.HOST, () => console.log(`Kashi relay on port ${port}`));
+    bridge?.socket.once('error', fail).bind(udp, () => { bridge.socket.off('error', fail); console.log(`and its lines on UDP ${udp}`); });
+  } catch (e) { fail(e); }
 }
