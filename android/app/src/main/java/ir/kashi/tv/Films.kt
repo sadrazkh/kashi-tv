@@ -119,8 +119,12 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         return f to null
     }
 
-    /** The next bytes of it. Those of another place than its end are not taken: [Film.got] tells where it is. */
-    @Synchronized fun piece(f: Film, at: Long, b: ByteArray, n: Int = b.size): String? {
+    /**
+     * The next bytes of it. Those of another place than its end are not taken: [Film.got] tells where it is.
+     * Only this film is held up by the writing: a slow flash must not stop the TV's screen, which reads the list.
+     */
+    fun piece(f: Film, at: Long, b: ByteArray, n: Int = b.size): String? = synchronized(f) { write(f, at, b, n) }
+    private fun write(f: Film, at: Long, b: ByteArray, n: Int): String? {
         f.moved = System.nanoTime()
         if (at != f.got || f.arrived > 0 || n == 0) return null
         if (f.size in 1 until at + n) return "این فایل عوض شده. دوباره از اول بفرست."
@@ -140,9 +144,9 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         return null
     }
 
-    @Synchronized fun arrive(f: Film) {
+    fun arrive(f: Film) {
         runCatching { file(f)?.let { RandomAccessFile(it, "rw").use { r -> r.fd.sync() } } }       // the power may go the next moment
-        f.size = f.got; f.said = ""; f.arrived = maxOf(clock(), 1); kept()
+        synchronized(this) { f.size = f.got; f.said = ""; f.arrived = maxOf(clock(), 1); kept() }
     }
 
     /** The site told more about it: how long it is, and that it is still the same one. */
