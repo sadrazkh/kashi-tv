@@ -202,16 +202,20 @@ async function sendOne(j, file, about, shown, first) {
       await nap(rest);
     }
   };
+  /** An iPhone may take a picked file back while the page rests. */
+  const read = async (from, to) => { try { return await file.slice(from, to).arrayBuffer(); } catch { throw Object.assign(new Refused('گوشی دیگر این فایل را نمی‌دهد. دوباره انتخابش کن.'), { gone: true }); } };
   try {
+    if (about.film) {
+      // a subtitle goes in one piece, and is announced anew with each try: the box forgets it once it has it
+      const all = await read(0, file.size);
+      return await surely(async () => { const { id } = await ask('films/new', { name: file.name, size: file.size, ...about }, 25); go(); await put(`films/piece?id=${encodeURIComponent(id)}&at=0`, all, j); return { id }; });
+    }
     let { id, got } = await surely(() => ask('films/new', { name: shown && j.name || file.name, size: file.size, ...about }, 25));
     if (shown) { j.id = id; j.got = got; drawSending(); }
     await first?.(id);
     let same = 0;
     while (got < file.size) {
-      let piece;
-      // an iPhone may take a picked file back while the page rests
-      try { piece = await file.slice(got, got + (way.away ? 512 * 1024 : 2 * 1024 * 1024)).arrayBuffer(); } catch { throw Object.assign(new Refused('گوشی دیگر این فایل را نمی‌دهد. دوباره انتخابش کن.'), { gone: true }); }
-      const began = performance.now(), r = await surely(() => put(`films/piece?id=${encodeURIComponent(id)}&at=${got}`, piece, j));
+      const piece = await read(got, got + (way.away ? 512 * 1024 : 2 * 1024 * 1024)), began = performance.now(), r = await surely(() => put(`films/piece?id=${encodeURIComponent(id)}&at=${got}`, piece, j));
       if (r.got === got && ++same > 5) throw new Refused('فایل نمی‌رسد. جای خالی تلویزیون را نگاه کن.');
       if (r.got > got) { same = 0; const now = (r.got - got) / Math.max(1, performance.now() - began) * 1000; if (shown) j.rate = j.rate ? j.rate * .8 + now * .2 : now; }
       got = r.got; if (shown) { j.got = got; drawSending(); }

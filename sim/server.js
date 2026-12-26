@@ -132,7 +132,7 @@ function films(what, q, o, body) {
     case 'POST /api/films/new': {
       const name = String(o.name || '').split(/[\\/]/).pop().trim(), of = o.film && shelf.films.find((x) => x.id === o.film);
       if (!name || !Number.isSafeInteger(o.size) || o.size <= 0) return refuse(400, 'این فایل خالی است');
-      if (o.film) { if (!of) return noFilm(); if (kindOf(name) !== 'sub') return refuse(409, 'این فایل زیرنویس نیست'); shelf.sub = { id: crypto.randomBytes(4).toString('hex'), size: o.size, got: 0, subOf: of.id, name }; return { status: 200, out: { id: shelf.sub.id, got: 0 } }; }
+      if (o.film) { if (!of) return noFilm(); if (kindOf(name) !== 'sub' || o.size > PIECE) return refuse(409, 'این فایل زیرنویس نیست'); shelf.sub = { id: crypto.randomBytes(4).toString('hex'), size: o.size, got: 0, subOf: of.id, name }; return { status: 200, out: { id: shelf.sub.id, got: 0 } }; }
       if (!playable(kindOf(name))) return refuse(409, 'این فایل فیلم یا آهنگ نیست');
       const half = shelf.films.find((x) => x.from === 'phone' && x.name === name && x.size === o.size && x.place === (o.place || 'box') && x.state !== 'ready');
       if (half) { half.state = 'coming'; half.last = Date.now(); if (Object.hasOwn(KEEPS, o.keep)) half.keep = o.keep; return { status: 200, out: { id: half.id, got: half.got } }; }
@@ -148,7 +148,7 @@ function films(what, q, o, body) {
       if (Number(q.get('at')) === x.got && x.got + body.length <= x.size && body.length) {
         x.got += body.length; (x.all ||= []).push(body); x.last = Date.now();
         if (x.got === x.size) { x.sum = crypto.createHash('md5').update(Buffer.concat(x.all)).digest('hex'); x.all = null; }
-        if (x.subOf) { if (x.got === x.size) { const of = shelf.films.find((y) => y.id === x.subOf); of.subs++; of.subName = x.name; shelf.changes++; } }
+        if (x.subOf) { if (x.got === x.size) { const of = shelf.films.find((y) => y.id === x.subOf); if (of.subName !== x.name) of.subs++; of.subName = x.name; of.subSum = x.sum; shelf.sub = null; shelf.changes++; } else return refuse(409, 'زیرنویس باید یک‌جا بیاید'); }
         else { x.state = 'coming'; if (x.got === x.size) { x.state = 'ready'; x.added = Date.now(); shelf.changes++; } }
       }
       return { status: 200, out: { got: x.got } };
