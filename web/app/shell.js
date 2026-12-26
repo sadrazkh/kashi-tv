@@ -193,7 +193,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then((r) => {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
-      if (fresh) location.reload();                            // before the hand is on it, not under it
+      if (fresh && !onItsWay()) location.reload();             // before the hand is on it, not under it; nor in the middle of a film it sends
       else if (Date.now() - asked > 3.6e6) { asked = Date.now(); r.update().catch(() => {}); }
     });
   }, () => {});

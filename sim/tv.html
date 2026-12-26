@@ -98,6 +98,7 @@ const send = (o) => fetch('/sim/tv', o && { method: 'POST', body: JSON.stringify
 function symbol(tile) {
   if (tile.kind === 'photos') return 3;
   if (tile.kind === 'link') return 5;
+  if (tile.kind === 'films') return 7;
   return ({ yt: 0, filimo: 1, telewebion: 2 })[tile.target] ?? 6;
 }
 function tileButton(tile, i, theme, focus) {
@@ -117,7 +118,7 @@ function tileButton(tile, i, theme, focus) {
 }
 let last = '';
 function draw(s) {
-  const now = JSON.stringify(s); if (now === last) return; last = now;
+  const now = JSON.stringify({ ...s, films: 0, playing: 0 }); if (now === last) return; last = now;
   const wall = new Date(s.wall + 'Z'), time = wall.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const theme = s.theme ?? 9;
   const layout = [1, 6, 9].includes(theme) ? 'cards' : [3, 4, 8].includes(theme) ? 'list' : 'row';

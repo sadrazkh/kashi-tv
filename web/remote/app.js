@@ -335,6 +335,7 @@ async function chooseTheme(theme) {
 function symbol(t) {
   if (t.kind === 'photos') return 3;
   if (t.kind === 'link') return 5;
+  if (t.kind === 'films') return 7;
   if (/^yt$|youtube|smarttube/i.test(t.target)) return 0;
   if (/filimo/i.test(t.target)) return 1;
   if (/telewebion/i.test(t.target)) return 2;
@@ -347,7 +348,7 @@ function drawTiles() {
   if (now === drawnTiles) return;
   drawnTiles = now;
   $('tiles').replaceChildren(...state.tiles.map((t) => {
-    const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : tell('open', { pkg: t.target })) }, el('span', { textContent: t.label }));
+    const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : t.kind === 'films' ? go('films') : tell('open', { pkg: t.target })) }, el('span', { textContent: t.label }));
     b.dataset.color = t.color;
     const id = symbol(t);
     const img = el('img', { src: 'symbol-' + id + '.png', alt: '' });
@@ -443,9 +444,9 @@ async function putOnHome(a, on, kind = 'app') {
   const rest = state.tiles.filter((t) => t.target !== a.pkg);
   if (on && rest.length >= MAX_TILES) return toast('صفحه پر است. اول یکی را بردار.');
   const used = new Set(rest.map((t) => t.color));
-  const color = Math.max(0, GLAZE.findIndex((_, i) => !used.has(i)));
+  const color = [0, 1, 2, 3, 4, 5].find((i) => !used.has(i)) ?? 0;
   const tiles = on ? [...rest, { kind, label: a.label, target: a.pkg, color }] : rest;
-  if (await tell('tiles', { tiles })) { state.tiles = tiles; drawTiles(); drawApps(); drawPhotos(); }
+  if (await tell('tiles', { tiles })) { state.tiles = tiles; drawTiles(); drawApps(); drawPhotos(); drawFilmsTile(); }
 }
 
 /* ---------- installing ---------- */
@@ -775,15 +776,18 @@ $('hideMore').onclick = () => { localStorage.setItem('kashi-plain', '1'); drawTa
 $('showMore').onclick = () => { localStorage.removeItem('kashi-plain'); drawTabs(); go('more'); };
 
 let tab = 'home';
+/** The long pages need the room of the masthead. */
+const plain = () => tab === 'more' || tab === 'films';
 function go(name) {
-  if (name === 'more' && !settings()) return;
+  if ((name === 'more' && !settings()) || (name === 'films' && !hasFilms())) return;
   if (name !== 'keys') { writing(false); grow(false); }
   if (name !== 'more') for (const i of $('nets').querySelectorAll('input')) i.value = '';     // a password is not left behind
   tab = name;
-  $('masthead').hidden = !state || tab === 'more' || misses >= 2;
-  for (const t of ['home', 'keys', 'more']) $(t).hidden = t !== name;
+  $('masthead').hidden = !state || plain() || misses >= 2;
+  for (const t of ['home', 'keys', 'films', 'more']) $(t).hidden = t !== name;
   for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === name);
   if (name === 'more') loadMore();
+  if (name === 'films') loadFilms();
   showLive();
   if (name === 'keys') look();
 }
@@ -797,6 +801,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
+  otherFilms(); $('filmsTab').hidden = !hasFilms();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets']) $(id).replaceChildren();
   if (state) { drawTheme(); drawTiles(); }
@@ -808,14 +813,14 @@ async function refresh() {
     const next = await ask('state');
     if (asked !== token) return;                         // the answer of the box before this one
     if (revision !== themeRevision) next.theme = state.theme;
-    // the box has a newer page than this one
-    if (!APP && state && state.version !== next.version) return location.reload();
+    // the box has a newer page than this one; what is on its way there goes first
+    if (!APP && state && state.version !== next.version && !onItsWay()) return location.reload();
     state = next;
     misses = 0;
     if (newer()) readClock(sent);
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTiles(); drawMore(); loadApps();
-    drawTabs();
+    drawTabs(); sawFilms();
     // who sent one waits for its «دیدم»
     if (tab === 'more' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();
@@ -828,7 +833,7 @@ async function refresh() {
     $('status').textContent = way.away ? 'به تلویزیون نمی‌رسم. شاید باکس خاموش است یا اینترنت ندارد.' : 'به تلویزیون وصل نیستم. گوشی باید به وای‌فای خانه وصل باشد. اگر وصل است، دوباره QR تلویزیون را اسکن کن.';
   }
   $('status').hidden = !$('status').textContent;
-  $('masthead').hidden = tab === 'more' || misses >= 2;
+  $('masthead').hidden = plain() || misses >= 2;
 }
 
 function show() {
@@ -850,7 +855,7 @@ if (scanned.length === 6) {
   history.replaceState(null, '', location.pathname);
   // the QR of a box this phone is already paired with just opens it
 }
-if (!APP) show();                                        // the app begins in shell.js
-if (!token && scanned) $('phoneName').focus();
+// once films.js is there too; the app begins in shell.js
+if (!APP) document.addEventListener('DOMContentLoaded', () => { show(); if (!token && scanned) $('phoneName').focus(); });
 setInterval(refresh, 2500);
 document.addEventListener('visibilitychange', refresh);

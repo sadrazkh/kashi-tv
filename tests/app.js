@@ -2,7 +2,7 @@
 // The phones' app as it is published (tools/site.js), in a real Chrome, with the real link and two simulators as the boxes:
 //   node tests/app.js <jsQR.js> <kashilink>
 //   node tests/app.js                  without the two: a stand-in for the line, and no camera
-const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
+const { spawn } = require('child_process'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const { browser, check, done, sleep, until } = require('./chrome.js'), { film } = require('./qr.js');
 const { createRelay, createBridge } = require('../relay/server.js'), { site } = require('../tools/site.js');
 const root = path.join(__dirname, '..'), [jsqr, link] = process.argv.slice(2).map((p) => path.resolve(p));
@@ -103,6 +103,14 @@ function serve() {
   await P.js(`go('keys')`); check('the TV shows on it', await P.sees(`!document.getElementById('live').hidden`)); await P.shot('app-live.png');
   await P.js(`go('home')`); await P.press('[data-key=home]');
 
+  // ---- a film goes over the line, in pieces, and on from where it was when the line is gone in the middle
+  const hers = path.join(dir, 'Dar.Barouye.Elly.2009.mkv'), bytes = crypto.randomBytes(7e6), sum = crypto.createHash('md5').update(bytes).digest('hex'), film = async (name) => (await A.tv()).films.find((f) => f.name === name); fs.writeFileSync(hers, bytes);
+  await P.js(`go('films')`); await P.sees(`document.querySelectorAll('#filmList li').length === 4`); check('a film\'s picture comes over the line', await P.sees(`$('filmList').querySelector('img')?.naturalWidth > 0`)); await P.shot('app-films.png');
+  await P.js(`{ const r = way.request.bind(way); window.pieces = []; way.request = async (p, o) => { if (!p.startsWith('films/piece')) return r(p, o); pieces.push(Number(/at=(\\d+)/.exec(p)[1])); if (pieces.length === 2) { const sent = r(p, o); pcs.at(-1).close(); return sent; } return r(p, o); }; }`);
+  await P.files('#filmFiles', [hers]); await P.sees(`!$('newFilm').hidden`); await P.press('#newGo');
+  check('a film is sent over the line, though it broke', await until(async () => (({ state, sum: s }) => state === 'ready' && s === sum)(await film('Dar.Barouye.Elly.2009.mkv') || {}), 40), JSON.stringify([await film('Dar.Barouye.Elly.2009.mkv'), await P.js(`[pieces, jobs.length, !!way.line?.up]`)]));
+  check('and went on where it was', await P.js(`pieces[1] === 2097152 && pieces.slice(2).every((at) => at >= 2097152) && !onItsWay()`), await P.js(`pieces.join()`)); await P.js(`go('home')`); await P.sees(`misses === 0 && way.line?.up`);
+
   // ---- it opens with no internet at all
   const icons = await P.js(`fetch('manifest.json').then((r) => r.json()).then((m) => Promise.all(m.icons.map((i) => fetch(i.src).then((r) => r.blob()).then(createImageBitmap).then((b) => b.width + 'x' + b.height === i.sizes)))).then((a) => a.every(Boolean), String)`);
   check('its icons are there, so that it can be installed', icons === true, icons);
@@ -185,6 +193,7 @@ function serve() {
   }
   await A.stop();
   check('away from home it goes by the relay', await P.sees(`way.away && document.getElementById('lost').hidden && misses === 0`, 25));
+  await P.js(`go('films')`); check('by the relay alone a film can only be fetched by a link', await P.sees(`$('filmFromPhone').hidden && !$('sendNot').hidden && !$('filmByLink').hidden && document.querySelectorAll('#filmList li').length > 3`, 12)); await P.js(`go('home')`);
   await P.js(`press('volup')`); const before = (await A.tv()).volume; await P.js(`press('volup')`); check('and its keys work there', await until(async () => (await A.tv()).volume > before));
 
   // ---- an invitation, for a phone that never saw the TV

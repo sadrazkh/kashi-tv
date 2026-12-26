@@ -84,6 +84,78 @@
     </form>
   </main>
 
+  <main id="films" class="screen" hidden>
+    <section id="playing" hidden>
+      <div><h2 id="playTitle" dir="auto"></h2><span id="playSaid" class="hint" role="status"></span></div>
+      <div id="playLine" dir="ltr"><span id="playAt"></span><input id="playSlide" type="range" min="0" step="1000" aria-label="کجای فیلم"><span id="playLeft"></span></div>
+      <div id="playKeys" dir="ltr">
+        <button id="playBack" aria-label="ده ثانیه عقب"><b>−۱۰</b>ثانیه</button>
+        <button id="playPause" dir="rtl"></button>
+        <button id="playOn" aria-label="ده ثانیه جلو"><b>+۱۰</b>ثانیه</button>
+        <button id="playStop" dir="rtl"><i class="drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg></i>تمام</button>
+      </div>
+      <label>زیرنویس<select id="playSub"></select></label>
+      <label>صدا<select id="playSound"></select></label>
+    </section>
+    <section id="sending" hidden>
+      <h2>این گوشی دارد می‌فرستد</h2>
+      <b id="sendName" dir="auto"></b>
+      <i id="sendMeter" class="meter"><i></i></i>
+      <p id="sendSaid" role="status"></p>
+      <p id="sendMore" class="hint" hidden></p>
+      <p class="need">تا تمام شدنش این صفحه را باز نگه دار و گوشی را قفل نکن.</p>
+      <button id="sendStop" class="small">نگه‌دار</button>
+    </section>
+    <section>
+      <h2>فیلم تازه</h2>
+      <div id="newWays">
+        <button id="filmFromPhone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 16V8M8.5 11 12 7.5 15.5 11"/></svg>از گوشی بفرست</button>
+        <button id="filmByLink"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.3-3.3a4.5 4.5 0 0 0-6.4-6.4L12 5.600M14 10a4.5 4.5 0 0 0-6.4 0l-3.3 3.300a4.5 4.5 0 0 0 6.4 6.400L12 18.4"/></svg>با لینک</button>
+      </div>
+      <input id="filmFiles" type="file" multiple hidden aria-label="فیلم از این گوشی">
+      <p id="sendNot" class="hint" hidden>این گوشی الان از راه رله وصل است و فیلم برای رله بزرگ است. با لینک می‌شود: خود تلویزیون دانلودش می‌کند.</p>
+      <form id="newFilm" novalidate hidden>
+        <p id="newWhat"></p>
+        <label id="filmUrlRow">لینک فیلم، یا صفحه‌ای که لینک دانلود دارد<input id="filmUrl" type="url" dir="ltr" autocomplete="off" placeholder="https://…"></label>
+        <label id="newSubRow">این زیرنویس مال کدام فیلم است؟<select id="newSub"></select></label>
+        <div id="newKeep" role="radiogroup" aria-labelledby="keepAsk">
+          <b id="keepAsk">کی از تلویزیون پاک شود؟</b>
+          <div class="pick wide">
+            <label><input type="radio" name="keep" value="seen"><span>بعد از دیدن</span></label>
+            <label><input type="radio" name="keep" value="2d"><span>۲ روز بعد</span></label>
+            <label><input type="radio" name="keep" value="7d"><span>یک هفته بعد</span></label>
+            <label><input type="radio" name="keep" value="never"><span>خودم پاک می‌کنم</span></label>
+          </div>
+        </div>
+        <div id="newPlace" role="radiogroup" aria-labelledby="placeAsk"><b id="placeAsk">کجا ذخیره شود؟</b><div id="placePick" class="pick"></div></div>
+        <p id="newSaid" class="hint" role="status"></p>
+        <button id="newGo" class="main"></button>
+        <button id="filmCancel" type="button" class="quiet">نمی‌خواهم</button>
+      </form>
+      <div id="choose" hidden>
+        <b>در این صفحه این‌ها بود. کدام؟</b>
+        <div id="chooseList"></div>
+        <button id="chooseCancel" class="quiet">هیچ‌کدام</button>
+      </div>
+    </section>
+    <section>
+      <h2>فیلم‌های تلویزیون</h2>
+      <p id="noFilms" class="hint" hidden>هنوز فیلمی نیست. از گوشی بفرست یا لینکش را بده.</p>
+      <ul id="filmList"></ul>
+    </section>
+    <section>
+      <h2>فایل‌ها</h2>
+      <div id="mayNot" class="need" hidden><p>برای دیدن فلش و حافظه‌ی باکس، تلویزیون یک اجازه می‌خواهد.</p><button id="mayAsk" class="small">اجازه گرفتن روی تلویزیون</button></div>
+      <div id="places"></div>
+      <div id="browser" hidden>
+        <button id="browseUp"><i class="drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg></i><b id="browseAt" dir="auto"></b></button>
+        <p id="noEntries" class="hint">این پوشه خالی است.</p>
+        <ul id="entries"></ul>
+      </div>
+      <button id="filmsTile" class="small">«فیلم‌ها» روی صفحه‌ی تلویزیون</button>
+    </section>
+  </main>
+
   <main id="more" class="screen" hidden>
     <section id="setup"></section>
     <section>
@@ -227,10 +299,12 @@
   <nav>
     <button data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>برنامه‌ها</button>
     <button data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M10 15h4M10 18h1"/></svg>کنترل</button>
+    <button data-tab="films" id="filmsTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9.5" width="18" height="11.5" rx="2"/><path d="M3.4 7.8 19.6 3.500M8.5 3.500l2.2 2.300M13.3 2.300l2.2 2.300M10.3 12.800v5l4.2-2.500z"/></svg><span id="filmsLabel">فیلم</span></button>
     <button data-tab="more" id="moreTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7H3M21 7h-9M3 17h9M19 17h2"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>تنظیمات</button>
   </nav>
 </div>
 <div id="toast" role="alert" hidden></div>
 <script src="app.js"></script>
+<script src="films.js"></script>
 </body>
 </html>

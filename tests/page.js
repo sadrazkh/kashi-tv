@@ -2,7 +2,7 @@
 // The phone's page in a real Chrome, with the simulator as the box and the real relay between them:
 //   node tests/page.js              the checks
 //   node tests/page.js --pictures   and the README's pictures, taken again
-const { spawn } = require('child_process'), fs = require('fs'), path = require('path');
+const { spawn } = require('child_process'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
 const { browser, check, done, sleep, until } = require('./chrome.js');
 const { createRelay } = require('../relay/server.js'), { qr } = require('./qr.js');
 const root = path.join(__dirname, '..'), images = process.argv.includes('--pictures') ? path.join(root, 'docs', 'images') : null;
@@ -13,7 +13,7 @@ const post = (p, o, t) => fetch(BOX + p, { method: 'POST', headers: t ? { Author
 const get = (p, t) => fetch(BOX + p, { headers: { Authorization: 'Bearer ' + t } }).then((r) => r.json());
 const tv = () => fetch(BOX + '/sim/tv').then((r) => r.json());
 
-const kids = []; let relay, chrome;
+const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')); let relay, chrome;
 (async () => {
   kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT, HERE, SITE }, stdio: 'inherit' }));
   chrome = await browser(DEBUG, images);
@@ -51,7 +51,7 @@ const kids = []; let relay, chrome;
   // a box from before 0.4
   await some({ old: true }); await P.sees(`!('clock' in state)`); await P.js(`go('more')`);
   check('an older box keeps them for its owner', !(await get('/api/state', family)).owner && await P.js(`tab === 'more'`));
-  check('and is asked for nothing it does not know', await P.sees(`document.querySelectorAll('#reminders li').length === 1 && document.querySelectorAll('#reminders button').length === 1 && ['clock', 'wifi', 'invite', 'sayAbroad'].every((id) => document.getElementById(id).hidden)`));
+  check('and is asked for nothing it does not know', await P.sees(`document.querySelectorAll('#reminders li').length === 1 && document.querySelectorAll('#reminders button').length === 1 && ['clock', 'wifi', 'invite', 'sayAbroad', 'filmsTab'].every((id) => document.getElementById(id).hidden)`));
   await P.shot('old-settings.png', process.env.SHOTS);
   await P.fill({ say: 'سلام', sayTime: '23:58' }); await P.press('#sayLater'); check('its reminder is for every day', await P.sees(`document.querySelectorAll('#reminders li').length === 2`) && (await P.js(`document.getElementById('reminders').textContent.includes('هر روز')`)) === false);
   await P.fill({ say: 'سلام' }); await P.press('#sayNow'); check('and its message as before', await until(async () => (await tv()).message?.text === 'سلام') && !(await tv()).message.ring);
@@ -262,7 +262,100 @@ const kids = []; let relay, chrome;
   await named('https://example.com/x'); check('any other code leaves the arrows where they are', (await card()).arrows && (await card()).away === 'نمی‌خواهم'); await I.shot('qr-other.png', process.env.SHOTS);
   await I.js(`localStorage.setItem('kashi-plain', '1')`); check('and is not shown where the settings are hidden', await named('https://example.com/y') === null && await named('https://www.youtube.com/x') !== null && await named(ACT) === 'ورود به یوتیوب با این گوشی');
   await I.js(`localStorage.removeItem('kashi-plain'); drawQr(null)`); await set({ still: null });
-  await I.js(`go('more')`); await I.press('#autoUpdate'); check('the nightly update is turned off', await until(async () => (await tv()).autoUpdate === false));
+  // ---- films and files
+  {
+    const film = async (name) => (await tv()).films.find((f) => f.title.includes(name)), change = (title, o) => set({ film: { title, set: o } });
+    const row = (name) => `[...$('filmList').children].find((l) => l.textContent.includes('${name}'))`, text = (e) => I.js(`${e}?.textContent`), shown = (id) => `!$('${id}').hidden`;
+    const button = (name, label) => I.js(`[...${row(name)}.querySelectorAll('button')].find((b) => b.textContent.includes('${label}')).click()`);
+    const pick = (id, value) => I.js(`$('${id}').value = '${value}'; $('${id}').dispatchEvent(new Event('change'))`);
+    await I.js(`go('films')`); check('the films have a tab', await I.sees(`tab === 'films' && document.querySelectorAll('#filmList li').length === 4`));
+    check('one half seen says how much is left', await I.sees(`${row('Matrix')}.textContent.includes('۱ ساعت و ۳۵ دقیقه مانده') && ${row('Matrix')}.textContent.includes('زیرنویس دارد')`), await text(row('Matrix')));
+    check('one that failed says why', /سایت دیگر جواب نمی‌دهد/.test(await text(row('Khane')))); check('one that was seen says that it goes soon', /دیده شده.*به‌زودی پاک می‌شود/.test(await text(row('Bacheha'))));
+    check('a film has its own picture, where there is one', await I.sees(`document.querySelectorAll('#filmList img').length === 1 && ${row('Matrix')}.querySelector('img')`));
+    const part = async () => (await text(row('Shahrzad'))).match(/[۰-۹]+٪/)?.[0]; await I.js(`window.kept = ${row('Shahrzad')}`); const before = await part(); await change('Shahrzad', { got: 1e9 });
+    check('one on its way is seen growing', await until(async () => await part() !== before) && await I.js(`window.kept === ${row('Shahrzad')}`), before);
+    await I.shot('phone-films.png'); await I.shot('films-list.png', process.env.SHOTS);
+
+    await I.press('#filmList .ready .film'); check('a tap plays it from where it was left', await until(async () => (({ playing }) => playing?.title === 'The Matrix (1999)' && playing.at > 40 * 6e4 && playing.at < 43 * 6e4)(await tv())));
+    check('and the phone shows what plays', await I.sees(`${shown('playing')} && $('playTitle').textContent === 'The Matrix (1999)' && $('playAt').textContent.startsWith('۴۱:') && $('playLeft').textContent === '۲:۱۶:۰۰'`), await text(`$('playLine')`));
+    await I.js(`$('films').scrollTo(0, 0)`); await I.shot('phone-film.png'); const at = async () => (await tv()).playing.at / 6e4;
+    await I.press('#playPause'); check('it is held', await until(async () => (await tv()).playing.paused) && /ادامه/.test(await text(`$('playPause')`)));
+    const held = await at(); await I.press('#playBack'); check('ten seconds back', await until(async () => Math.abs(await at() - held + 1 / 6) < .02)); await I.press('#playOn'); check('and on', await until(async () => Math.abs(await at() - held) < .02));
+    await I.js(`{ const s = $('playSlide'); s.value = 60 * 6e4; s.dispatchEvent(new Event('input')); }`); check('a finger on the line shows where that is', await text(`$('playAt')`) === '۱:۰۰:۰۰' && Math.abs(await at() - held) < .02);
+    await I.js(`$('playSlide').dispatchEvent(new Event('change'))`); check('and let go, the film is there', await until(async () => Math.abs(await at() - 60) < .05));
+    check('its subtitles and sounds can be chosen', await I.js(`[...$('playSub').options].map((o) => o.textContent).join() + $('playSound').options.length`) === 'بدون زیرنویس,فارسی,English2');
+    await pick('playSub', 1); await pick('playSound', 1); check('and are', await until(async () => (({ playing }) => playing.sub === 1 && playing.sound === 1)(await tv()))); await pick('playSub', -1); check('also none', await until(async () => (await tv()).playing.sub === -1));
+    await I.press('#playPause'); await until(async () => !(await tv()).playing.paused); await I.press('#playStop'); check('it is stopped, and its place is kept', await I.sees(`$('playing').hidden`) && (await tv()).playing === null && Math.abs((await film('Matrix')).at / 6e4 - 60) < .2);
+    await I.sees(`${row('Matrix')}.textContent.includes('۱ ساعت و ۱۶ دقیقه')`); await button('Matrix', 'از اول'); check('it can be begun again', await until(async () => (await tv()).playing?.at < 8000)); await post('/api/player', { do: 'stop' }, token);
+
+    await I.js(`{ const s = ${row('Matrix')}.querySelector('select'); s.value = 'never'; s.dispatchEvent(new Event('change')); }`); check('when it goes can be changed', await until(async () => (await film('Matrix')).keep === 'never'));
+    await button('Khane', 'دوباره'); check('one that failed is tried again', await until(async () => (await film('Khane')).state === 'coming') && await I.sees(`${row('Khane')}.textContent.includes('دارد دانلود می‌شود')`));
+    await I.js(`window.yes = window.confirm; window.confirm = (q) => { window.asked = q; return false; }`); await button('Khane', 'نمی‌خواهم'); await sleep(300); check('nothing goes without a yes', (await I.js('asked')).includes('Khane') && !!(await film('Khane')));
+    await I.js(`window.confirm = (q) => { window.asked = q; return true; }`); await button('Khane', 'نمی‌خواهم'); check('and with one it is gone', await until(async () => !(await film('Khane'))) && await I.sees(`!${row('Khane')}`));
+
+    // by a link
+    const link1 = async (url) => { await I.press('#filmByLink'); await I.fill({ filmUrl: url }); await I.press('#newGo'); };
+    await I.press('#filmByLink'); check('it is asked when a new one is to go', await I.sees(`${shown('newKeep')} && $('newKeep').querySelectorAll('label').length === 4 && $('newKeep').querySelector(':checked').value === 'seen' && ${shown('filmUrlRow')} && $('newWays').hidden`));
+    check('and where to keep it, with a flash in', await I.js(`[...$('placePick').querySelectorAll('label')].map((l) => l.textContent).join('|')`) === `خود باکس${await I.js(`size(films.places[0].free)`)} جا دارد|فلش SanDisk۱۷٫۲ گیگابایت جا دارد`); await I.shot('phone-film-link.png');
+    await I.fill({ filmUrl: 'https://dl.example/Zire.Derakhtan.Zeytoun.1994.mkv' }); await I.js(`document.querySelector('[name=keep][value="7d"]').click(); document.querySelector('[name=place][value="1A2B-3C4D"]').click()`); await I.press('#newGo');
+    check('a film\'s link is fetched by the box', await until(async () => (({ keep, place, from }) => `${keep} ${place} ${from}` === '7d 1A2B-3C4D link')(await film('Zeytoun') || {})) && await I.sees(`$('newFilm').hidden && ${row('Zeytoun')}`));
+    await change('Zeytoun', { got: 1.1e9 }); check('and is there', await I.sees(`${row('Zeytoun')}.textContent.includes('۷ روز دیگر پاک می‌شود') && ${row('Zeytoun')}.textContent.includes('روی فلش')`), await text(row('Zeytoun')));
+    await link1('dl.example/film/marmoulak.html'); check('a page is answered with its films', await I.sees(`${shown('choose')} && document.querySelectorAll('#chooseList button').length === 3 && $('newFilm').hidden`)); await I.shot('films-choose.png', process.env.SHOTS);
+    await I.press('#chooseList button:nth-child(2)'); check('one of them is taken, to stay as the last one did', await until(async () => (({ name, keep }) => name === 'Marmoulak.2004.720p.mkv' && keep === '7d')(await film('Marmoulak') || {})) && await I.sees(`$('choose').hidden && ${shown('newWays')}`));
+    await link1('https://dl.example/empty'); check('a page without one says so', await I.sees(`$('newSaid').textContent.includes('پیدا نشد') && ${shown('newFilm')} && !$('newGo').disabled`)); await I.press('#filmCancel');
+    await link1('https://youtu.be/abc'); check('a YouTube link is opened on the TV instead', (await I.js('asked')).includes('یوتیوب') && await until(async () => (await tv()).showing === 'https://youtu.be/abc') && await I.sees(`$('newFilm').hidden`)); await post('/api/key', { key: 'home' }, token);
+    await set({ flash: 'read' }); await I.js('loadFilms()'); await I.sees(`!films.places[1].write`); await I.press('#filmByLink'); check('a flash that takes nothing is not offered', await I.js(`$('newPlace').hidden`)); await I.press('#filmCancel'); await set({ flash: true });
+
+    // from this phone. The line breaks twice: once with a piece, once with only its answer
+    const make = (name, bytes) => { const b = crypto.randomBytes(bytes), p = path.join(picked, name); fs.writeFileSync(p, b); return { path: p, sum: crypto.createHash('md5').update(b).digest('hex') }; };
+    const whole = async (name, f) => until(async () => (({ state, sum }) => state === 'ready' && sum === f.sum)(await film(name) || {}), 25);
+    const hers = make('Dar.Barouye.Elly.2009.720p.mkv', 5e6), subs = make('Dar.Barouye.Elly.2009.srt', 4e4), slow = (ms) => I.js(`window.asks ||= way.request; window.pieces = []; way.request = async (p, o) => { if (p.startsWith('films/piece')) { pieces.push(p); await nap(${ms}); } return asks(p, o); }`);
+    await slow(250); await I.files('#filmFiles', [hers.path, subs.path]);
+    check('what was picked is named, and asked about', await I.sees(`$('newWhat').textContent.includes('Dar.Barouye.Elly.2009.720p.mkv') && $('newWhat').querySelector('small').textContent === '۵ مگابایت، با زیرنویس' && $('filmUrlRow').hidden && $('newKeep').querySelector(':checked').value === '7d'`)); await I.shot('films-new.png', process.env.SHOTS);
+    await I.js(`document.querySelector('[name=keep][value=seen]').click()`); await set({ cut: 2 }); await I.press('#newGo');
+    check('it says how far it is, and that the page is to stay open', await I.sees(`${shown('sending')} && $('sendSaid').textContent.includes('٪ از ۵ مگابایت') && $('sending').textContent.includes('باز نگه دار')`)); await I.js(`$('films').scrollTo(0, 0)`); await I.shot('phone-film-sending.png');
+    await I.js(`go('keys')`); check('it goes on under another tab, which says so', await I.sees(`$('filmsLabel').textContent.includes('٪')`)); check('all of it is there, though the line broke', await whole('Elly', hers), JSON.stringify(await film('Elly')));
+    check('its subtitle with it', (({ subs, subName, keep, from }) => `${subs} ${subName} ${keep} ${from}`)(await film('Elly')) === '1 Dar.Barouye.Elly.2009.srt seen phone'); check('and the page is as before', await I.sees(`$('filmsLabel').textContent === 'فیلم' && $('sending').hidden && !onItsWay()`));
+    const two = make('Jodaei.2011.mkv', 9e6); await I.js(`go('films')`); await I.files('#filmFiles', [two.path]); await I.press('#newGo'); await I.sees(`jobs[0]?.got > 0`); await I.press('#sendStop');
+    check('it can be held', await I.sees(`$('sending').hidden && ${row('Jodaei')}?.textContent.includes('نیمه‌کاره مانده')`), await text(row('Jodaei'))); const some1 = (await film('Jodaei')).got; await sleep(600); check('and nothing more goes', (await film('Jodaei')).got === some1 && some1 < 9e6, some1); await I.shot('films-half.png', process.env.SHOTS);
+    await slow(0); await button('Jodaei', 'ادامه‌ی فرستادن'); check('and goes on from there', await whole('Jodaei', two) && Number(/at=(\d+)/.exec(await I.js('pieces[0]'))[1]) >= some1, await I.js('pieces[0]'));
+    const three = make('Barf.2006.mkv', 9e6); await slow(300); await I.files('#filmFiles', [three.path]); await I.press('#newGo'); await I.sees(`jobs[0]?.got > 0`); await I.js(`location.reload()`); await sleep(500); await I.sees(`state?.films`); await I.js(`window.confirm = (q) => { window.asked = q; return true; }; go('films')`); await change('Barf', { last: 0 });
+    check('one left half way says so in a page that knows nothing of it', await I.sees(`${row('Barf')}?.textContent.includes('نیمه‌کاره مانده: ')`)); await slow(0); await button('Barf', 'ادامه‌ی فرستادن'); check('the same file is asked for', await toast('همان فایل')); const left = (await film('Barf')).got;
+    await I.files('#filmFiles', [three.path]); check('and it goes on from there, asking nothing again', left > 0 && await whole('Barf', three) && await I.js('pieces[0]').then((p) => p.endsWith('at=' + left)), left);
+    const alone = make('Barf-fa.srt', 3e4); await I.files('#filmFiles', [alone.path]); check('a subtitle alone is asked its film', await I.sees(`${shown('newSubRow')} && $('newKeep').hidden && [...$('newSub').options].some((o) => o.textContent === 'Barf (2006)')`)); await I.js(`$('newSub').value = [...$('newSub').options].find((o) => o.textContent === 'Barf (2006)').value`); await I.press('#newGo'); check('and goes to it', await until(async () => (await film('Barf')).subs === 1));
+    const paper = make('faktor.pdf', 1e4); await I.files('#filmFiles', [paper.path]); await I.press('#newGo'); check('what is no film is refused in words', await toast('فیلم یا آهنگ نیست') && await I.sees(`!onItsWay()`));
+
+    // the box's own files, and the flash
+    const list = () => I.js(`[...document.querySelectorAll('#entries b')].map((b) => b.textContent).join()`), tapped = (name) => I.js(`[...document.querySelectorAll('#entries .film')].find((b) => b.textContent.includes('${name}')).click()`), gone = (name) => I.js(`[...document.querySelectorAll('#entries li')].find((b) => b.textContent.includes('${name}')).querySelector('.small').click()`);
+    check('the box and the flash say how full they are', await I.sees(`document.querySelectorAll('#places button').length === 2 && $('places').textContent.includes('۱۷٫۲ گیگابایت خالی از ۳۱ گیگابایت')`)); await I.press('#places button:nth-child(2)');
+    check('the flash opens, folders first, and a folder with one film is that film', await until(async () => await list() === 'Aks,Paytakht.S01,faktor.pdf,filimo.apk,Ghahremanan (2010),golha'), await list()); await I.js(`$('browser').scrollIntoView()`); await I.shot('phone-files.png');
+    await tapped('Paytakht'); check('a folder opens', await until(async () => await list() === 'Paytakht · فصل ۱ قسمت ۱,Paytakht · فصل ۱ قسمت ۲') && await text(`$('browseAt')`) === 'Paytakht.S01', await list());
+    await tapped('قسمت ۲'); check('a film in it plays', await until(async () => (await tv()).playing?.title === 'Paytakht · فصل ۱ قسمت ۲')); await I.sees(shown('playing')); await I.press('#playStop'); await I.press('#browseUp');
+    await until(async () => (await list()).startsWith('Aks')); await tapped('Aks'); await until(async () => await list() === 'IMG_0042.jpg,IMG_0043.jpg'); await tapped('0043'); check('a picture is shown', await until(async () => (await tv()).showing === 'IMG_0043.jpg')); await post('/api/key', { key: 'home' }, token);
+    await I.press('#browseUp'); await until(async () => (await list()).startsWith('Aks')); await tapped('filimo'); check('an app is installed', await until(async () => (await tv()).install) && await toast('نصب'));
+    await gone('Paytakht.S01'); check('a folder goes with a question that says all of it', (await I.js('asked')).includes('همه‌ی چیزهایی') && await until(async () => !(await list()).includes('Paytakht')), await list());
+    await I.press('#browseUp'); check('up from the top is the places again', await I.sees(`${shown('places')} && $('browser').hidden`));
+    await set({ flash: 'read' }); await I.js(`browse('1A2B-3C4D', '')`); check('what may not be written on has nothing to delete', await I.sees(`document.querySelectorAll('#entries li').length === 5 && !document.querySelector('#entries .small')`));
+    await set({ flash: false }); await I.js('loadFilms()'); check('a flash that was pulled out closes', await toast('دیگر وصل نیست') && await I.sees(`$('browser').hidden && document.querySelectorAll('#places .place').length === 1`)); await set({ flash: true });
+    await set({ may: false }); await I.js('loadFilms()'); check('without leave there is one button for it', await I.sees(`${shown('mayNot')} && !document.querySelector('#places button')`)); await I.js(`$('mayNot').scrollIntoView()`); await I.shot('films-may.png', process.env.SHOTS); await I.press('#mayAsk'); check('and the TV is asked', await I.sees(`$('mayNot').hidden && document.querySelectorAll('#places button').length === 2`));
+
+    // on the TV's home
+    await I.press('#filmsTile'); check('the films can be put on the TV\'s home', await until(async () => (await tv()).tiles.some((t) => t.kind === 'films')) && await I.sees(`$('filmsTile').getAttribute('aria-pressed') === 'true'`)); await I.js(`go('home')`); await post('/api/key', { key: 'home' }, token); check('with a drawing of their own there', await T.sees(`document.querySelectorAll('#grid button').length === 7 && document.querySelector('#grid [src*="symbol-7"]')?.naturalWidth === 112`)); await T.shot('tv-films-tile.png', process.env.SHOTS); await I.shot('films-tile.png', process.env.SHOTS);
+    await I.js(`[...document.querySelectorAll('.tile')].find((t) => t.textContent.includes('فیلم‌ها')).click()`); check('its tile on the phone is this tab', await I.js(`tab === 'films'`)); await I.press('#filmsTile'); check('and taken off again', await until(async () => !(await tv()).tiles.some((t) => t.kind === 'films')));
+
+    // on small screens, with everything open
+    await post('/api/films/play', { id: (await film('Elly')).id }, token); await I.sees(shown('playing')); await I.js(`browse('1A2B-3C4D', '')`); await I.press('#filmByLink'); await I.sees(`${shown('browser')} && ${shown('newFilm')}`);
+    for (const [w, h] of [[390, 844], [320, 568], [844, 390]]) {
+      await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(200); await I.js(`$('films').scrollTo(0, 0)`); await I.shot(`films-${w}x${h}.png`, process.env.SHOTS);
+      const bad = await I.js(`[...document.querySelectorAll('#films button, #films select, #films input:not([type=radio],[type=file]), #films .pick span, nav button')].filter((b) => b.offsetParent).filter((b) => { const r = b.getBoundingClientRect(); return r.left < -1 || r.right > innerWidth + 1 || r.height < 44 && !b.classList.contains('quiet') || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.id + ' ' + b.textContent.slice(0, 40)).join(' | ')`);
+      check(`nothing of it is cut off or too small on a ${w}×${h} screen`, bad === '' && await I.js(`$('films').scrollWidth <= $('films').clientWidth`), bad);
+    }
+    await I.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }); await I.press('#filmCancel'); await I.press('#playStop'); await I.sees(`$('playing').hidden`); await I.js(`closeBrowser()`);
+  }
+
+  await I.js(`go('more')`); const onHome = async () => (await tv()).tiles.some((t) => t.label === 'VLC'), vlc = () => I.js(`[...$('apps').children].find((l) => l.textContent.includes('VLC')).querySelectorAll('button')[1].click()`);
+  await I.sees(`$('apps').textContent.includes('VLC')`); await vlc(); check('an app is put on the TV\'s home', await until(onHome) && await I.sees(`state.tiles.at(-1).label === 'VLC' && new Set(state.tiles.map((t) => t.color)).size === 5`)); await vlc(); check('and taken off it', await until(async () => !(await onHome())));
+  await I.press('#autoUpdate'); check('the nightly update is turned off', await until(async () => (await tv()).autoUpdate === false));
   await I.js(`document.getElementById('leaving').open = true`);
   await I.press('#leave'); check('the box\'s own home screen is one press away', await until(async () => (await tv()).showing === 'صفحه‌ی خود باکس'));
   await I.press('#tvSettings'); check('so are the TV\'s settings', await until(async () => (await tv()).showing === 'تنظیمات'));
@@ -301,6 +394,8 @@ const kids = []; let relay, chrome;
   await O.press('.tile'); check('a tile opens its app from there', await until(async () => (await tv()).showing === 'YouTube'));
   check('every app is listed there too', await O.sees(`document.querySelectorAll('#allApps button').length > 3`));
   await O.js(`go('keys')`); check('the TV\'s picture goes that far', await O.sees(`!document.getElementById('live').hidden && document.getElementById('live').dataset.drawn > 0`, 12));
+  await O.js(`go('films')`); check('a film cannot be sent by the relay alone, and it says why', await O.sees(`document.querySelectorAll('#filmList li').length > 3 && $('filmFromPhone').hidden && !$('sendNot').hidden`)); await O.shot('films-relay.png', process.env.SHOTS);
+  await O.press('#filmByLink'); await O.fill({ filmUrl: 'https://dl.example/Hamoun.1990.mkv' }); await O.press('#newGo'); check('but a link works from there', await until(async () => (await tv()).films.some((f) => f.title === 'Hamoun (1990)')));
   await O.js(`go('more')`); await O.sees(`document.querySelectorAll('#devices li').length === 2`);
   check('its photos show there', await O.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; }); document.getElementById('photos').scrollIntoView(); 1`) && await O.sees(`document.querySelectorAll('#photos img').length === 1`));
   check('sending a file is not offered there', await O.js(`document.getElementById('fromPhone').hidden`));
@@ -324,4 +419,4 @@ const kids = []; let relay, chrome;
   check('the TV\'s six figures do not pair from outside', (await fetch(at2 + 'api/pair', { method: 'POST', body: JSON.stringify({ code: six, name: 'x' }) })).status === 403); await post('/api/key', { key: 'back' }, token);
   await I.press('#awayOff'); check('the relay is left', await I.sees(`!state.away.url && !document.getElementById('awayForm').hidden`));
 })().catch((e) => check('the run finished', false, e.stack))
-  .finally(() => done('Page', () => { kids.forEach((k) => k.kill()); chrome?.close(); relay?.closeAllConnections(); relay?.close(); }));
+  .finally(() => done('Page', () => { kids.forEach((k) => k.kill()); chrome?.close(); relay?.closeAllConnections(); relay?.close(); fs.rmSync(picked, { recursive: true, force: true }); }));

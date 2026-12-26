@@ -22,6 +22,8 @@ const box = {
   field: null, qr: null, still: null, tapped: null, all: false, autoUpdate: true, version: '0.4.0', changed: 1,
   old: false,                                              // a box from before 0.3: no clock, no Wi-Fi, an owner, the picture in JSON
   deaf: false,                                             // nothing can be shown over what the TV plays
+  flash: true, may: true,                                  // a flash drive is in; Kashi may look into it and into the box
+  cut: 0,                                                  // how many of the next pieces of a film are lost on their way
   slow: 0, zone: Intl.DateTimeFormat().resolvedOptions().timeZone,                    // the clock: how far it is from the right time, in ms
   wifi: { wired: true, on: true, ssid: '', can: 'list', nets: [{ ssid: 'Khaneh', level: 4, lock: true, known: true }, { ssid: 'Mehman 5G', level: 3, lock: true, known: false }, { ssid: 'Cafe Bagh', level: 2, lock: false, known: false }, { ssid: 'TP-LINK_7A21', level: 1, lock: true, known: false }] }
 };
@@ -55,6 +57,144 @@ setInterval(() => {
   const r = box.reminders.find((x) => x.time === time && !x.shown);
   if (r && !box.message) remind(r);
 }, 250).unref();
+
+/* ---------- films and files ---------- */
+const GB = 1e9, KEEPS = { seen: 18e5, '2d': 2 * 864e5, '7d': 7 * 864e5, never: 0 }, PIECE = 4 * 1024 * 1024;
+const KINDS = { video: 'mkv mp4 avi mov webm m4v ts mpg mpeg wmv flv 3gp vob', sound: 'mp3 m4a flac ogg wav aac opus', picture: 'jpg jpeg png webp gif bmp', app: 'apk', sub: 'srt vtt ass ssa sub' };
+const kindOf = (name) => { const end = name.split('.').pop().toLowerCase(); return Object.keys(KINDS).find((k) => KINDS[k].split(' ').includes(end)) || 'other'; };
+/** A name for people: The.Matrix.1999.1080p.mkv is The Matrix (1999). */
+function titleOf(name) {
+  const t = name.replace(/\.\w{2,4}$/, '').replace(/[._]+/g, ' ').trim(), part = /^(.*?)\s*s(\d+) ?e(\d+)/i.exec(t), year = /^(.+?)\s*\(?((?:19|20)\d\d)\b/.exec(t);
+  return part ? `${part[1]} · فصل ${Number(part[2]).toLocaleString('fa')} قسمت ${Number(part[3]).toLocaleString('fa')}` : year ? `${year[1]} (${year[2]})` : t.replace(/\s*\b(1080p|720p|480p|bluray|web-?dl)\b.*$/i, '');
+}
+let born = 0;                                              // the newest is first in the list
+const film = (o) => ({ began: ++born, id: crypto.randomBytes(4).toString('hex'), title: titleOf(o.name), size: 0, got: o.size || 0, state: 'ready', said: '', from: 'link', keep: 'seen', at: 0, length: 0, seen: false, place: 'box', kind: kindOf(o.name), subs: 0, added: Date.now(), ...o });
+const shelf = {
+  films: [
+    film({ name: 'The.Matrix.1999.1080p.BluRay.mkv', size: 2.1 * GB, at: 41 * 6e4, length: 136 * 6e4, subs: 1, still: true, began: -1 }),
+    film({ name: 'Shahrzad.S01E04.720p.mkv', size: 1.4 * GB, got: 0.3 * GB, state: 'coming', keep: '2d', speed: 6e6, began: 0 }),
+    film({ name: 'Khane.Doost.Kojast.1987.mp4', size: 0.9 * GB, got: 0.2 * GB, state: 'stopped', said: 'سایت دیگر جواب نمی‌دهد', keep: '7d', began: -2 }),
+    film({ name: 'Bacheha-ye.Aseman.1997.mp4', size: 0.7 * GB, at: 88 * 6e4, length: 89 * 6e4, seen: Date.now(), began: -3 })
+  ],
+  playing: null, changes: 1,
+  flash: { 'Paytakht.S01': { 'Paytakht.S01E01.mkv': 0.5 * GB, 'Paytakht.S01E02.mkv': 0.5 * GB }, 'Ghahremanan.2010': { 'Ghahremanan.2010.720p.mkv': 0.8 * GB }, 'Aks': { 'IMG_0042.jpg': 3e6, 'IMG_0043.jpg': 4e6 }, 'golha.mp3': 9e6, 'filimo.apk': 4e7, 'faktor.pdf': 2e5 },
+  box: { 'Download': { 'telewebion.apk': 3e7 }, 'Movies': {} }
+};
+const placeList = () => [
+  { id: 'box', name: 'حافظه‌ی باکس', free: Math.round(9.4 * GB - shelf.films.filter((f) => f.place === 'box').reduce((n, f) => n + f.got, 0)), total: 25 * GB, write: true, box: true },
+  ...(box.flash ? [{ id: '1A2B-3C4D', name: 'فلش SanDisk', free: Math.round(17.2 * GB), total: 31 * GB, write: box.flash !== 'read', box: false }] : [])
+];
+const untilOf = (f) => (f.state !== 'ready' || f.keep === 'never' ? null : f.keep === 'seen' ? (f.seen ? f.seen + KEEPS.seen : null) : f.added + KEEPS[f.keep]);
+/** As time goes by: what is coming in grows, what plays goes on, and what had its day is gone. */
+function live() {
+  const t = Date.now(), dt = t - (shelf.then || t); shelf.then = t;
+  for (const f of shelf.films) if (f.state === 'coming' && f.from === 'phone' && t - f.last > 12000) { f.state = 'waiting'; shelf.changes++; }
+  for (const f of shelf.films) if (f.state === 'coming' && f.speed) { f.got = Math.min(f.size, Math.round(f.got + f.speed * dt / 1000)); if (f.got === f.size) { f.state = 'ready'; f.added = t; shelf.changes++; } }
+  const p = shelf.playing;
+  if (p && !p.paused) { p.at = Math.min(p.length, p.at + dt); note(p); if (p.at >= p.length) shelf.playing = null; }
+  const left = shelf.films.filter((f) => !(untilOf(f) < t && untilOf(f)) || p?.id === f.id); if (left.length !== shelf.films.length) { shelf.films = left; shelf.changes++; }
+}
+/** How far it was seen is kept with it. */
+function note(p) { const f = shelf.films.find((x) => x.id === p.id); if (f) { f.at = p.at; f.length = p.length; if (!f.seen && p.at >= p.length * .93) { f.seen = Date.now(); shelf.changes++; } } }
+setInterval(live, 250).unref();
+const nowPlaying = () => shelf.playing && Object.fromEntries(['id', 'title', 'at', 'length', 'paused', 'waiting', 'subs', 'sub', 'sounds', 'sound'].map((k) => [k, shelf.playing[k]]));
+const noFilm = () => refuse(404, 'این فیلم دیگر نیست');
+/** The folder or file at this path, or undefined. */
+const inside = (place, at) => (at ? at.split('/') : []).reduce((d, n) => (d && typeof d === 'object' && Object.hasOwn(d, n) ? d[n] : undefined), place === 'box' ? shelf.box : box.flash && place === '1A2B-3C4D' ? shelf.flash : undefined);
+const playable = (kind) => ['video', 'sound'].includes(kind);
+function entries(dir, at) {
+  return Object.entries(dir).map(([name, x]) => {
+    const path = at ? at + '/' + name : name, only = typeof x === 'object' && Object.keys(x).length === 1 && kindOf(Object.keys(x)[0]) === 'video' && Object.keys(x)[0];
+    if (only) return { name: only, title: titleOf(only), path: path + '/' + only, dir: false, kind: 'video', size: x[only] };
+    return typeof x === 'object' ? { name, title: name, path, dir: true, kind: 'folder', size: 0 } : { name, title: playable(kindOf(name)) ? titleOf(name) : name, path, dir: false, kind: kindOf(name), size: x };
+  }).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
+}
+function play(title, id = '', from = 0, length = 95 * 6e4) {
+  box.message = null; box.showing = null;
+  shelf.playing = { id, title, at: from, length, paused: false, waiting: false, subs: id || /Paytakht/.test(title) ? ['فارسی', 'English'] : [], sub: id ? 0 : -1, sounds: id ? ['English', 'فارسی (دوبله)'] : ['English'], sound: 0 };
+  return OK;
+}
+function films(what, q, o, body) {
+  const f = shelf.films.find((x) => x.id === (o.id ?? q.get('id'))), place = o.place === undefined || o.place === '' ? placeList()[0] : placeList().find((p) => p.id === o.place), p = shelf.playing;
+  const misplaced = () => (!Object.hasOwn(KEEPS, o.keep) ? refuse(400, 'درخواست خوانا نبود') : !place ? refuse(409, 'این فلش دیگر وصل نیست') : !place.write ? refuse(409, 'روی این فلش نمی‌شود چیزی گذاشت') : null);
+  switch (what) {
+    case 'GET /api/films': return { status: 200, out: { may: box.may, places: placeList(), playing: nowPlaying(), films: [...shelf.films].sort((a, b) => b.began - a.began).map((x) => ({ ...Object.fromEntries(['id', 'title', 'name', 'size', 'got', 'state', 'said', 'from', 'keep', 'at', 'length', 'place', 'kind', 'subs'].map((k) => [k, x[k]])), seen: !!x.seen, until: untilOf(x) })) } };
+    case 'POST /api/films/link': {
+      if (!goodLink(o.url)) return refuse(400, 'این لینک باز نمی‌شود');
+      if (/^https?:\/\/((www|m|music)\.)?(youtube\.com|youtu\.be)(\/|$)/i.test(o.url)) return refuse(409, 'فیلم یوتیوب دانلود نمی‌شود. در خود یوتیوب بازش کن.');
+      if (misplaced()) return misplaced();
+      const url = new URL(o.url), name = decodeURIComponent(url.pathname.split('/').pop());
+      if (/empty/.test(name)) return refuse(409, 'در این صفحه فیلمی پیدا نشد');
+      if (!playable(kindOf(name))) return { status: 200, out: { choose: ['1080p', '720p', '480p'].map((r) => ({ url: `${url.origin}/dl/Marmoulak.2004.${r}.mkv`, name: `Marmoulak.2004.${r}.mkv` })) } };
+      const n = film({ name, size: 1.1 * GB, got: 0, state: 'coming', keep: o.keep, place: place.id, speed: 4e7, url: o.url }); shelf.films.push(n); shelf.changes++;
+      return { status: 200, out: { id: n.id } };
+    }
+    case 'POST /api/films/new': {
+      const name = String(o.name || '').split(/[\\/]/).pop().trim(), of = o.film && shelf.films.find((x) => x.id === o.film);
+      if (!name || !Number.isSafeInteger(o.size) || o.size <= 0) return refuse(400, 'این فایل خالی است');
+      if (o.film) { if (!of) return noFilm(); if (kindOf(name) !== 'sub') return refuse(409, 'این فایل زیرنویس نیست'); shelf.sub = { id: crypto.randomBytes(4).toString('hex'), size: o.size, got: 0, subOf: of.id, name }; return { status: 200, out: { id: shelf.sub.id, got: 0 } }; }
+      if (!playable(kindOf(name))) return refuse(409, 'این فایل فیلم یا آهنگ نیست');
+      const half = shelf.films.find((x) => x.from === 'phone' && x.name === name && x.size === o.size && x.place === (o.place || 'box') && x.state !== 'ready');
+      if (half) { half.state = 'coming'; half.last = Date.now(); if (Object.hasOwn(KEEPS, o.keep)) half.keep = o.keep; return { status: 200, out: { id: half.id, got: half.got } }; }
+      if (misplaced()) return misplaced();
+      if (o.size > place.free) return refuse(409, 'جا نیست. اول چند فیلم را پاک کن.');
+      const n = film({ name, size: o.size, got: 0, state: 'coming', from: 'phone', keep: o.keep, place: place.id, last: Date.now() }); shelf.films.push(n); shelf.changes++;
+      return { status: 200, out: { id: n.id, got: 0 } };
+    }
+    case 'POST /api/films/piece': {
+      const x = shelf.sub?.id === q.get('id') ? shelf.sub : f?.from === 'phone' && f;
+      if (!x) return noFilm();
+      if (body.length > PIECE) return refuse(413, 'too large');
+      if (Number(q.get('at')) === x.got && x.got + body.length <= x.size && body.length) {
+        x.got += body.length; (x.all ||= []).push(body); x.last = Date.now();
+        if (x.got === x.size) { x.sum = crypto.createHash('md5').update(Buffer.concat(x.all)).digest('hex'); x.all = null; }
+        if (x.subOf) { if (x.got === x.size) { const of = shelf.films.find((y) => y.id === x.subOf); of.subs++; of.subName = x.name; shelf.changes++; } }
+        else { x.state = 'coming'; if (x.got === x.size) { x.state = 'ready'; x.added = Date.now(); shelf.changes++; } }
+      }
+      return { status: 200, out: { got: x.got } };
+    }
+    case 'POST /api/films/again': if (!f) return noFilm(); if (f.from !== 'link' || f.state !== 'stopped') return refuse(409, 'این فیلم نایستاده'); Object.assign(f, { state: 'coming', said: '', speed: 2e7 }); shelf.changes++; return OK;
+    case 'POST /api/films/keep': if (!f) return noFilm(); if (!Object.hasOwn(KEEPS, o.keep)) return refuse(400, 'درخواست خوانا نبود'); f.keep = o.keep; if (o.keep === 'seen' && f.seen) f.seen = Date.now(); shelf.changes++; return OK;
+    case 'POST /api/films/remove': if (!f) return noFilm(); if (p?.id === f.id) shelf.playing = null; shelf.films = shelf.films.filter((x) => x !== f); shelf.changes++; return OK;
+    case 'GET /api/films/picture': return f?.still || (q.get('path') && /E01/.test(q.get('path')) && inside(q.get('place'), q.get('path'))) ? { status: 200, type: 'image/jpeg', raw: fs.readFileSync(path.join(__dirname, '../tests/photo.jpg')) } : refuse(404, 'تصویر ندارد');
+    case 'POST /api/films/play': {
+      if (o.url !== undefined) return goodLink(o.url) ? play(titleOf(new URL(o.url).pathname.split('/').pop())) : refuse(400, 'این لینک باز نمی‌شود');
+      if (o.id !== undefined) return !f ? noFilm() : f.state !== 'ready' ? refuse(409, 'این فیلم هنوز کامل نرسیده') : play(f.title, f.id, o.start || f.seen ? 0 : f.at, f.length || undefined);
+      const size = inside(o.place, o.path), name = String(o.path || '').split('/').pop(), kind = kindOf(name);
+      if (typeof size !== 'number') return refuse(404, 'این فایل دیگر نیست');
+      if (playable(kind)) return play(titleOf(name));
+      if (kind === 'picture') { box.showing = name; return OK; }
+      if (kind === 'app') { box.install = 'روی تلویزیون «نصب» را بزن'; return OK; }
+      return refuse(409, 'کاشی این فایل را باز نمی‌کند');
+    }
+    case 'POST /api/player': {
+      if (!p) return refuse(409, 'چیزی پخش نمی‌شود');
+      const go = (ms) => { p.at = Math.max(0, Math.min(p.length, ms)); note(p); return OK; };
+      switch (o.do) {
+        case 'play': p.paused = false; return OK;
+        case 'pause': p.paused = true; return OK;
+        case 'stop': shelf.playing = null; return OK;
+        case 'seek': return Number.isFinite(o.to) ? go(o.to) : refuse(400, 'درخواست خوانا نبود');
+        case 'by': return Number.isFinite(o.ms) ? go(p.at + o.ms) : refuse(400, 'درخواست خوانا نبود');
+        case 'sub': if (!Number.isInteger(o.n) || o.n < -1 || o.n >= p.subs.length) return refuse(400, 'درخواست خوانا نبود'); p.sub = o.n; return OK;
+        case 'sound': if (!Number.isInteger(o.n) || o.n < 0 || o.n >= p.sounds.length) return refuse(400, 'درخواست خوانا نبود'); p.sound = o.n; return OK;
+      }
+      return refuse(400, 'درخواست خوانا نبود');
+    }
+    case 'GET /api/files': {
+      if (!box.may) return refuse(409, 'کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد');
+      const at = q.get('path') || '', dir = inside(q.get('place'), at);
+      return dir && typeof dir === 'object' ? { status: 200, out: { path: at, write: placeList().find((x) => x.id === q.get('place')).write, entries: entries(dir, at) } } : refuse(404, 'این پوشه دیگر نیست');
+    }
+    case 'POST /api/files/remove': {
+      const at = String(o.path || '').split('/'), name = at.pop(), dir = inside(o.place, at.join('/'));
+      if (!box.may || !name || !dir || !Object.hasOwn(dir, name)) return refuse(404, 'این فایل دیگر نیست');
+      if (!placeList().find((x) => x.id === o.place).write) return refuse(409, 'این باکس اجازه نمی‌دهد از روی فلش پاک شود');
+      delete dir[name]; return OK;
+    }
+  }
+  return null;
+}
 
 const goodLink = (u) => /^https?:\/\/[^\s/]+\S*$/i.test(u || '');
 const goodStep = (s) => ['vpn', 'photos'].includes(s.kind) || (s.kind === 'link' ? goodLink(s.value) : ['app', 'message'].includes(s.kind) && !!s.value);
@@ -96,7 +236,7 @@ const OK = { status: 200, out: { ok: true } };
 /** One request, from the home network or from the relay. */
 async function answer(method, url, token, body) {
   let o = {};
-  if (method === 'POST' && !['/api/photo', '/api/install/file'].includes(url.pathname)) try { o = JSON.parse(body.toString('utf8') || '{}'); } catch { return refuse(400, 'درخواست خوانا نبود'); }
+  if (method === 'POST' && !['/api/photo', '/api/install/file', '/api/films/piece'].includes(url.pathname)) try { o = JSON.parse(body.toString('utf8') || '{}'); } catch { return refuse(400, 'درخواست خوانا نبود'); }
   return api(method, url, token, o, body);
 }
 
@@ -124,7 +264,7 @@ async function api(method, url, token, o, body) {
   const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (box.old && !me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), version: box.version, autoUpdate: box.autoUpdate, app: { url: process.env.SITE || '', here: process.env.HERE || '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, away: { url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
+    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() } }), version: box.version, autoUpdate: box.autoUpdate, app: { url: process.env.SITE || '', here: process.env.HERE || '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, away: { url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
     case 'GET /api/icon': { const i = icon(url.searchParams.get('pkg')); return i ? { status: 200, type: 'image/svg+xml', raw: i } : refuse(404, 'آیکون پیدا نشد'); }
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
@@ -148,11 +288,11 @@ async function api(method, url, token, o, body) {
       box.theme = o.theme;
       return OK;
     case 'POST /api/tiles':
-      if (!Array.isArray(o.tiles) || o.tiles.length > 5) return refuse(400, 'حداکثر 5 کاشی، هر کدام با نام');
+      if (!Array.isArray(o.tiles) || o.tiles.length > 5 || !o.tiles.every((t) => ['app', 'link', 'photos', ...(box.old ? [] : ['films'])].includes(t.kind) && t.label && t.target)) return refuse(400, 'حداکثر 5 کاشی، هر کدام با نام');
       box.tiles = o.tiles;
       box.focus = Math.min(box.focus, tiles().length + 1);
       return OK;
-    case 'POST /api/setup': if (o.what === 'auto') { box.keys = box.home = box.setup = true; return OK; } box.showing = { leave: 'صفحه‌ی خود باکس', remove: 'حذف کاشی؟', wifi: 'تنظیمات وای‌فای', clock: 'تنظیمات ساعت' }[o.what] || 'تنظیمات'; if (o.what === 'keys' || o.what === 'home') box[o.what] = true; return OK;
+    case 'POST /api/setup': if (o.what === 'auto') { box.keys = box.home = box.setup = true; return OK; } box.showing = { leave: 'صفحه‌ی خود باکس', remove: 'حذف کاشی؟', wifi: 'تنظیمات وای‌فای', clock: 'تنظیمات ساعت', files: 'اجازه‌ی فایل‌ها' }[o.what] || 'تنظیمات'; if (o.what === 'keys' || o.what === 'home') box[o.what] = true; if (o.what === 'files') box.may = true; return OK;
     case 'GET /api/devices': return { status: 200, out: { devices: box.phones.map(({ id, name, owner }) => ({ id, name, ...(box.old && { owner }), me: id === me.id })) } };
     case 'POST /api/devices/remove': { const n = box.phones.length; box.phones = box.phones.filter((p) => p.id !== o.id || p.id === me.id); return n > box.phones.length ? OK : refuse(409, 'این گوشی را نمی‌شود حذف کرد'); }
     case 'POST /api/install': if (!goodLink(o.url)) return refuse(400, 'این نشانی فایل نیست'); box.install = 'روی تلویزیون «نصب» را بزن'; return OK;
@@ -183,6 +323,7 @@ async function api(method, url, token, o, body) {
       box.relay = r; away(r); return OK;
     }
   }
+  if (!box.old && /^\/api\/(films|files|player)(\/|$)/.test(url.pathname)) { live(); return films(what, url.searchParams, o, body) || refuse(404, 'پیدا نشد'); }
   if (!box.old) switch (what) {
     case 'POST /api/invite': { const code = crypto.randomBytes(16).toString('hex'); box.invites.push({ code, until: Date.now() + 864e5 }); return { status: 200, out: { code } }; }
     case 'POST /api/reminders/now': { const r = box.reminders.find((x) => x.id === o.id); return !r ? refuse(404, 'این یادآور دیگر نیست') : remind(r) ? OK : refuse(409, UNSEEN); }
@@ -274,12 +415,14 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/sim/icon') return send(200, 'image/svg+xml', icon(url.searchParams.get('pkg')) || '');
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup']) if (k in o) box[k] = o[k]; for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing']) if (k in o) box[k] = o[k]; if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
         if (o.clock) box.slow += Date.parse(wall().slice(0, 11) + o.clock + 'Z') - Date.parse(wall() + 'Z'); }                    // «07:45»: what it shows from now on
       const { code, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate, slow, zone } = box;
-      return send(200, 'application/json', JSON.stringify({ code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid }));
+      return send(200, 'application/json', JSON.stringify({ code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing }));
     }
     if (url.pathname.startsWith('/api/')) {
+      // a line that breaks: once before the piece was taken, once when only the answer was still missing
+      if (url.pathname === '/api/films/piece' && box.cut > 0) { if (--box.cut % 2 === 0) await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body); return req.socket.destroy(); }
       const r = (req.headers['x-far'] && onlyAtHome(url.pathname, body)) || await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body);
       return send(r.status, r.type || 'application/json', r.raw || JSON.stringify(r.out));
     }
