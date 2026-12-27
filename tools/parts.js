@@ -6,8 +6,8 @@
 //   node tools/parts.js --strict   the same, and something newer is an error: a tag's build (build.yml)
 //   node tools/parts.js --take     moves every part to its newest version
 //
-// parts.properties: "vpn=v1.50.0" is the tag the submodule vpn stands on. "vpn.hold=v1.51.0 <why>" passes that one
-// version over, not the ones after it. A tag with a "-" is a beta and is never offered.
+// parts.properties: "vpn=v1.50.0" is the tag the submodule vpn stands on. "vpn.hold=v1.51.0 <why>" stays on it
+// until something newer than v1.51.0 is out. A tag with a "-" is a beta and is never offered.
 const fs = require('fs'), path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -80,14 +80,14 @@ function main() {
 
   const late = [];
   for (const p of all.filter(p => p.tags)) {
-    const finals = [...p.tags.keys()].filter(t => order(t) && !t.includes('-') && t !== p.hold).sort((a, b) => newer(a, b) ? -1 : 1);
+    const finals = [...p.tags.keys()].filter(t => order(t) && !t.includes('-') && (!p.hold || newer(t, p.hold))).sort((a, b) => newer(a, b) ? -1 : 1);
     p.to = finals.length && newer(finals[0], p.tag) ? finals[0] : p.tag;
     if (TAKE) { take(p); continue; }
     if (!p.tags.has(p.tag)) say('error', `${p.dir}: parts.properties says ${p.tag}, and ${p.url} has no such tag`);
     else if (p.tags.get(p.tag) !== p.commit) say('error', `${p.dir}: parts.properties says ${p.tag} (${p.tags.get(p.tag).slice(0, 9)}), and the submodule stands on ${p.commit.slice(0, 9)}. Both are set right by: node tools/parts.js --take`);
-    else if (p.to === p.tag) say('', `${p.dir} ${p.tag}: the newest`);
+    else if (p.to === p.tag) say('', `${p.dir} ${p.tag}: ${p.hold && newer(p.hold, p.tag) ? 'stays' : 'the newest'}`);
     else late.push(p);
-    if (p.hold && newer(p.hold, p.tag)) say('notice', `${p.dir} ${p.hold} is passed over: ${p.why}`);
+    if (p.hold && newer(p.hold, p.tag)) say('notice', `${p.dir} ${p.hold} is held back: ${p.why}`);
   }
   if (late.length) say(STRICT ? 'error' : 'warning', late.map(p => `${p.dir}: ${p.to} is out, and Kashi has ${p.tag}. ${p.url.replace(/\.git$/, '')}/compare/${p.tag}...${p.to}`).join('\n')
     + (STRICT ? '\nNothing is published. ' : '\nBefore the next tag: ') + 'node tools/parts.js --take, commit, push, and tag again once that build is green (docs/parts.md)');

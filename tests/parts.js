@@ -69,10 +69,11 @@ test('another commit than the file\'s tag is an error on a branch too, and --tak
   assert.ok(k.run('--take').ok); assert.equal(k.stands(), 'v1.1.0'); assert.ok(k.run('--strict').ok);
 });
 
-test('a version that is held back is passed over, the next one is not', (t) => {
-  const k = made(t, ['v1.0.0', 'v1.1.0'], 'v1.0.0');
+test('a version is held back until a newer one is out', (t) => {
+  // v1.0.5, between the two, is not asked for either: whoever went back chose where to
+  const k = made(t, ['v1.0.0', 'v1.0.5', 'v1.1.0'], 'v1.0.0');
   k.write('vpn=v1.0.0\nvpn.hold=v1.1.0 does not connect\n');
-  const r = k.run('--strict'); assert.ok(r.ok, r.out); assert.match(r.out, /v1\.1\.0 is passed over: does not connect/);
+  const r = k.run('--strict'); assert.ok(r.ok, r.out); assert.match(r.out, /v1\.1\.0 is held back: does not connect/);
   assert.ok(k.run('--take').ok); assert.equal(k.stands(), 'v1.0.0');
   k.release('v1.1.1');
   assert.ok(!k.run('--strict').ok);

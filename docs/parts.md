@@ -63,6 +63,6 @@ vpn.hold=v1.51.1 does not connect on Android 9
 
 </div>
 
-بعد `git add vpn parts.properties` و commit. فقط همان یک نسخه رد می‌شود: نسخه‌ی بعدی که بیاید، چک دوباره خبر می‌دهد و `--take` این خط را برمی‌دارد.
+بعد `git add vpn parts.properties` و commit. چک تا آمدن نسخه‌ای تازه‌تر از آن ساکت می‌ماند؛ بعد دوباره خبر می‌دهد و `--take` این خط را برمی‌دارد.
 
 </div>
