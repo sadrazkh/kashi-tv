@@ -78,6 +78,13 @@ class FolderTest {
         assertEquals(listOf("e2.srt"), Folder.subs(series[0].file).map { it.name })
     }
 
+    @Test fun whatAndroidMadeIsSeenOnceSomethingIsInIt() {
+        for (d in listOf("Alarms", "Podcasts", "Movies/.thumbnails", "Mine", "Series/Music")) File(root, d).mkdirs()
+        put("DCIM/a.jpg")
+        assertEquals(listOf("DCIM", "Mine", "Series"), Folder.list(root, "")!!.map { it.path })
+        assertEquals("further in, a folder is what somebody made", listOf("Series/Music"), Folder.list(root, "Series")!!.map { it.path })
+    }
+
     @Test fun nothingOutside() {
         put("a.mkv"); put("Android/data/secret"); File(tmp.root, "outside").writeText("x")
         for (p in listOf("../outside", "..", "a/../../outside", "Android/data/secret", "Android", "nothing")) { assertNull(p, Folder.find(root, p)); assertNotNull(p, Folder.remove(root, p)) }

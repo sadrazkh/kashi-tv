@@ -28,6 +28,8 @@ const began = Date.now(), results = [];
 const keep = (line) => { results.push(`${line}   [${Math.round((Date.now() - began) / 1000)} s]`); fs.writeFileSync(path.join(shots, `${sdk}-result.txt`), results.join('\n') + '\n'); };
 const check = (what, ok, more = '') => { keep(`${ok ? 'pass' : 'FAIL'}  ${what}${ok ? '' : '  ' + more}`); console.log(`${ok ? 'pass' : 'FAIL'}  ${what}${ok ? '' : '  ' + String(more).slice(0, 600)}`); if (!ok) { failed++; console.log(`::error title=Android ${sdk}::${what} ${String(more).slice(0, 600).replace(/\n/g, ' ')}`); } return ok; };
 const shot = (name) => quiet(() => fs.writeFileSync(path.join(shots, `${sdk}-${String(++n).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })));
+/** The same by the clock: [until] looks so and so often, which takes long where each look does. */
+async function within(f, seconds) { const end = Date.now() + seconds * 1000; for (;;) { try { const v = await f(); if (v) return v; } catch (e) { } if (Date.now() > end) return null; await sleep(500); } }
 async function until(f, seconds = 20) { for (let i = 0; i < seconds * 2; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(500); } return null; }
 
 let token = null;
@@ -465,13 +467,13 @@ const socks = net.createServer((c) => {
   await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
   const on = await ask('films/play', { id: sent1.id }); check('the phone plays it over another app', on.status === 200 && await until(() => top().startsWith(PKG)), JSON.stringify(on) + top());
   const p1 = await until(async () => { const p = await playing(); return p && p.at > 1500 && !p.waiting && p; }, 30); check('it runs', p1 && p1.length > 85000 && p1.length < 95000, JSON.stringify(p1 || await playing()) + quiet(() => sh('logcat -d -s Player ExoPlayerImplInternal').slice(-500)));
-  check('both sounds can be heard, AC3 too, and it has the subtitle', p1 && p1.sounds.length === 2 && p1.sound === 0 && p1.subs.length === 1 && p1.sub === 0, JSON.stringify(p1));
+  check('of its two sounds the Persian one is heard, which is AC3, and it has the subtitle', p1 && p1.sounds.length === 2 && p1.sounds[p1.sound] === 'فارسی' && p1.subs.length === 1 && p1.sub === 0, JSON.stringify(p1));
   await sleep(1500); shot('film');
-  await ask('key', { key: 'ok' }); const p2 = await until(async () => { const p = await playing(); return p?.paused && p; }, 5); check('OK stops it', p2, JSON.stringify(await playing())); shot('film-paused');
+  await ask('key', { key: 'ok' }); const p2 = await until(async () => { const p = await playing(); return p?.paused && p; }, 5); check('OK stops it', p2, JSON.stringify(await playing())); await sleep(700); shot('film-paused');
   await ask('key', { key: 'right' }); await sleep(900); const p3 = await playing(); check('right goes on ten seconds', p3 && p2 && Math.abs(p3.at - p2.at - 10000) < 1500, `${p2?.at} → ${p3?.at}`);
   await ask('key', { key: 'down' }); await sleep(900); shot('film-menu'); await ask('key', { key: 'back' }); await sleep(500); check('its choices open and close', !!(await playing()));
-  await ask('player', { do: 'sound', n: 1 }); await ask('player', { do: 'sub', n: -1 }); await ask('player', { do: 'seek', to: 40000 }); await ask('key', { key: 'play' });
-  const p4 = await until(async () => { const p = await playing(); return p && !p.paused && p.at > 40500 && p.at < 60000 && p; }, 15); check('the phone chooses sound, subtitle and place', p4 && p4.sound === 1 && p4.sub === -1, JSON.stringify(p4 || await playing()));
+  const english = p1 ? 1 - p1.sound : 0; await ask('player', { do: 'sound', n: english }); await ask('player', { do: 'sub', n: -1 }); await ask('player', { do: 'seek', to: 40000 }); await ask('key', { key: 'play' });
+  const p4 = await until(async () => { const p = await playing(); return p && !p.paused && p.at > 40500 && p.at < 60000 && p; }, 15); check('the phone chooses sound, subtitle and place', p4 && p4.sound === english && p4.sub === -1, JSON.stringify(p4 || await playing()));
   await ask('message', { text: 'شام حاضر است' }); const p5 = await until(async () => { const p = await playing(); return p?.paused && p; }, 8); check('it waits under a message', p5 && (await screen()).text.includes('شام'), JSON.stringify(await playing()));
   await ask('key', { key: 'ok' }); check('and goes on after it', await until(async () => { const p = await playing(); return p && !p.paused && p.at > p5?.at; }, 10), JSON.stringify(await playing()));
   await ask('key', { key: 'back' }); check('Back ends it', await until(async () => !(await playing()), 5)); const left = await film(sent1.id); check('and it knows where it was', left.at > 40000 && !left.seen && left.until === null, JSON.stringify(left));
@@ -490,9 +492,9 @@ const socks = net.createServer((c) => {
   const uuid = disk && await until(volume, 40);
   if (!uuid) check('Android makes itself a flash', false, sh('sm list-volumes all'));
   else {
-    const vol = sh('sm list-volumes public').match(/public:\S+/)[0], at = `/mnt/media_rw/${uuid}`;
+    const vol = sh('sm list-volumes public').match(/public:\S+/)[0], at = `/storage/${uuid}`;
     adb('push', path.join(__dirname, 'film.mkv'), '/data/local/tmp/film.mkv');
-    note('the flash: ' + quiet(() => sh(`su 0 sh -c 'mkdir -p ${at}/Series ${at}/Old && cp /data/local/tmp/film.mkv ${at}/Series/S01E02.mkv && cp /data/local/tmp/film.mkv ${at}/Series/S01E10.mkv && cp /data/local/tmp/film.mkv ${at}/Old/Old.Film.1979.avi.mkv && echo x > ${at}/note.txt && ls ${at}' 2>&1`)).replace(/\s+/g, ' '));
+    note('the flash: ' + sh(`(mkdir -p ${at}/Series ${at}/Old && cp /data/local/tmp/film.mkv ${at}/Series/S01E02.mkv && cp /data/local/tmp/film.mkv ${at}/Series/S01E10.mkv && cp /data/local/tmp/film.mkv ${at}/Old/Old.Film.1979.avi.mkv && echo x > ${at}/note.txt; ls ${at}) 2>&1`).replace(/\s+/g, ' '));
     await ask('key', { key: 'home' }); sh(`sm unmount ${vol}`); check('a flash pulled out is gone', await until(async () => (await ask('films')).places.length === 1, 15));
     await sleep(1000); sh(`sm mount ${vol}`);
     const seenFlash = await until(async () => { const t = (await screen()).text; return t.includes('Old Film (1979)') && t; }, 25); check('plugged in, its films are on the TV by themselves', seenFlash && seenFlash.includes('Series') && !seenFlash.includes('Android'), (await screen()).text); shot('flash');
@@ -615,38 +617,62 @@ const socks = net.createServer((c) => {
   }
   await sleep(1500); shot('after-restart');
 
-  // ---- its Wi-Fi: set by a phone, gone back to without the cable, and the first one of a box that is on nothing
-  const cable = (on) => quiet(() => sh(`su 0 ip link set eth0 ${on ? 'up' : 'down'}`)), nets = () => ask('wifi', null, BOX, token, 40).catch(() => ({}));
-  const radio = () => quiet(() => sh('dumpsys wifi | head -3')).split('\n')[0].trim(), HOME_NET = 'AndroidWifi', tail = () => quiet(() => sh('logcat -d -s Wifi Hotspot ShellKeys').slice(-600));
-  const w1 = await until(async () => { const w = await nets(); return w.can === 'list' && w.nets.some((x) => x.ssid === HOME_NET) && w; }, 60); check('the nets around are seen', w1, JSON.stringify(await nets()) + radio());
-  check('its first use of a Wi-Fi is by a cable', w1?.wired === true, JSON.stringify(w1));
+  // ---- its Wi-Fi: set by a phone, gone back to by itself, and the first one of a box that is on nothing
+  // Android 9 and 11 are on a Wi-Fi here and on no cable; Android 14 is on a cable that nobody can pull out, so what comes without one is not seen there
+  const nets = () => ask('wifi', null, BOX, token, 40).catch(() => ({})), HOME_NET = 'AndroidWifi', bare = async () => (await screen()).text.replace(/[\u2066-\u2069]/g, '');
+  const radio = () => ' ' + quiet(() => sh('dumpsys wifi | head -1')) + quiet(() => sh('logcat -d -s Wifi Hotspot WifiShell').slice(-500));
+  const w1 = await within(async () => { const w = await nets(); return w.nets?.some((x) => x.ssid === HOME_NET) && w; }, 60); check('the nets around are seen', w1, JSON.stringify(await nets()) + radio());
+  const wired = w1?.wired; note(`the restarted box is on ${wired ? 'a cable' : `"${w1?.ssid}"`}`);
+  if (sdk === 30 && !wired) {
+    // the start took the box's own ADB away: this is a box that was never set up, which asks on the TV, once
+    for (const m of quiet(() => sh('cmd wifi list-networks')).matchAll(/^(\d+)\s+AndroidWifi/gm)) quiet(() => sh('cmd wifi forget-network ' + m[1]));
+    check('a box can be without any net', await within(async () => !(await nets()).ssid, 30), JSON.stringify(await nets())); await kashi();
+    const joining = ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60).catch((e) => ({ status: 0, error: String(e) }));
+    const question = await within(async () => { const t = (await screen()).text; return /suggested/i.test(t) && t; }, 30); if (question) { shot('wifi-allow'); await tap(/^allow$/i); }
+    const j = await joining; note(`without the automatic set-up: ${j.status} ${j.error || ''}, ${question ? 'asked on the TV' : 'no question on the TV'}`);
+    check('without the automatic set-up one "Allow" is enough', j.status === 200 || await within(async () => (await nets()).ssid === HOME_NET, 40), JSON.stringify([j, await nets()]) + radio());
+  }
+  if (sdk < 34) {
+    adb('reverse', 'tcp:5555', 'tcp:5555');                // as on a box whose ADB over the network is on: that stays on
+    for (let i = 0; i < 5 && forgets && !(await state()).realKeys; i++) { if (/USB debugging/i.test((await screen()).text)) await tap(/^(OK|ALLOW)$/i); await sleep(3000); }
+    check('its own ADB line is back', await within(async () => (await state()).realKeys, 40), quiet(() => sh('logcat -d -s ShellKeys').slice(-300)));
+  }
+
   await ask('key', { key: 'home' }); await tap(/کنترل با گوشی/); await tap(/^تنظیم وای‌فای$/);
-  const seen1 = await until(async () => { const t = (await screen()).text; return t.includes(HOME_NET) && t; }, 40); check('the TV lists them for its remote', seen1 && seen1.includes('وای‌فای خانه کدام است'), (await screen()).text); shot('wifi-remote');
+  const seen1 = await within(async () => { const t = await bare(); return t.includes(HOME_NET) && t; }, 40); check('the TV lists them for its remote', seen1 && seen1.includes('وای‌فای خانه کدام است'), await bare()); shot('wifi-remote');
   await tap(/^یکی دیگر، اسمش را می‌نویسم$/); await sleep(1500); shot('wifi-keys');
   for (const k of ['right', 'ok', 'down', 'ok']) { await ask('key', { key: k }); await sleep(400); }
-  const typed = (await screen()).text; check('its keyboard writes with the arrows', /[a-z]▏/.test(typed.replace(/[\u2066-\u2069]/g, '')), typed); shot('wifi-typed');
+  const typed = await bare(); check('its keyboard writes with the arrows', /[a-z]▏/.test(typed), typed); shot('wifi-typed');
   await ask('key', { key: 'back' }); await sleep(800); await ask('key', { key: 'back' }); await ask('key', { key: 'home' });
-  const j1 = await ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60), w2 = await nets(); check('a phone puts it on one, beside the cable', j1.status === 200 && w2.ssid === HOME_NET && w2.given?.[0] === HOME_NET, JSON.stringify([j1, w2]) + tail());
+  const j1 = await ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60), w2 = await nets(); check('a phone puts it on one', j1.status === 200 && w2.ssid === HOME_NET && w2.given?.[0] === HOME_NET, JSON.stringify([j1, w2]) + radio());
   await ask('wifi', { ssid: 'Casa Abuela', pass: '87654321', later: true }); const w3 = await nets(); check('one is kept for later', w3.given?.join() === 'Casa Abuela,' + HOME_NET && w3.ssid === HOME_NET, JSON.stringify(w3));
   await ask('wifi/forget', { ssid: 'Casa Abuela' }); check('and forgotten', (await nets()).given?.join() === HOME_NET);
-  sh('svc wifi disable'); await sleep(3000); cable(false); const cut = Date.now();
-  check('with the cable gone and its Wi-Fi off it is back on it by itself', await until(async () => { const w = await nets(); return !w.wired && w.ssid === HOME_NET; }, 120), JSON.stringify(await nets()) + radio() + tail()); note(`back on its Wi-Fi after ${Math.round((Date.now() - cut) / 1000)} s; ${radio()}`);
-  check('and the phones are told to where', await until(async () => (await state()).app?.all?.length > 0, 20), JSON.stringify((await state()).app));
-  const no = await ask('wifi/forget', { ssid: HOME_NET }, BOX, token, 30); check('the one it lives on is not forgotten', no.status === 409, JSON.stringify(no));
-  cable(true); await until(async () => (await nets()).wired, 40); const f1 = await ask('wifi/forget', { ssid: HOME_NET }, BOX, token, 30); check('beside the cable it can be', f1.status === 200, JSON.stringify(f1)); cable(false);
-  await until(async () => !(await state()).app?.all?.length, 40); await ask('key', { key: 'home' }); await tap(/کنترل با گوشی/); await until(async () => (await screen()).text.includes('به شبکه وصل نیست'), 20); shot('no-network'); await tap(/^تنظیم وای‌فای$/);
-  const bare = async () => (await screen()).text.replace(/[\u2066-\u2069]/g, ''), offered = () => until(async () => { const t = await bare(); return (/8767/.test(t) || t.includes('از این راه نشد')) && t; }, 90);
-  const first1 = await offered(); shot('wifi-own'); note('the first Wi-Fi: ' + String(first1 || await bare()).slice(0, 200) + ' ' + tail().slice(-200));
-  check('a box on nothing offers a phone a way in, or says that it cannot', first1);
-  await tap(/^با هات‌اسپات گوشی$/); check('the phone\'s own net is a way too', await until(async () => /Kashi-\d{4}/.test(await bare()), 40), await bare()); shot('wifi-hotspot');
-  if (/8767/.test(first1 || '')) {
-    await tap(/^با وای‌فای موقت تلویزیون$/); const again1 = await offered() || ''; check('and back', /8767/.test(again1), again1 || await bare());
-    adb('forward', 'tcp:18768', 'tcp:8767'); const door = async (p, o) => (await fetch('http://127.0.0.1:18768' + p, { method: 'POST', body: JSON.stringify(o), signal: AbortSignal.timeout(8000) })).json(), code = latin(again1.match(/کد: ([۰-۹ ]+)/)?.[1] || '').replace(/ /g, '');
-    check('its page asks for the code on the TV', (await door('/look', { code: '000000' })).code === true); const l = await door('/look', { code }); check('and lists the nets with it', l.nets?.some((x) => x.ssid === HOME_NET), JSON.stringify(l) + again1);
-    check('it takes one', (await door('/join', { code, ssid: HOME_NET, pass: '' })).ok === true); await sleep(4000); shot('wifi-joining');
-    check('and the box goes there', await until(async () => (await nets()).ssid === HOME_NET, 90), JSON.stringify(await nets()) + tail());
+  const forget = () => ask('wifi/forget', { ssid: HOME_NET }, BOX, token, 30);
+  if (wired) { const f = await forget(), w = await nets(); check('beside the cable the one it is on may be forgotten too', f.status === 200 && w.given.length === 0 && w.wired, JSON.stringify([f, w])); }
+  else {
+    const no = await forget(); check('the one it lives on is not forgotten', no.status === 409, JSON.stringify(no));
+    // it is only looked at, not asked: a phone that asks for the nets turns the Wi-Fi on
+    const on = () => quiet(() => sh('settings get global wifi_on')) !== '0', address = async () => (await state()).app?.all?.length > 0;
+    sh('svc wifi disable'); await sleep(3000); const off = !on(), cut = Date.now();
+    check('its Wi-Fi off, it is back on it by itself', off && await within(async () => on() && await address(), 100), `${off} ${on()} ` + JSON.stringify(await nets()) + radio()); note(`back on its Wi-Fi after ${Math.round((Date.now() - cut) / 1000)} s`);
+    check('on the same one', await within(async () => (await nets()).ssid === HOME_NET, 20), JSON.stringify(await nets()));
+
+    // on nothing, and nothing it knows
+    sh('svc wifi disable'); await sleep(3000); const gone = await forget(); check('off it, it can be forgotten', gone.status === 200, JSON.stringify(gone));
+    await ask('key', { key: 'home' }); await tap(/کنترل با گوشی/); check('the TV says that it is on no net', await within(async () => (await bare()).includes('به شبکه وصل نیست'), 20), await bare()); shot('no-network'); await tap(/^تنظیم وای‌فای$/);
+    const offered = () => within(async () => { const t = await bare(); return (/8767/.test(t) || t.includes('از این راه نشد') || t.includes('از اینجا نشد')) && t; }, 80);
+    const first1 = await offered(); shot('wifi-own'); note('the first Wi-Fi: ' + String(first1 || await bare()).slice(0, 260)); if (!/8767/.test(first1 || '')) note(radio().slice(-300));
+    check('a box on nothing offers a phone a way in, or says that it cannot', first1, await bare() + radio());
+    await tap(/^با هات‌اسپات گوشی$/); check('the phone\'s own net is a way too', await within(async () => /Kashi-\d{4}/.test(await bare()), 40), await bare()); shot('wifi-hotspot');
+    if (/8767/.test(first1 || '')) {
+      await tap(/^با وای‌فای موقت تلویزیون$/); const again1 = await offered() || ''; check('and back', /8767/.test(again1), again1 || await bare());
+      adb('forward', 'tcp:18768', 'tcp:8767'); const door = async (p, o) => (await fetch('http://127.0.0.1:18768' + p, { method: 'POST', body: JSON.stringify(o), signal: AbortSignal.timeout(8000) })).json(), code = latin(again1.match(/کد: ([۰-۹ ]+)/)?.[1] || '').replace(/ /g, '');
+      check('its page asks for the code on the TV', (await door('/look', { code: '000000' })).code === true); const l = await door('/look', { code }); check('and lists the nets with it', l.nets?.some((x) => x.ssid === HOME_NET), JSON.stringify(l) + again1);
+      check('it takes one', (await door('/join', { code, ssid: HOME_NET, pass: '' })).ok === true); await sleep(4000); shot('wifi-joining');
+      check('and the box goes there', await within(async () => (await nets()).ssid === HOME_NET, 90), JSON.stringify(await nets()) + radio());
+    } else { await ask('key', { key: 'home' }); const j = await ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60); check('and a phone that reaches it still can put it on one', j.status === 200, JSON.stringify(j) + radio()); }
   }
-  await ask('key', { key: 'home' }); cable(true); check('and with the cable all is as before', await until(async () => (await nets()).wired, 40));
+  await ask('key', { key: 'home' });
 })().catch((e) => { check('the run finished', false, e.stack); shot('stopped'); })
   .finally(() => {
     const crash = quiet(() => adb('logcat', '-b', 'crash', '-d')).split('\n').filter((l) => /AndroidRuntime|libc|DEBUG/.test(l)).join('\n');

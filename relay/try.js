@@ -60,6 +60,12 @@ const nothing = () => !fs.existsSync(HOME) && !UNITS.some((u) => fs.existsSync(`
   && sh('docker ps -aq --filter label=com.docker.compose.project=kashi-relay; docker volume ls -q --filter label=com.docker.compose.project=kashi-relay') === '';
 
 (async () => {
+  // GitHub's machines are not all alike: one that has a program of its own there says nothing about the relay, and it is not ours to stop
+  if (!free()) {
+    const by = sh(`ss -ltnup '( sport = :80 or sport = :443 )'`), unit = by.match(/\(\("([^"]+)"/)?.[1];
+    check('ports 80 and 443 are free on this machine, so that the relay can be tried', false, by + '\n' + sh(`systemctl cat ${unit} | grep -v '^#' | head -n 15`));
+    return;
+  }
   // ---- what is wrong is said before anything is done
   const other = http.createServer().listen(80); await sleep(300);
   let r = start(NAME); check('a taken port is told of, and by whom', !r.ok && /دست برنامه‌ی دیگری است: \S/.test(r.said) && !fs.existsSync(HOME), r.said);

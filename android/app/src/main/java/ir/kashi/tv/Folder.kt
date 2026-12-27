@@ -11,6 +11,10 @@ object Folder {
     private val HIDDEN = setOf("android", "lost.dir", "system volume information", "\$recycle.bin", "found.000")
     private fun shows(f: File) = !f.name.startsWith(".") && f.name.lowercase() !in HIDDEN
 
+    /** Android 11 and newer make these on every flash they meet. While there is nothing in one, it only stands before the films. */
+    private val MADE = setOf("alarms", "audiobooks", "dcim", "documents", "download", "movies", "music", "notifications", "pictures", "podcasts", "recordings", "ringtones")
+    private fun empty(f: File) = f.name.lowercase() in MADE && f.isDirectory && f.listFiles()?.none(::shows) == true
+
     /** Null: outside [root], or not there. */
     fun find(root: File, path: String): File? {
         val f = try { File(root, path).canonicalFile } catch (e: IOException) { return null }
@@ -25,8 +29,9 @@ object Folder {
     fun list(root: File, path: String): List<Entry>? {
         val dir = find(root, path)?.takeIf { it.isDirectory } ?: return null
         val all = dir.listFiles() ?: return null
+        val top = dir == root.canonicalFile
         var looks = 150                                  // each is a wait for a slow flash
-        return all.filter(::shows).map { f ->
+        return all.filter { shows(it) && !(top && empty(it)) }.map { f ->
             if (!f.isDirectory) entry(root, f)
             else (if (looks-- > 0) onlyFilm(f) else null)?.let { entry(root, it) } ?: Entry(f, pathOf(root, f), Names.FOLDER, f.name, 0)
         }.sortedWith(compareBy<Entry> { RANK.indexOf(it.kind) }.thenBy(Names.ORDER) { it.title })

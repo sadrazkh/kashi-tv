@@ -89,11 +89,13 @@ class Link(private val ctx: Context) {
 
         /** The address the phones reach this box at: its Wi-Fi's or cable's, never the VPN's own. */
         fun homeAddress(): String? = homeAddresses().firstOrNull()
+        /** The net of a SIM card: no phone comes to the box by that. */
+        private val MOBILE = Regex("^(v4-)?(rmnet|ccmni|pdp|wwan|radio)")
 
         /** All of them, that one first: with both a cable and Wi-Fi the box has two. */
         fun homeAddresses(): List<String> = runCatching {
             NetworkInterface.getNetworkInterfaces().toList()
-                .filter { it.isUp && !it.isLoopback && !it.isPointToPoint && !it.name.startsWith("tun") }
+                .filter { it.isUp && !it.isLoopback && !it.isPointToPoint && !it.name.startsWith("tun") && !MOBILE.containsMatchIn(it.name) }
                 .sortedBy { if (it.name.startsWith("eth")) 0 else if (it.name.startsWith("wlan")) 1 else 2 }
                 .flatMap { it.inetAddresses.toList() }
                 .filter { it is Inet4Address && it.isSiteLocalAddress }.mapNotNull { it.hostAddress }
