@@ -241,6 +241,18 @@ class FetchTest {
         assertEquals(0L, fetch.work()); assertArrayEquals(film, films.file(g)!!.readBytes())
     }
 
+    @Test fun aFolderThatWentIsMadeAgain() = with { site, films, fetch ->
+        val f = films.find(fetch.begin(site.at("/f/The.Film.2020.mkv"), Films.SEEN, "box").getString("id"))!!
+        films.file(f)!!.parentFile!!.deleteRecursively()
+        assertEquals(0L, fetch.work()); assertArrayEquals(film, films.file(f)!!.readBytes())
+        // in the middle of it: no film with a hole, and the next try begins at its first byte
+        val g = films.find(fetch.begin(site.at("/f/The.Film.2020.mkv?again"), Films.SEEN, "box").getString("id"))!!
+        site.breaks = true; fetch.work(); site.breaks = false; assertTrue(g.got > 0)
+        films.file(g)!!.parentFile!!.deleteRecursively()
+        fetch.work(); assertEquals(Films.STOPPED, g.state); assertFalse(films.file(g)!!.exists())
+        films.go(g); assertEquals(0L, g.got); assertEquals(0L, fetch.work()); assertArrayEquals(film, films.file(g)!!.readBytes())
+    }
+
     @Test fun pagesAndRefusals() = with { site, films, fetch ->
         val choose = fetch.begin(site.at("/page.html"), Films.SEEN, "box").getJSONArray("choose")
         assertEquals(listOf(site.at("/f/The.Film.2020.mkv?a=1&b=2") to "The.Film.2020.mkv", "http://x.ir/S01E01.mp4" to "S01E01.mp4"), (0 until choose.length()).map { choose.getJSONObject(it).let { o -> o.getString("url") to o.getString("name") } })

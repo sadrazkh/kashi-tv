@@ -7,6 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.SecureRandom
+import java.util.logging.Logger
 
 /**
  * The films that came by Kashi, from a phone or from a link, and when each goes again. Only these ever
@@ -104,10 +105,10 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     @Synchronized fun add(name: String, size: Long, from: String, url: String, keep: String, place: String): Pair<Film?, String?> {
         val called = Names.safe(name)
         if (keep !in KEEPS) return null to "نگفتی کی پاک شود"
-        val home = home(place) ?: return null to "این فلش دیگر وصل نیست"
+        val home = home(place) ?: return null to if (place == BOX) "حافظه‌ی باکس هنوز آماده نیست. کمی بعد دوباره بزن." else "این فلش دیگر وصل نیست"
         // the same again goes on where it was left
         all.firstOrNull { it.from == from && it.arrived == 0L && it.place == place && if (from == LINK) it.url == url else it.name == called && it.size == size }?.let { f ->
-            f.keep = keep; f.said = ""; kept()
+            f.keep = keep; go(f)
             return f to null
         }
         if (all.size >= MAX) return null to "فهرست پر است. اول چند تا را پاک کن."
@@ -130,9 +131,11 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         if (f.size in 1 until at + n) return "این فایل عوض شده. دوباره از اول بفرست."
         val file = file(f) ?: return "فلش جدا شد"
         try {
+            if (at == 0L) file.parentFile?.mkdirs()             // somebody may have taken its folder away
             RandomAccessFile(file, "rw").use { it.seek(at); it.write(b, 0, n) }
         } catch (e: IOException) {
             val m = e.message.orEmpty()
+            Logger.getLogger("Films").warning("${f.id} at $at: $m")
             return when {
                 "EFBIG" in m || "too large" in m -> "این فلش فایل بزرگ‌تر از ۴ گیگ نمی‌گیرد. روی خود باکس بگذارش."
                 "ENOSPC" in m || "No space" in m -> "جا تمام شد. چیزی را پاک کن و دوباره بزن."
@@ -164,7 +167,8 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     @Synchronized fun again(f: Film) { file(f)?.delete(); f.got = 0 }
 
     @Synchronized fun stop(f: Film, why: String) { if (f in all) { f.said = why; kept() } }
-    @Synchronized fun go(f: Film) { f.said = ""; kept() }
+    /** Once more, with what is really there of it. */
+    @Synchronized fun go(f: Film) { file(f)?.let { f.got = minOf(f.got, it.length()) }; f.said = ""; kept() }
     @Synchronized fun next(): Film? = all.firstOrNull { it.from == LINK && it.arrived == 0L && it.said.isEmpty() && home(it.place) != null }
 
     @Synchronized fun keep(f: Film, keep: String): Boolean {

@@ -1,0 +1,49 @@
+name: relay
+
+# The relay as a person gets it, started on a machine of GitHub's. Called by build.yml, up to three times: some of these
+# machines hold port 443 for a program of their own, which is not ours to stop, and then another machine tries.
+on:
+  workflow_call:
+    inputs:
+      tried: { type: string, default: '' }
+      last: { type: boolean, default: false }
+    outputs:
+      tried: { value: '${{ jobs.try.outputs.tried }}' }
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      # "yes" of a job that failed goes nowhere: the ones after it do not run
+      tried: ${{ inputs.tried || steps.free.outputs.free }}
+    steps:
+      - name: Whether it can be tried here
+        id: free
+        if: inputs.tried != 'yes'
+        run: |
+          by=$(sudo ss -Hltnup '( sport = :80 or sport = :443 )')
+          if [ -z "$by" ]; then echo "free=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "${{ inputs.last }}" = true ]; then echo "::error title=Relay::no machine had ports 80 and 443 free: $by"; exit 1; fi
+          echo "::warning title=Relay::another machine tries it, this one uses the port itself: $by"
+      - uses: actions/checkout@v4
+        if: steps.free.outputs.free == 'yes'
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        if: steps.free.outputs.free == 'yes'
+        with: { name: kashi-relay }
+      # as with the libraries: Docker Hub may fail for a moment
+      - name: Fetch the images
+        if: steps.free.outputs.free == 'yes'
+        run: |
+          unzip -q kashi-relay.zip -d images
+          for i in $(sed -n 's/^ *image: *//p' images/kashi-relay/docker-compose.yml); do
+            for wait in 10 40 0; do docker pull -q "$i" && break; sleep "$wait"; done
+          done
+      # sudo keeps nothing of the run's own, and the script speaks in annotations only there
+      - name: Start it, both ways
+        if: steps.free.outputs.free == 'yes'
+        run: sudo env GITHUB_ACTIONS=true "$(command -v node)" relay/try.js kashi-relay.zip

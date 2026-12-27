@@ -24,6 +24,8 @@ class Places(private val ctx: Context, private val shell: ShellKeys) {
     }
 
     private val storage = ctx.getSystemService(StorageManager::class.java)
+    /** The box's own, as it was last seen. */
+    private var own: Place? = null
     val now = MutableStateFlow(look())
 
     fun find(id: String): Place? = now.value.firstOrNull { it.id == id }
@@ -36,8 +38,7 @@ class Places(private val ctx: Context, private val shell: ShellKeys) {
     }
 
     private fun look(): List<Place> {
-        val own = ctx.getExternalFilesDirs(null).filterNotNull()
-        val places = own.mapNotNull { d ->
+        val places = ctx.getExternalFilesDirs(null).filterNotNull().mapNotNull { d ->
             val root = File(d.path.substringBefore("/Android/data/"))
             if (Environment.getExternalStorageState(d) != Environment.MEDIA_MOUNTED) return@mapNotNull null
             val v = storage.getStorageVolume(d)
@@ -48,8 +49,9 @@ class Places(private val ctx: Context, private val shell: ShellKeys) {
             val root = v.directory ?: continue
             if (!v.isPrimary && v.state == Environment.MEDIA_MOUNTED && places.none { it.root == root }) places += Place(root.name, nameOf(v), root, null)
         }
-        // without a storage of its own yet, as in the first seconds of a start
-        if (places.none { it.box }) places.add(0, Place(Films.BOX, "حافظه‌ی باکس", Environment.getExternalStorageDirectory(), File(ctx.filesDir, FILMS)))
+        // Android may leave its own storage out for a moment, as while a flash goes: the films have not moved for that.
+        // Until it is there for the first time, in the first seconds of a start, nothing can be kept: a second folder would part a film in two
+        places.firstOrNull { it.box }?.let { own = it } ?: places.add(0, own ?: Place(Films.BOX, "حافظه‌ی باکس", Environment.getExternalStorageDirectory(), null))
         val same = places.groupingBy { it.name }.eachCount()
         var n = 0
         return places.distinctBy { it.id }.sortedByDescending { it.box }.map { if (same[it.name] == 1) it else Place(it.id, "${it.name} ${Names.digits(++n)}", it.root, it.films) }

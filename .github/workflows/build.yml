@@ -197,25 +197,17 @@ jobs:
         with: { name: kashi-relay, path: out, if-no-files-found: error }
 
   # That download on a server of its own, as a person starts it: with Docker, and without it.
-  relay:
+  relay-1:
     needs: page
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
-        with: { name: kashi-relay }
-      # as with the libraries: Docker Hub may fail for a moment
-      - name: Fetch the images
-        run: |
-          unzip -q kashi-relay.zip -d images
-          for i in $(sed -n 's/^ *image: *//p' images/kashi-relay/docker-compose.yml); do
-            for wait in 10 40 0; do docker pull -q "$i" && break; sleep "$wait"; done
-          done
-      # sudo keeps nothing of the run's own, and the script speaks in annotations only there
-      - name: Start it, both ways
-        run: sudo env GITHUB_ACTIONS=true "$(command -v node)" relay/try.js kashi-relay.zip
+    uses: ./.github/workflows/relay.yml
+  relay-2:
+    needs: relay-1
+    uses: ./.github/workflows/relay.yml
+    with: { tried: '${{ needs.relay-1.outputs.tried }}' }
+  relay:
+    needs: relay-2
+    uses: ./.github/workflows/relay.yml
+    with: { tried: '${{ needs.relay-2.outputs.tried }}', last: true }
 
   # The phones' app and its straight line to the box, in Chrome; and the app's page as it goes out.
   app:
