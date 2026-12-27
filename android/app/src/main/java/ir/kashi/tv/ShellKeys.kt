@@ -2,6 +2,7 @@ package ir.kashi.tv
 
 import android.hardware.input.InputManager
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
@@ -40,6 +41,7 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
     /** Null when all is well. [setUp]: Kashi's other permissions are given on the way — from Android 13 on, only they. */
     @Synchronized fun connect(setUp: Boolean): String? {
         if (stream != null && !setUp) return null
+        if (!setUp) homeFirst()
         close()
         val key = File(dir, "adbkey"); val pub = File(dir, "adbkey.pub")
         return try {
@@ -68,6 +70,14 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             if (!setUp && ++refused >= 3) allowed.delete()
             "روی تلویزیون «Allow» را بزن (با تیک Always)، بعد اینجا دوباره امتحان کن"
         }
+    }
+
+    /**
+     * In the first seconds of a start Kashi's own screen is still on its way. Where the key was not kept Android asks anew, and that
+     * screen would come over the question: nobody could answer it, and until the next start Android shows no other one.
+     */
+    private fun homeFirst() {
+        while (HomeActivity.live == null && SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime() < 10_000) Thread.sleep(250)
     }
 
     /** Something else as the shell user, on the same line: a second one could be asked about on the TV. Null: there is no line. */
