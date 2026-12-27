@@ -61,15 +61,15 @@ const latin = (s) => s.replace(/[۰-۹]/g, (d) => d.charCodeAt(0) & 15);
 async function tap(re) {
   const node = await until(async () => (await screen()).nodes.find((d) => re.test(d.text)), 25);
   if (!node) return false;
-  touch(node); return true;
+  press(node); return true;
 }
-function touch(node) { const [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number); sh(`input tap ${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`); }
+function press(node) { const [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number); sh(`input tap ${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`); }
 /** Until Kashi's ADB line is there: says OK to each question for it. Kashi waits 8 seconds for one, so it is found and touched by one look. */
 async function allowLine(seconds) {
   const had = (await state()).keys; if (had) await keyService(false);
   const there = await within(async () => {
     if ((await state()).realKeys) return true;
-    const { nodes } = await screen(), ok = nodes.some((d) => /USB debugging/i.test(d.text)) && nodes.find((d) => /^(OK|ALLOW)$/i.test(d.text)); if (ok) touch(ok);
+    const { nodes } = await screen(), ok = nodes.some((d) => /USB debugging/i.test(d.text)) && nodes.find((d) => /^(OK|ALLOW)$/i.test(d.text)); if (ok) press(ok);
   }, seconds);
   if (had) await keyService(true); return there;
 }
