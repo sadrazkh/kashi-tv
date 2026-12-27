@@ -576,9 +576,11 @@ const socks = net.createServer((c) => {
     for (let i = 0; i < 6 && !atHome(); i++) { await ask('key', { key: 'back' }); await sleep(1500); }
     check('and so does Back', atHome(), top());
     await ask('open', { pkg: LIVE }); await until(liveOn, 15);
+    // what fell over by itself until now is told first: the one below is ours, and is taken out of that log again
+    const ownFalls = quiet(() => adb('logcat', '-b', 'crash', '-d')); check('nothing of ours fell over by itself', !ownFalls.includes(PKG), ownFalls.slice(ownFalls.indexOf(PKG) - 200));
     const it = pidOf(PKG + ':live'); quiet(() => sh('am crash ' + it));
     if (await until(() => pidOf(PKG + ':live') !== it, 10)) check('when it falls over, Kashi and the phone\'s line stay', pidOf(PKG) === first0 && (await state()).status === 200, `${first0} ${pidOf(PKG)}`); else note('the live TV could not be brought down here');
-    shot('live-fallen'); if (!atHome()) await tap(/^(Close app|بستن برنامه|OK)$/i);
+    await sleep(1000); quiet(() => adb('logcat', '-b', 'crash', '-c')); shot('live-fallen'); if (!atHome()) await tap(/^(Close app|بستن برنامه|OK)$/i);
     await ask('key', { key: 'home' }); await until(atHome, 15);
   }
 
