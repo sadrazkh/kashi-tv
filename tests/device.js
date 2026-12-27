@@ -61,8 +61,17 @@ const latin = (s) => s.replace(/[۰-۹]/g, (d) => d.charCodeAt(0) & 15);
 async function tap(re) {
   const node = await until(async () => (await screen()).nodes.find((d) => re.test(d.text)), 25);
   if (!node) return false;
-  const [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number);
-  sh(`input tap ${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`); return true;
+  touch(node); return true;
+}
+function touch(node) { const [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number); sh(`input tap ${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`); }
+/** Until Kashi's ADB line is there: says OK to each question for it. Kashi waits 8 seconds for one, so it is found and touched by one look. */
+async function allowLine(seconds) {
+  const had = (await state()).keys; if (had) await keyService(false);
+  const there = await within(async () => {
+    if ((await state()).realKeys) return true;
+    const { nodes } = await screen(), ok = nodes.some((d) => /USB debugging/i.test(d.text)) && nodes.find((d) => /^(OK|ALLOW)$/i.test(d.text)); if (ok) touch(ok);
+  }, seconds);
+  if (had) await keyService(true); return there;
 }
 const keyService = async (on) => {
   sh('settings put secure enabled_accessibility_services ' + (on ? KEYS : 'null')); if (on) sh('settings put secure accessibility_enabled 1');
@@ -272,9 +281,10 @@ const socks = net.createServer((c) => {
   let asked = false;
   const setUpAll = async (from) => {
     const setUp = ask('setup', { what: 'auto' }, from, token, 70).catch((e) => ({ status: 0, error: String(e.cause || e) })); asked = false;
-    for (let i = 0; i < 4 && !asked && (await Promise.race([setUp, sleep(4000)])) === undefined; i++) {
+    // as long as it waits: a question of an earlier try may still be there, and the next one comes after it
+    for (let i = 0; i < 12 && (await Promise.race([setUp, sleep(asked ? 1500 : 4000)])) === undefined; i++) {
       const s = await screen(); if (!/USB debugging/i.test(s.text)) continue;
-      shot('allow'); await tap(/^Always allow/i); asked = await tap(/^(OK|ALLOW)$/i);
+      if (!asked) shot('allow'); await tap(/^Always allow/i); asked = await tap(/^(OK|ALLOW)$/i) || asked;
     }
     return setUp;
   };
@@ -288,7 +298,7 @@ const socks = net.createServer((c) => {
   const forgets = sdk < 33 && /Error writing key/.test(quiet(() => sh('logcat -d -s AdbDebuggingManager')));
   if (forgets) {
     note('this emulator cannot keep the ADB key: ' + quiet(() => sh('ls -lZ /data/misc/adb 2>&1')).replace(/\n/g, ' '));
-    for (let i = 0; i < 6 && !(await state()).realKeys; i++) { if (/USB debugging/i.test((await screen()).text)) await tap(/^(OK|ALLOW)$/i); await sleep(3000); }
+    await allowLine(60);
   }
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
   await require('./net.js').net({ sh, adb, quiet, ask, state, until, sleep, check, note, shot, top, tap, screen, sdk, PKG }).catch((e) => check('the clock and Wi-Fi part finished', false, e.stack));
@@ -636,9 +646,11 @@ const socks = net.createServer((c) => {
     check('without the automatic set-up one "Allow" is enough', j.status === 200 || await within(async () => (await nets()).ssid === HOME_NET, 40), JSON.stringify([j, await nets()]) + radio());
   }
   if (sdk < 34) {
-    adb('reverse', 'tcp:5555', 'tcp:5555');                // as on a box whose ADB over the network is on: that stays on
+    // as on a box whose ADB over the network is on, where that stays on: an emulator forgets it with each start
+    quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward(); adb('reverse', 'tcp:5555', 'tcp:5555');
+    await until(async () => (await state()).status === 200);
     // the one that cannot write its key down asks again after each start, and waits for the answer only while a person sets it up
-    if (forgets) { const again = await setUpAll(BOX); note(`set up again: ${again.status} ${again.error || ''}, ${asked ? 'asked on the TV' : 'no question on the TV'}`); await sleep(12000); }
+    if (forgets) { const again = await setUpAll(BOX); if (again.status !== 200) fs.writeFileSync(path.join(shots, `${sdk}-log-2.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I'))); note(`set up again: ${again.status} ${again.error || ''}, ${asked ? 'asked on the TV' : 'no question on the TV'}`); await sleep(12000); await allowLine(60); }
     check('its own ADB line is back', await within(async () => (await state()).realKeys, 40), quiet(() => sh('logcat -d -s ShellKeys').slice(-300)));
   }
 
