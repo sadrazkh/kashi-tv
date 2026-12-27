@@ -269,13 +269,16 @@ const socks = net.createServer((c) => {
   quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward();
   if (sdk < 34) adb('reverse', 'tcp:5555', 'tcp:5555');
   await until(async () => (await state()).status === 200);
-  const setUp = ask('setup', { what: 'auto' }, LAN, token, 70).catch((e) => ({ status: 0, error: String(e.cause || e) }));
   let asked = false;
-  for (let i = 0; i < 4 && !asked && (await Promise.race([setUp, sleep(4000)])) === undefined; i++) {
-    const s = await screen(); if (!/USB debugging/i.test(s.text)) continue;
-    shot('allow'); await tap(/^Always allow/i); asked = await tap(/^(OK|ALLOW)$/i);
-  }
-  const quick = await setUp;
+  const setUpAll = async (from) => {
+    const setUp = ask('setup', { what: 'auto' }, from, token, 70).catch((e) => ({ status: 0, error: String(e.cause || e) })); asked = false;
+    for (let i = 0; i < 4 && !asked && (await Promise.race([setUp, sleep(4000)])) === undefined; i++) {
+      const s = await screen(); if (!/USB debugging/i.test(s.text)) continue;
+      shot('allow'); await tap(/^Always allow/i); asked = await tap(/^(OK|ALLOW)$/i);
+    }
+    return setUp;
+  };
+  const quick = await setUpAll(LAN);
   fs.writeFileSync(path.join(shots, `${sdk}-log-0.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I')));
   note(`the quick way: ${quick.status === 200 ? 'worked' : quick.error}, ${asked ? 'asked on the TV' : 'no question on the TV'}`);
   check('one "Allow" gives every permission', quick.status === 200, JSON.stringify(quick) + ' ' + quiet(() => sh('getprop service.adb.tcp.port; getprop ro.adb.secure; logcat -d -s ShellKeys').replace(/\n/g, ' ')));
@@ -634,7 +637,8 @@ const socks = net.createServer((c) => {
   }
   if (sdk < 34) {
     adb('reverse', 'tcp:5555', 'tcp:5555');                // as on a box whose ADB over the network is on: that stays on
-    for (let i = 0; i < 5 && forgets && !(await state()).realKeys; i++) { if (/USB debugging/i.test((await screen()).text)) await tap(/^(OK|ALLOW)$/i); await sleep(3000); }
+    // the one that cannot write its key down asks again after each start, and waits for the answer only while a person sets it up
+    if (forgets) { const again = await setUpAll(BOX); note(`set up again: ${again.status} ${again.error || ''}, ${asked ? 'asked on the TV' : 'no question on the TV'}`); await sleep(12000); }
     check('its own ADB line is back', await within(async () => (await state()).realKeys, 40), quiet(() => sh('logcat -d -s ShellKeys').slice(-300)));
   }
 
