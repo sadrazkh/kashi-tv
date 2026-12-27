@@ -20,7 +20,18 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 jobs:
+  # The VPN and kashi-live, built in as they stand in this commit (docs/parts.md). Something newer: a word on a branch,
+  # and the end of a tag, before anything slow has begun. They are never moved here: what goes out is what was tested.
+  parts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: node tools/parts.js ${{ github.ref_type == 'tag' && '--strict' || '' }}
+
   android:
+    needs: parts
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -175,11 +186,14 @@ jobs:
 
   # The phone's page in Chrome, against the simulator and the real relay; and the relay's own download.
   page:
+    needs: parts
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - name: The check of the parts
+        run: node --test tests/parts.js
       - name: The relay
         run: node --test relay/test.js
       - name: The page
@@ -213,6 +227,7 @@ jobs:
 
   # The phones' app and its straight line to the box, in Chrome; and the app's page as it goes out.
   app:
+    needs: parts
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -304,7 +319,7 @@ jobs:
   # Runs no build tool and holds no key.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, device, page, app, relay]
+    needs: [parts, android, device, page, app, relay]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
