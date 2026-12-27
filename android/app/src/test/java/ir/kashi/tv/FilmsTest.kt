@@ -38,7 +38,7 @@ class NamesTest {
 
     @Test fun kindsAndSizes() {
         assertEquals(Names.VIDEO, Names.kind("a.MKV")); assertEquals(Names.SUB, Names.kind("a.srt")); assertEquals(Names.OTHER, Names.kind("mkv")); assertEquals(Names.OTHER, Names.kind("a.zip"))
-        assertEquals("۲٫۱ گیگ", Names.size(2_100_000_000)); assertEquals("۲ گیگ", Names.size(2_000_000_000)); assertEquals("۷۰۰ مگ", Names.size(700_000_000)); assertEquals("۰ مگ", Names.size(-5))
+        assertEquals("۲٫۱ گیگ", Names.size(2_100_000_000)); assertEquals("۲ گیگ", Names.size(2_000_000_000)); assertEquals("۷۰۰ مگ", Names.size(700_000_000)); assertEquals("۱ مگ", Names.size(1_000_000)); assertEquals("۶۷۸ کیلوبایت", Names.size(677_571)); assertEquals("۱ کیلوبایت", Names.size(2)); assertEquals("۰ مگ", Names.size(-5))
         assertEquals("۱:۰۲:۰۳", Names.time(3_723_000)); assertEquals("۲:۰۳", Names.time(123_999))
         assertEquals(listOf("e1", "e2", "e10"), listOf("e10", "e2", "e1").sortedWith(Names.ORDER))
     }
@@ -126,6 +126,7 @@ class FilmsStoreTest {
         assertEquals("the one on its way has its place", 300, all.free("box"))
         assertNotNull(all.add("b.mkv", 301, Films.PHONE, "", Films.SEEN, "box").second)
         assertNull(all.remove(f)); assertEquals(1000, all.free("box"))
+        assertEquals("a flash may be filled", Films.RESERVE + 1000, all.free("F1"))
         assertNotNull(all.add("b.mkv", 1, Films.PHONE, "", "sometime", "box").second)
         assertNotNull(all.add("b.mkv", 1, Films.PHONE, "", Films.SEEN, "F2").second)
     }

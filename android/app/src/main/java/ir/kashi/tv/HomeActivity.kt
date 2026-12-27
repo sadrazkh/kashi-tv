@@ -263,7 +263,13 @@ internal enum class ArrangementKind { GRID, ROW, LIST }
 internal data class Look(
     val layout: ArrangementKind, val base: Color, val text: Color, val surface: Color,
     val selected: Color, val selectedText: Color, val header: Color = text
-)
+) {
+    /** Round what has the focus. Where a theme's colour for that is hardly another than the one behind it, a light line shows where one is. */
+    val edge: Color = run {
+        val a = selected.luminance() + .05f; val b = base.luminance() + .05f
+        if (maxOf(a, b) / minOf(a, b) < 2f) header else selected
+    }
+}
 
 private val looks = mapOf(
     1 to Look(ArrangementKind.GRID, Color(0xff092f33), CREAM, Color(0xff204c4d), CREAM, INK),
@@ -497,6 +503,7 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
     var focused by remember { mutableStateOf(false) }
     val icon by produceState<Bitmap?>(null, pkg) { value = withContext(Dispatchers.IO) { box.iconBitmap(pkg) } }
     Column(modifier.height(126.dp).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) look.selected else look.surface)
+        .border(3.dp, if (focused) look.edge else Color.Transparent, TV_SHAPE)
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick).padding(horizontal = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
         Box(Modifier.size(54.dp)) { icon?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp))) } }
@@ -636,6 +643,7 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
     val me = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     Box(modifier.focusRequester(me).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) look.selected else look.surface)
+        .border(3.dp, if (focused) look.edge else Color.Transparent, TV_SHAPE)
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
         .padding(horizontal = (size + 4).dp, vertical = (size / 3 + 1).dp)) { Say(label, size, color = if (focused) look.selectedText else look.text, bold = true) }
     if (first) LaunchedEffect(Unit) { runCatching { me.requestFocus() } }

@@ -93,7 +93,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     /** What is really left for another one there: the ones on their way have theirs already. */
     @Synchronized fun free(place: String): Long {
         val d = home(place) ?: return 0
-        return maxOf(0, room(d) - RESERVE - all.filter { it.place == place && it.arrived == 0L && it.said.isEmpty() }.sumOf { maxOf(0, it.size - it.got) })
+        return maxOf(0, room(d) - (if (place == BOX) RESERVE else 0) - all.filter { it.place == place && it.arrived == 0L && it.said.isEmpty() }.sumOf { maxOf(0, it.size - it.got) })
     }
     private fun noRoom(size: Long, place: String): String? {
         val free = free(place)
@@ -230,7 +230,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         val KEEPS = listOf(SEEN, "2d", "7d", NEVER)
         const val MAX = 300
         const val MAX_PIECE = 4 * 1024 * 1024
-        /** Android itself falters on a full disk. */
+        /** Android itself falters on a full disk; a flash may be filled to its end. */
         const val RESERVE = 600_000_000L
         /** From the end of a film to its going: long enough to say it is to stay. */
         const val GRACE = 30 * 60_000L

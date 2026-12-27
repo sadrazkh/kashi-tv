@@ -66,6 +66,7 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -225,7 +226,7 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
     val look = LocalLook.current
     var focused by remember { mutableStateOf(false) }
     Box(modifier.always().onFocusChanged { focused = it.isFocused }.clip(CircleShape).background(if (focused) look.selected else look.surface)
-        .border(if (on) 2.dp else 0.dp, if (on) look.selected else Color.Transparent, CircleShape)
+        .border(if (on || focused) 2.dp else 0.dp, if (on || focused) look.edge else Color.Transparent, CircleShape)
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick).padding(horizontal = 20.dp, vertical = 7.dp)) {
         Say(name, 19, color = if (focused) look.selectedText else look.text, bold = true)
     }
@@ -246,7 +247,7 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
     val shape = RoundedCornerShape(16.dp)
     val ink = if (focused) look.selectedText else look.text
     Column(modifier.always().zIndex(if (focused) 1f else 0f).scale(scale).onFocusChanged { focused = it.isFocused }.clip(shape).background(if (focused) look.selected else look.surface)
-        .border(if (focused) 4.dp else 1.dp, if (focused) look.selected else look.text.copy(alpha = .14f), shape)
+        .border(if (focused) 4.dp else 1.dp, if (focused) look.edge else look.text.copy(alpha = .14f), shape)
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().height(110.dp).background(ink.copy(alpha = .08f)), contentAlignment = Alignment.Center) {
             val picture = pictureOf(cinema, c.file, c.kind)
@@ -360,7 +361,11 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
                     setFractionalTextSize(.062f)
                 }
             }
-        }, modifier = Modifier.fillMaxSize(), update = { it.player = player.exo }, onRelease = { it.player = null })
+        }, modifier = Modifier.fillMaxSize(), update = {
+            it.player = player.exo
+            // what is said stays to be read while the bar is there
+            it.subtitleView?.setBottomPaddingFraction(if (over || !(bar || menu || now.paused)) SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION else if (menu) .3f else .2f)
+        }, onRelease = { it.player = null })
         Box(Modifier.fillMaxSize().focusRequester(me).focusProperties { canFocus = !menu && !over && !covered }.onPreviewKeyEvent { e ->
             val k = e.nativeKeyEvent
             val code = k.keyCode

@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -247,6 +248,7 @@ private class Around(val ssid: String, val level: Int, val lock: Boolean, val kn
     val me = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     Box(modifier.focusRequester(me).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) look.selected else look.surface)
+        .border(3.dp, if (focused) look.edge else Color.Transparent, TV_SHAPE)
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick), contentAlignment = Alignment.Center) { content(if (focused) look.selectedText else look.text) }
     if (first) LaunchedEffect(Unit) { runCatching { me.requestFocus() } }
 }

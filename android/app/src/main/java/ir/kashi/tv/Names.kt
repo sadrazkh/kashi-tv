@@ -66,6 +66,7 @@ object Names {
     /** As a person says it: «۲٫۱ گیگ», «۷۰۰ مگ». */
     fun size(bytes: Long): String =
         if (bytes >= 1_000_000_000) digits(String.format(Locale.ROOT, "%.1f", bytes / 1e9)).removeSuffix(".۰").replace('.', '٫') + " گیگ"
+        else if (bytes in 1 until 1_000_000) digits((bytes + 999) / 1000) + " کیلوبایت"
         else digits(maxOf(bytes, 0) / 1_000_000) + " مگ"
 
     /** ۱:۰۲:۰۳ or ۲:۰۳. */
