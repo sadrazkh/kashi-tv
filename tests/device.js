@@ -243,7 +243,7 @@ const socks = net.createServer((c) => {
   await tap(/^همه‌ی برنامه‌ها$/); const onTv = await until(async () => { const l = await listed(); return l.length >= Math.min(2, labels.length) && l; }) || []; shot('apps');
   check('the TV lists the phones\' apps, in their order', onTv.length && onTv.join() === labels.slice(0, onTv.length).join(), `${onTv} / ${labels}`);
   sh('input keyevent BACK'); check('and Back leads home', await until(async () => (await screen()).text.includes('کنترل با گوشی')));
-  const gone = apps.findLast((a) => a.pkg !== app.pkg && !/youtube|gms|vending/.test(a.pkg)), had = (await state()).apps, there = async () => (await ask('apps')).apps.some((a) => a.pkg === gone.pkg);
+  const gone = apps.findLast((a) => a.pkg !== app.pkg && a.pkg !== LIVE && !/youtube|gms|vending/.test(a.pkg)), had = (await state()).apps, there = async () => (await ask('apps')).apps.some((a) => a.pkg === gone.pkg);
   if (gone) {
     note(`taking ${gone.pkg} off: ` + quiet(() => sh(`pm uninstall -k --user 0 ${gone.pkg}`)).trim());
     check('an app taken off is off the list', await until(async () => (await state()).apps !== had && !await there(), 10), JSON.stringify(gone));
