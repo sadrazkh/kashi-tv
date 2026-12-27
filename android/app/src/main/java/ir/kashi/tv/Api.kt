@@ -39,8 +39,12 @@ interface Box {
     /** These two begin it; how it goes is in state().install. */
     fun install(url: String): String?
     fun update(): String?
-    /** Kashi brings its new versions itself, at night. */
+    /** Not asked about for a day, and not put on by itself either. */
+    fun updateLater()
+    /** Kashi puts a new version that nobody answered about on by itself, at night. */
     fun autoUpdate(on: Boolean)
+    /** The box and what it lets Kashi do; up to ten seconds. */
+    fun about(): JSONObject
     fun installFile(apk: InputStream, size: Long): String?
     fun photos(): List<String>
     fun photo(name: String, small: Boolean): ByteArray?
@@ -173,6 +177,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 if (!Links.allowed(url)) error(400, "این نشانی فایل نیست") else unless(box.install(url))
             }
             "POST /api/update" -> unless(box.update())
+            "POST /api/update/later" -> { box.updateLater(); ok() }
+            "GET /api/about" -> json(box.about())
             "POST /api/update/auto" -> { box.autoUpdate(o.optBoolean("on")); ok() }
             "GET /api/films" -> json(box.films.all())
             "POST /api/films/link" -> {

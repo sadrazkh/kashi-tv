@@ -37,6 +37,7 @@ async function carries(how, line) {
   const box = (what, body = '{}', headers = {}) => ask('/box/' + what, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Box': SECRET, ...headers }, body });
   const phone = (what, body) => ask(`/b/${ID}/${what}`, body && { method: 'POST', body });
   const hello = await box('hello'); check(`${how}: a box is let in`, hello.status === 200 && JSON.parse(hello.body).raw === true, hello.status);
+  const named = fs.readFileSync(path.join(dir, 'kashi-relay', 'version'), 'utf8').trim(); check(`${how}: and told its version, ${named}`, named && JSON.parse(hello.body).version === named, hello.body);
   let on = true; const answers = [];
   const living = (async () => {
     while (on) for (const a of JSON.parse((await box('poll')).body).asks) answers.push((async () => {

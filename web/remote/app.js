@@ -4,7 +4,7 @@ const THEMES = ['لعاب', 'غروب', 'صبح', 'مهتاب', 'کویر', 'ا�
 const MAX_TILES = 5;
 /** The way to the box. The phones' app brings its own (web/app/way.js); else this page came from the box itself, or from the relay. */
 const way = window.way || { request: (path, opts) => fetch('api/' + path, opts), away: location.pathname.startsWith('/b/') };
-const APP = !!window.way;
+const APP = !!window.way, MINE = document.querySelector('meta[name=version]')?.content || '';
 /** This phone's key to the box. The app may know several boxes, and keeps the key of each (web/app/way.js). */
 let token = APP ? way.token : localStorage.getItem('token');
 let state = null;
@@ -398,10 +398,9 @@ function drawMore() {
   $('vpnText').textContent = !v.config ? 'هنوز کانفیگی ندارد' : v.state === 'connected' ? 'روشن است: ' + v.label : v.state === 'connecting' ? 'دارد وصل می‌شود' : v.state === 'error' && v.wanted ? 'وصل نشد: ' + v.error : 'خاموش است';
   $('vpnSwitch').setAttribute('aria-checked', String(v.wanted));
   $('installSaid').textContent = state.install; $('installSaid').hidden = !state.install;
-  $('version').textContent = 'نسخه‌ی ' + state.version;
   $('autoRow').hidden = !('autoUpdate' in state); $('autoUpdate').setAttribute('aria-checked', String(!!state.autoUpdate));
   if (!v.config && drawnSetup === '') $('vpnMore').open = true;
-  drawAway(); drawClock(); drawWifiState();
+  drawAway(); drawClock(); drawWifiState(); drawNews();
   const now = [state.home, state.keys, state.realKeys, state.screen, state.fast, state.volume.fixed].join();
   if (now === drawnSetup) return;
   drawnSetup = now;
@@ -452,7 +451,9 @@ async function putOnHome(a, on, kind = 'app') {
 
 /* ---------- installing ---------- */
 form('installForm', 'apkUrl', (v) => tell('install', { url: v }, 'باکس دارد دانلودش می‌کند'));
-$('update').onclick = () => tell('update', {}, 'نسخه‌ی تازه دارد دانلود می‌شود', 30);
+const update = async () => { await tell('update', {}, 'نسخه‌ی تازه دارد دانلود می‌شود', 30); refresh(); };
+$('update').onclick = $('newerYes').onclick = update;
+$('newerNo').onclick = async () => { await tell('update/later', {}, 'تا فردا نمی‌پرسد'); refresh(); };
 $('autoUpdate').onclick = async () => { await tell('update/auto', { on: !state.autoUpdate }); refresh(); };
 $('apk').onchange = async () => {
   const file = $('apk').files[0]; if (!file) return;
@@ -470,6 +471,61 @@ $('apk').onchange = async () => {
   };
   toast('فایل دارد می‌رود. این صفحه را نبند.'); x.send(file);
 };
+
+/* ---------- a newer Kashi, and which box this is ---------- */
+/** A version as its tag has it, in the middle of a Persian sentence. */
+const tag = (v) => '\u2066' + v + '\u2069';
+const relayIs = () => (state.away.version ? tag(state.away.version) : 'نمی‌گوید، پس قدیمی است');
+const versions = () => [['کاشی', state.version], ['VPN', state.parts?.vpn], ['کاشی لایو', state.parts?.live], ['برنامه‌ی گوشی', MINE], ['رله', state.away.version]].filter(([, v]) => v);
+function drawNews() {
+  const u = state.update, going = u?.own === 'going', said = u && u.own !== 'no' ? state.install : '';
+  $('newer').hidden = !u || !(u.ask || going); $('newerKeys').hidden = going;
+  $('newerText').textContent = !u ? '' : going ? 'کاشی دارد به‌روز می‌شود. ' + said : `نسخه‌ی ${tag(u.latest)} کاشی آمده. ` + (said || 'الان روی تلویزیون نصب شود؟');
+  $('version').textContent = tag(state.version); $('partsText').replaceChildren(...versions().flatMap(([k, v], i) => [i ? ' · ' : '', el('bdi', { textContent: k + ' ' + tag(v), dir: k === 'VPN' ? 'ltr' : 'rtl' })]));
+  $('newsText').textContent = said; $('newsText').hidden = !said;
+  $('latest').textContent = !u ? '' : u.latest ? `نسخه‌ی ${tag(u.latest)} آمده` : 'نسخه‌ی تازه‌ای پیدا نشده'; $('update').disabled = going;
+  if (!u) $('autoText').textContent = 'کاشی خودش شب‌ها به‌روز شود';          // a box from before 0.8 asks nobody
+  $('about').hidden = !u;
+}
+/** What «کپی گزارش» copies, too: line by line as it is seen. */
+function aboutLines(a) {
+  const gb = (n) => tag((n / 1e9).toFixed(1) + ' GB'), yes = (b) => (b ? 'بله' : 'نه'), hours = a.up / 36e5;
+  return [
+    ['مدل', tag(`${a.maker} ${a.model}`)],
+    ['اندروید', `${tag(a.android)} (${tag('API ' + a.sdk)})`],
+    ['پردازنده', `${tag(a.abis.join(', '))}، برنامه‌ی ${tag(a.bits)} بیتی`],
+    ...versions().map(([k, v]) => ['نسخه‌ی ' + k, tag(v)]),
+    ['رم', `${gb(a.ram)}، خالی ${gb(a.ramFree)}`],
+    ['حافظه', `${gb(a.disk)}، خالی ${gb(a.diskFree)}`],
+    ['تصویر', tag(a.picture)],
+    ['وصل با', [a.cable && 'کابل', a.wifi && 'وای‌فای'].filter(Boolean).join(' و ') || 'هیچ‌کدام'],
+    ['تنظیم وای‌فای', { shell: 'از راه ADB', own: 'خود کاشی', asking: 'با یک «Allow» روی تلویزیون', none: 'فقط از تنظیمات تلویزیون' }[a.wifiHand] || a.wifiHand],
+    ['ADB (تنظیم خودکار)', { up: 'وصل', known: 'انجام شده، الان وصل نیست', none: 'انجام نشده' }[a.adb] || a.adb],
+    ['دکمه‌های کاشی', a.keys ? 'روشن' : 'خاموش'],
+    ['صفحه‌ی اصلی است', yes(a.home)],
+    ['روی برنامه‌های دیگر می‌آید', yes(a.over)],
+    ['فایل‌ها را می‌بیند', yes(a.files)],
+    ['برنامه نصب می‌کند', yes(a.installs)],
+    ['ساعت باکس درست است', yes(a.clockOk)],
+    ['فیلترشکن', { connected: 'وصل', connecting: 'دارد وصل می‌شود', error: 'وصل نشد' }[a.vpn] || 'خاموش'],
+    ['رله', { up: 'وصل', down: 'وصل نیست' }[a.relay] || 'ندارد'],
+    ['این گوشی', (APP ? 'با برنامه' : 'با صفحه‌ی مرورگر') + (way.away ? '، از دور' : '، در خانه')],
+    ['روشن است از', hours < 1 ? `${tag(Math.round(a.up / 6e4))} دقیقه پیش` : `${tag(Math.round(hours))} ساعت پیش`]
+  ];
+}
+let report = '';
+$('about').ontoggle = async () => {
+  report = ''; $('aboutCopy').disabled = true; $('aboutList').replaceChildren();
+  if (!$('about').open) return;
+  const asked = token;
+  try {
+    const lines = aboutLines(await ask('about', null, 25));
+    if (asked !== token) return;
+    report = lines.map((l) => l.join(': ')).join('\n').replace(/[\u2066\u2069]/g, '');
+    $('aboutList').replaceChildren(...lines.flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })])); $('aboutCopy').disabled = false;
+  } catch (e) { toast(why(e)); }
+};
+$('aboutCopy').onclick = async () => toast(await copy(report) ? 'گزارش کپی شد' : 'کپی نشد. از صفحه عکس بگیر.');
 
 /* ---------- the TV's clock ---------- */
 const CITIES = { 'Asia/Tehran': 'تهران', 'Asia/Kabul': 'کابل', 'Asia/Dubai': 'دبی', 'Europe/Istanbul': 'استانبول', 'Europe/Berlin': 'برلین', 'Europe/London': 'لندن', 'America/Toronto': 'تورنتو', 'America/Los_Angeles': 'لس‌آنجلس', 'Australia/Sydney': 'سیدنی' };
@@ -715,6 +771,7 @@ function drawAway() {
   if (APP && w.up && way.away) way.how().then((how) => { if (FAR[how] && way.away) $('awayText').textContent = FAR[how]; }).catch(() => {});
   else $('awayText').textContent = !w.url ? 'با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.'
     : !w.up ? 'رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.' : way.away ? 'رله وصل است و این گوشی همین حالا از همان راه وصل است.' : 'رله وصل است. از شهر دیگر هم کار می‌کند.';
+  $('awayVersion').hidden = !('version' in w) || !w.up; $('awayVersion').textContent = 'نسخه‌ی رله: ' + relayIs();
   $('awayNow').textContent = w.url ? (w.up ? 'وصل است' : 'جواب نمی‌دهد') : '';
   $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url;
   $('fromPhone').hidden = way.away && !way.line?.up;     // too large for the relay itself
@@ -821,6 +878,7 @@ function another(seen) {
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
   otherFilms(); $('filmsTab').hidden = !hasFilms();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
+  $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets']) $(id).replaceChildren();
   if (state) { drawTheme(); drawTiles(); }
 }

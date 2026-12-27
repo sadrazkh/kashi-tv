@@ -1,5 +1,6 @@
 package ir.kashi.tv
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,8 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
+import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
@@ -40,7 +43,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private val pm = ctx.packageManager
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val power = ctx.getSystemService(PowerManager::class.java)
-    val installer = Installer(ctx, parts.shell) { start(it) }
+    val installer = Installer(ctx, parts.shell, { parts.news.found(it) }) { start(it) }
 
     override fun state(): JSONObject {
         val stream = AudioManager.STREAM_MUSIC
@@ -51,7 +54,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("keys", RemoteKeys.live != null)
             .put("realKeys", RemoteKeys.REAL_KEYS || parts.shell.up)
             .put("version", BuildConfig.VERSION_NAME)
+            .put("parts", JSONObject().put("vpn", BuildConfig.VPN_VERSION).put("live", BuildConfig.LIVE_VERSION))
             .put("autoUpdate", parts.autoUpdate)
+            .put("update", JSONObject().put("latest", parts.news.latest).put("ask", parts.news.ask.value.isNotEmpty()).put("own", installer.own.value.name.lowercase()))
             .put("screen", parts.screen.can)
             .put("films", films.brief())
             .put("fast", parts.shell.known)                         // the quick way to the picture (Screen)
@@ -62,7 +67,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("clock", parts.clock.json())
             .put("wifi", JSONObject().put("wired", parts.wifi.wired()))
             .put("install", installer.said.value)
-            .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up))
+            .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up).put("version", if (parts.place != null && parts.away.up) parts.away.version else ""))
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
             .put("network", hasNetwork(ctx))
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
@@ -407,10 +412,21 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     private fun shown(m: Kashi.Message, late: Int) = clock().let { (day, minute) -> parts.reminders.shown(m.reminder!!, day, minute, m.at, late) }
 
-    /** Called every few minutes: once a night, with nothing playing, a new version is looked for. */
-    fun nightly() {
+    private var lookAt = 0L
+    private var nightAt = 600_000L
+
+    /** Called every few seconds: a newer Kashi is looked for every three hours, sooner again where GitHub was not reached. */
+    fun keepNew() {
+        val t = SystemClock.elapsedRealtime()
+        if (t >= lookAt && hasNetwork(ctx)) lookAt = t + if (installer.look()) 3 * 3_600_000L else 120_000L
+        parts.news.follow()
+        if (t >= nightAt) { nightAt = t + 600_000; if (parts.autoUpdate) nightly() }
+    }
+
+    /** Once a night, with nothing playing, the one that nobody answered about comes by itself. */
+    private fun nightly() {
         val t = now()
-        if (parts.clock.ms() < BuildConfig.BUILT_AT || t.hour !in 3..5 || audio.isMusicActive || parts.cinema.player.show.value != null) return
+        if (parts.news.quiet() || parts.clock.ms() < BuildConfig.BUILT_AT || t.hour !in 3..5 || audio.isMusicActive || parts.cinema.player.show.value != null) return
         val day = t.toLocalDate().toEpochDay()
         if (parts.lookedForNew != day && installer.updateQuietly()) parts.lookedForNew = day
     }
@@ -460,7 +476,24 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun install(url: String): String? = installer.url(url)
     override fun installFile(apk: InputStream, size: Long): String? = installer.file(apk, size)
     override fun update(): String? = installer.update()
+    override fun updateLater() { installer.forget(); parts.news.later() }
     override fun autoUpdate(on: Boolean) { parts.autoUpdate = on }
+
+    /** What helps to find a fault, for «کپی گزارش»; nothing that is this home's own: no names, addresses, links or keys. */
+    override fun about(): JSONObject {
+        val ram = ActivityManager.MemoryInfo().also { ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        val disk = StatFs(ctx.filesDir.path)
+        val screen = parts.screen.size
+        return JSONObject().put("maker", Build.MANUFACTURER).put("model", Build.MODEL).put("android", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
+            .put("abis", JSONArray(Build.SUPPORTED_ABIS)).put("bits", if (Process.is64Bit()) 64 else 32)
+            .put("ram", ram.totalMem).put("ramFree", ram.availMem).put("disk", disk.totalBytes).put("diskFree", disk.availableBytes)
+            .put("picture", "${screen.x}×${screen.y}").put("up", SystemClock.elapsedRealtime())
+            .put("cable", parts.wifi.wired()).put("wifi", parts.wifi.wireless()).put("wifiHand", parts.wifi.how())
+            .put("adb", if (parts.shell.up) "up" else if (parts.shell.known) "known" else "none").put("keys", RemoteKeys.live != null)
+            .put("home", isHome()).put("over", Settings.canDrawOverlays(ctx)).put("files", parts.cinema.places.may())
+            .put("installs", pm.canRequestPackageInstalls()).put("clockOk", System.currentTimeMillis() >= BuildConfig.BUILT_AT)
+            .put("vpn", VpnState.state.value.name.lowercase()).put("relay", if (parts.place == null) "none" else if (parts.away.up) "up" else "down")
+    }
 
     override fun photos(): List<String> = parts.photos.list()
     override fun photo(name: String, small: Boolean): ByteArray? = parts.photos.bytes(name, small)

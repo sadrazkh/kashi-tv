@@ -18,7 +18,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT, HERE, SITE }, stdio: 'inherit' }));
   chrome = await browser(DEBUG, images);
   const { page, profile } = chrome;
-  relay = createRelay({ key: KEY, web: path.join(root, 'web', 'remote') }).listen(RELAY);
+  relay = createRelay({ key: KEY, version: '0.8.1', web: path.join(root, 'web', 'remote') }).listen(RELAY);
   await until(tv);
 
   // ---- pairing
@@ -369,6 +369,29 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('Kashi is not removed without a yes', (await I.js(`window.asked`))?.includes('حذف شود') && (await tv()).showing === 'تنظیمات');
   await I.js(`window.confirm = () => true`); await I.press('#remove'); check('and with one the TV asks too', await until(async () => (await tv()).showing === 'حذف کاشی؟'));
   await post('/api/key', { key: 'home' }, token);
+
+  // ---- a newer Kashi: the TV and every phone ask, and either may answer
+  const T2 = await page(960, 540, 1.5, false, BOX + '/tv'), says = (id) => I.js(`document.getElementById('${id}').textContent`), asks = `!document.getElementById('newer').hidden`;
+  check('the version stands on the TV\'s home and in the settings', await T2.sees(`document.querySelector('.version')?.textContent.includes('0.4.0')`) && (await says('version')).includes('0.4.0'));
+  check('with those of the parts', /کاشی .?0\.4\.0.? · VPN .?1\.50\.0.? · کاشی لایو .?0\.8\.0/.test(await says('partsText')), await says('partsText'));
+  check('with nothing newer nobody is asked', await I.js(`document.getElementById('newer').hidden && document.getElementById('newsText').hidden`)); await I.press('#update'); check('and the button says so', await toast('تازه‌ترین نسخه'));
+  await set({ latest: '0.9.0' }); await I.js(`refresh()`); check('a newer one is asked about on the phone', await I.sees(asks) && /0\.9\.0.*نصب شود/.test(await says('newerText')), await says('newerText'));
+  check('and on the TV', await T2.sees(`document.querySelector('.full')?.textContent.includes('0.9.0')`)); await I.js(`go('home')`); await I.shot('newer-phone.png', process.env.SHOTS); await T2.shot('newer-tv.png', process.env.SHOTS);
+  await I.press('#newerNo'); check('«بعداً» on the phone takes it off the TV too', await I.sees(`document.getElementById('newer').hidden`) && await T2.sees(`!document.querySelector('.full')`));
+  check('and the settings still know it', (await says('latest')).includes('0.9.0'));
+  await set({ latest: '0.9.0' }); await T2.sees(`document.querySelector('.full')`); await T2.js(`send({ key: 'left' })`); await T2.sees(`document.querySelectorAll('.keys span')[1]?.className === 'on'`); await T2.js(`send({ key: 'ok' })`);
+  await I.js(`refresh()`); check('«بعداً» on the TV takes it off the phone', await I.sees(`document.getElementById('newer').hidden`) && !(await tv()).news);
+  await set({ latest: '0.9.0', showing: 'YouTube' }); check('over an app the TV does not ask', (await tv()).news === false); await I.js(`refresh()`); check('the phone does', await I.sees(asks));
+  await set({ stuck: true, showing: null }); await I.press('#newerYes'); check('a yes: both say how it goes', await I.sees(`${asks} && document.getElementById('newerKeys').hidden && document.getElementById('newerText').textContent.includes('دانلود')`) && await T2.sees(`document.querySelector('.full')?.textContent.includes('دارد به‌روز می‌شود')`));
+  await I.shot('newer-going.png', process.env.SHOTS); check('one that failed says why, and asks again', await I.sees(`!document.getElementById('newerKeys').hidden && document.getElementById('newerText').textContent.includes('دانلود نشد')`, 15), await says('newerText')); await set({ stuck: false }); await I.press('#newerNo');
+
+  // ---- which box this is, to be sent to whoever looks for a fault
+  await I.js(`go('more'); document.getElementById('about').open = true`); check('the box is told about', await I.sees(`document.querySelectorAll('#aboutList dt').length > 15 && !document.getElementById('aboutCopy').disabled`)); await I.js(`document.getElementById('about').scrollIntoView()`); await I.shot('about.png', process.env.SHOTS);
+  await I.js(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.copied = t; } } })`); await I.press('#aboutCopy'); await I.sees('window.copied'); const report = await I.js('window.copied');
+  check('its report has the versions, the box and the way in', ['X96 Max', '0.4.0', '1.50.0', 'ADB', 'وصل با'].every((x) => report.includes(x)), report);
+  check('and nothing that is this home\'s own', !/https?:|\d+\.\d+\.\d+\.\d+|[0-9a-f]{16}|[\u2066\u2069]/.test(report) && !report.includes(await I.js('token')) && !report.includes((await I.js('state.name')) || '\0'), report);
+  await I.js(`document.getElementById('about').open = false; document.getElementById('versions').open = true; document.getElementById('versions').scrollIntoView()`); await I.shot('versions.png', process.env.SHOTS); await T2.close();
+
   await I.js(`window.old = true`); await set({ version: '0.4.1' }); check('a newer box gives a newer page', await I.sees(`!window.old && state?.version === '0.4.1'`));
   await I.js(`go('more')`); await I.sees(`document.querySelectorAll('#devices li').length === 2`); await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
   await post('/api/key', { key: 'home' }, token);
@@ -385,6 +408,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('a wrong relay key is said', await toast('کلید رله درست نیست'));
   await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}#${KEY}`, awayKey: '' }); await I.press('#awayForm button');
   check('the relay is joined', await I.sees(`state.away.up && !document.getElementById('linkMaker').hidden`, 12));
+  check('and named with its version', await I.sees(`!document.getElementById('awayVersion').hidden && document.getElementById('awayVersion').textContent.includes('0.8.1')`), await I.js(`document.getElementById('awayVersion').textContent`));
   const outside = await I.js(`document.getElementById('anywhereLink').href`);
   check('the address for everywhere carries the key after the #', outside.endsWith('#k=' + token), outside);
   const far = await invite(), at2 = outside.split('#')[0], [, code] = /#i=([0-9a-f]{32})-/.exec(far) || [];

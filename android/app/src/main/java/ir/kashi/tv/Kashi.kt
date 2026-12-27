@@ -76,7 +76,7 @@ object Kashi {
             get() = prefs.getBoolean("vpnWanted", false)
             set(v) { prefs.edit().putBoolean("vpnWanted", v).apply() }
 
-        /** New versions are fetched and put on at night, with nobody asked where Android allows that. */
+        /** A new version that nobody answered about is put on at night, where Android asks nothing on the TV for it. */
         var autoUpdate: Boolean
             get() = prefs.getBoolean("autoUpdate", true)
             set(v) { prefs.edit().putBoolean("autoUpdate", v).apply() }
@@ -88,6 +88,7 @@ object Kashi {
 
         val clock = BoxClock(prefs.getString("clock", null), { prefs.edit().putString("clock", it).apply() },
             Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0), SystemClock::elapsedRealtime)
+        val news = NewVersion(prefs.getLong("updateLater", 0), { prefs.edit().putLong("updateLater", it).commit() }, clock::ms, SystemClock::elapsedRealtime)
         val pairing = Pairing(prefs.getString("devices", null), { prefs.edit().putString("devices", it).apply() }, clock::ms)
         val reminders = Reminders(prefs.getString("reminders", null)) { prefs.edit().putString("reminders", it).apply() }
         private val links = QuickLinks(prefs.getString("links", null), { prefs.edit().putString("links", it).apply() }, clock::ms)

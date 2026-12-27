@@ -13,6 +13,10 @@ val appVersionCode = Regex("""^(\d+)\.(\d{1,3})\.(\d{1,3})(-.+)?$""").find(appVe
     ?.let { (major, minor, patch) -> major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt() }
     ?: throw GradleException("version \"$appVersion\" is not x.y.z or x.y.z-something")
 
+// The tags of what is built in from other repositories, for the phones to show.
+val parts = rootProject.file("../parts.properties").readLines().filter { '=' in it && !it.startsWith("#") }
+    .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim().removePrefix("v") }
+
 // -Pabi=x86: the APK of the emulator test (tests/device.js), never published
 val testAbi = providers.gradleProperty("abi").orNull
 
@@ -32,6 +36,8 @@ android {
         versionName = appVersion
         // A box without a clock battery wakes up in the past; no real date is before this one (VpnKeeper).
         buildConfigField("long", "BUILT_AT", "${System.currentTimeMillis() / 86_400_000L * 86_400_000L}L")
+        buildConfigField("String", "VPN_VERSION", "\"${parts.getValue("vpn")}\"")
+        buildConfigField("String", "LIVE_VERSION", "\"${parts.getValue("live")}\"")
     }
 
     // A 32-bit box takes the armeabi-v7a APK, which has no sing-box and no PattN (IRNetFree ships them for arm64 only).

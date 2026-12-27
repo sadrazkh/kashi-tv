@@ -213,8 +213,15 @@ const socks = net.createServer((c) => {
   // Android 9's emulator keeps its Wi-Fi in a network of its own, out of this runner's reach
   if (lan || sdk > 28) check('a phone on the network reaches it', lan); else { LAN = BOX; note('its network card cannot be reached from here'); }
   check('a stranger is refused', (await ask('state')).status === 401);
-  sh('input keyevent WAKEUP'); await sleep(2000); shot('home');
+  sh('input keyevent WAKEUP');
+  // ---- a newer Kashi: this one calls itself 0.1.0, and GitHub has a later one. It is asked about at once, and answered with the TV's own keys
+  const asks = async () => { const t = (await screen()).text; return t.includes('نصب کن') && t.replace(/[\u2066-\u2069]/g, ''); };
+  const asked1 = await within(asks, 120); await sleep(1200); shot('newer');
+  check('soon after the start the TV asks about the newer version', /نسخه‌ی \d+\.\d+\.\d+ کاشی آمده/.test(asked1) && asked1.includes('بعداً'), `${asked1 || (await screen()).text} ${quiet(() => sh('logcat -d -s Installer').slice(-300))}`);
+  if (asked1) { sh('input keyevent DPAD_LEFT'); await sleep(500); sh('input keyevent DPAD_CENTER'); check('«بعداً» brings the tiles', await until(async () => !(await asks()) && (await screen()).text.includes('کنترل با گوشی'), 10)); }
+  await sleep(2000); shot('home');
   const first = await screen();
+  check('the version stands on the home screen', first.text.replace(/[\u2066-\u2069]/g, '').includes('کاشی 0.1.0'), first.text);
   check('the TV shows the home screen', first.text.includes('کنترل با گوشی'), first.text);
   await tap(/کنترل با گوشی/); await until(async () => (await screen()).text.includes('اسکن کن')); shot('pair');
   const pairing = await screen();
@@ -224,6 +231,8 @@ const socks = net.createServer((c) => {
   const s = await state();
   check('the TV\'s Wi-Fi can be set from there too', pairing.text.includes('تنظیم وای‌فای'), pairing.text);
   check('the phone is let in, to everything', s.owner === true && s.clock?.now > 0 && typeof s.wifi?.wired === 'boolean' && Array.isArray(s.app?.all), JSON.stringify(s));
+  check('the newer version is known, and not asked about any more', /^\d+\.\d+\.\d+$/.test(s.update?.latest) && s.update.ask === false && s.update.own === 'no', JSON.stringify(s.update));
+  check('the parts have their versions', /^\d+\.\d+\.\d+/.test(s.parts?.vpn) && /^\d+\.\d+\.\d+/.test(s.parts?.live) && s.version === '0.1.0', JSON.stringify([s.version, s.parts]));
   check('the initial theme is night gathering', s.theme === 9);
   check('the themed page has its assets', (await Promise.all(['themes.css', 'header-9.webp', 'previews.webp', 'theme-9.webp'].map((f) => fetch(BOX + '/' + f)))).every((r) => r.ok));
   check('the TV went back to its home screen', await until(async () => (await screen()).text.includes('کنترل با گوشی')));
@@ -420,6 +429,9 @@ const socks = net.createServer((c) => {
   // ---- the nightly update
   check('it is on, and a phone may turn it off', (await state()).autoUpdate === true && (await ask('update/auto', { on: false })).status === 200 && (await state()).autoUpdate === false);
   await ask('update/auto', { on: true });
+  const about = await ask('about', null, BOX, token, 40); note('about: ' + JSON.stringify(about));
+  check('which box this is can be told', about.model && about.sdk === sdk && about.ram > 1e8 && about.diskFree > 0 && ['shell', 'own', 'asking', 'none'].includes(about.wifiHand) && ['up', 'known', 'none'].includes(about.adb), JSON.stringify(about));
+  check('with nothing of this home in it', !/\d+\.\d+\.\d+\.\d+|https?:|AndroidWifi|[0-9a-f]{16}/i.test(JSON.stringify(about)), JSON.stringify(about));
 
   // ---- a message over another app
   await cover(app.pkg);
@@ -630,6 +642,14 @@ const socks = net.createServer((c) => {
     check('so does a phone in another city', (await ask('state', null, outside)).status === 200);
   }
 
+  // ---- a phone says yes to the newer version. What is published has another key than this one, so Android does not take it: all but the last step
+  await kashi(); const yes = await ask('update', {}, BOX, token, 40), going = (await state()).update; shot('newer-going');
+  check('a yes is taken, and it is on its way', yes.status === 200 && going.own === 'going', JSON.stringify([yes, going]));
+  const seen2 = await within(async () => { const t = (await screen()).text; return t.includes('به‌روز می‌شود') && t; }, 8); note('the TV while it comes: ' + (seen2 || 'it was too quick to be seen'));
+  const end2 = await until(async () => { const s = await state(); return s.update.own === 'stopped' && s; }, 240); note('and then: ' + end2?.install); shot('newer-refused');
+  check('one that is not taken says why', end2 && /امضای دیگری|برای این باکس نیست/.test(end2.install), JSON.stringify([(await state()).update, (await state()).install]));
+  check('the TV has its tiles, as it was said «بعداً» before', await until(async () => (await screen()).text.includes('کنترل با گوشی'), 10));
+
   // ---- an app from the phone: Kashi itself, which is also how it is brought up to date
   const updated = () => (sh(`dumpsys package ${PKG}`).match(/lastUpdateTime=(.*)/) || [])[1], was = updated();
   const sent = await ask('install/file', fs.readFileSync(apk), LAN, token, 120);
@@ -649,6 +669,7 @@ const socks = net.createServer((c) => {
   forward();
   check('after a restart the box answers by itself', await until(async () => (await state()).status === 200, 90));
   check('the chosen theme survived the restart', (await state()).theme === 8);
+  const news = await until(async () => { const u = (await state()).update; return u.latest && u; }, 90); check('«بعداً» is good over a restart', news && news.ask === false, JSON.stringify((await state()).update));
   check('its home screen is Kashi', await until(() => top().startsWith(PKG), 40), top());
   check('the keys work', await until(async () => (await state()).keys, 40));
   site.fast = true; const whole = await until(async () => { const f = await film(slow.id); return f.state === 'ready' && f; }, 60); check('the film that was on its way is brought to its end', whole && whole.size === FILM.length, JSON.stringify([await film(slow.id), site.asked.slice(-4)]));

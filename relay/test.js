@@ -85,6 +85,13 @@ test('outlives rude requests', async (t) => {
   assert.equal((await fetch(url)).status, 200);
 });
 
+test('says its version to a box, and to nobody else', async (t) => {
+  const url = await relay(t, { version: '0.8.0' });
+  assert.deepEqual(await (await box(url, 'hello')).json(), { box: ID, raw: true, version: '0.8.0' });
+  for (const path of ['/', '/version', `/b/${ID}/`, `/b/${ID}/version`]) assert.ok(!(await (await fetch(url + path)).text()).includes('0.8.0'), path);
+  assert.ok(!(await (await fetch(`${url}/box/hello`, { method: 'POST', headers: { Authorization: 'Bearer wrong', 'X-Box': 'a'.repeat(64) } })).text()).includes('0.8.0'));
+});
+
 test('takes an answer as it is, and hands it on so', async (t) => {
   const url = await relay(t), bytes = Buffer.concat([Buffer.from('{"n":1}\n'), crypto.randomBytes(200000)]);
   assert.deepEqual(await (await box(url, 'hello')).json(), { box: ID, raw: true });

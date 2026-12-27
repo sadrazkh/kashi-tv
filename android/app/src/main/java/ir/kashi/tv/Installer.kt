@@ -22,13 +22,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /** Puts an app on the box: a file from a phone at home, or a download. Android itself asks for the last word on the TV. */
-class Installer(private val ctx: Context, private val shell: ShellKeys, private val show: (Intent) -> String?) {
+class Installer(private val ctx: Context, private val shell: ShellKeys, private val found: (String) -> Unit, private val show: (Intent) -> String?) {
     /** How it goes, for the phone to show; empty: nothing was asked for yet. */
     val said = MutableStateFlow("")
     private val busy = AtomicBoolean()
 
+    /** Kashi's own newer version, once somebody said yes to it. STOPPED: [said] tells why. */
+    enum class Own { NO, GOING, STOPPED }
+    val own = MutableStateFlow(Own.NO)
+    private fun stopped() { own.compareAndSet(Own.GOING, Own.STOPPED) }
+    /** Why it did not work was read: the next question is a fresh one. */
+    fun forget() { own.compareAndSet(Own.STOPPED, Own.NO) }
+
     fun file(apk: InputStream, size: Long): String? {
         begin()?.let { return it }
+        own.value = Own.NO
         val install = try { take(apk, size, "از گوشی می‌رسد", false) } catch (e: Exception) { busy.set(false); return "فایل کامل نرسید".also { said.value = it } }
         thread(name = "install") {
             // the phone gets its answer first: with Kashi's own file this process ends on the way
@@ -37,16 +45,17 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
         return null
     }
 
-    fun url(url: String, quiet: Boolean = false): String? {
+    fun url(url: String, quiet: Boolean = false, mine: Boolean = false): String? {
         begin()?.let { return it }
         said.value = "دانلود شروع شد"
+        own.value = if (mine) Own.GOING else Own.NO
         thread(name = "install") {
             try {
                 val c = follow(url)
-                if (c.responseCode != 200) said.value = "دانلود نشد: ${c.responseCode}"
-                else if ((c.contentType ?: "").startsWith("text/")) said.value = "این نشانی خود فایل نیست، یک صفحه است"
+                if (c.responseCode != 200) { said.value = "دانلود نشد: ${c.responseCode}"; stopped() }
+                else if ((c.contentType ?: "").startsWith("text/")) { said.value = "این نشانی خود فایل نیست، یک صفحه است"; stopped() }
                 else c.inputStream.use { take(it, c.contentLengthLong, "دانلود می‌شود", quiet) }.invoke()
-            } catch (e: Exception) { said.value = "دانلود نشد. اینترنت باکس یا نشانی را نگاه کن." }
+            } catch (e: Exception) { said.value = if (mine) "دانلود نشد. اینترنت باکس را نگاه کن و دوباره بزن." else "دانلود نشد. اینترنت باکس یا نشانی را نگاه کن."; stopped() }
             finally { busy.set(false) }
         }
         return null
@@ -55,8 +64,15 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
     /** The newest release of Kashi, when it is newer than this one. */
     fun update(): String? = try {
         val tag = newest()
-        if (tag.isEmpty()) "هنوز نسخه‌ی نهایی منتشر نشده" else if (!isNewer(tag, BuildConfig.VERSION_NAME)) "تازه‌ترین نسخه را داری" else url(apkOf(tag))
+        if (tag.isEmpty()) "هنوز نسخه‌ی نهایی منتشر نشده" else if (!isNewer(tag, BuildConfig.VERSION_NAME)) "تازه‌ترین نسخه را داری" else url(apkOf(tag), mine = true)
     } catch (e: Exception) { "به گیت‌هاب نرسیدم" }
+
+    /** Whether there is one, for the TV and the phones to ask about. False: not known yet. */
+    fun look(): Boolean {
+        val tag = try { newest() } catch (e: Exception) { Log.i("Installer", "no word from GitHub: $e"); return false }
+        found(tag)
+        return true
+    }
 
     /** The same with nobody there to answer a question: where Android would ask one, the phones are told. False: not known yet. */
     fun updateQuietly(): Boolean {
@@ -70,7 +86,9 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
     /** The last final release's version; empty: there is none. */
     private fun newest(): String {
         val c = (URL("$RELEASES/latest").openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false; connectTimeout = 10_000; readTimeout = 10_000 }
-        return c.getHeaderField("Location").orEmpty().substringAfter("/tag/", "").removePrefix("v")
+        val to = try { c.responseCode; c.getHeaderField("Location").orEmpty() } finally { c.disconnect() }
+        // a hotel's or a filter's own page leads elsewhere, and is no word about Kashi
+        return tagIn(to) ?: throw java.io.IOException("led to: ${to.take(80)}")
     }
 
     private fun apkOf(tag: String) = "$RELEASES/download/v$tag/kashi-tv-${if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"}.apk"
@@ -78,7 +96,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
     private fun begin(): String? {
         if (!shell.known && !ctx.packageManager.canRequestPackageInstalls()) {
             show(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
-            return "روی تلویزیون اجازه‌ی نصب را برای «کاشی» روشن کن و دوباره بفرست"
+            return "روی تلویزیون اجازه‌ی نصب را برای «کاشی» روشن کن و دوباره بزن"
         }
         return if (busy.compareAndSet(false, true)) null else "یک نصب دیگر در راه است"
     }
@@ -120,6 +138,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
             "INSUFFICIENT_STORAGE" in out || "No space" in out -> NO_ROOM
             else -> "نصب نشد (${out.replace(Regex("[.\\s]+"), " ").trim().take(120)})"
         }
+        stopped()
         return true
     }
 
@@ -170,6 +189,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
             PackageInstaller.STATUS_FAILURE_STORAGE -> NO_ROOM
             else -> "نصب نشد (${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: status})"
         }
+        stopped()
     }
 
     private fun follow(url: String): HttpURLConnection {
@@ -193,6 +213,13 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
 
         /** A beta gives way to its own final release, whose code is the same. */
         fun isNewer(tag: String, mine: String): Boolean = codeOf(tag) > codeOf(mine) || (codeOf(tag) == codeOf(mine) && '-' in mine && '-' !in tag)
+
+        /** The version in the address the last release is at; empty: the list of them, there being none; null: this is not GitHub's answer. */
+        fun tagIn(address: String): String? = when {
+            "/releases/tag/" in address -> address.substringAfter("/releases/tag/").removePrefix("v")
+            address.endsWith("/releases") -> ""
+            else -> null
+        }
 
         private const val RELEASES = "https://github.com/sadrazkh/kashi-tv/releases"
 

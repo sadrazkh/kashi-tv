@@ -84,8 +84,11 @@ class Wifi(private val ctx: Context, private val shell: ShellKeys) {
 
     /** On a cable. */
     fun wired(): Boolean = on(NetworkCapabilities.TRANSPORT_ETHERNET)
+    fun wireless(): Boolean = on(NetworkCapabilities.TRANSPORT_WIFI)
+    /** Who can set the Wi-Fi here (docs/wifi.md); up to five seconds. */
+    fun how(): String = hand().name.lowercase()
     /** On a cable or a Wi-Fi. */
-    fun up(): Boolean = wired() || on(NetworkCapabilities.TRANSPORT_WIFI)
+    fun up(): Boolean = wired() || wireless()
 
     @Suppress("DEPRECATION")
     private fun on(transport: Int): Boolean = cm.allNetworks.any { n ->
