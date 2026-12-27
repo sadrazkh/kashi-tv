@@ -80,6 +80,7 @@ android {
 
 dependencies {
     implementation(project(":irnetfree"))
+    implementation(project(":live"))
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("dev.mobile:dadb:1.2.10")       // ShellKeys
     // The film player. 1.4 is the last to be had with compileSdk 34. Its sound decoder (AC3, DTS…) is in :sound, once built.

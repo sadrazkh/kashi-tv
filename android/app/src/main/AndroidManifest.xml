@@ -44,10 +44,9 @@
         </intent>
     </queries>
 
-    <!-- IRApp is IRNetFree's: its log, its crash file and TLS 1.3 on Android 8 and 9. No backup: the
-         settings hold the VPN configs and the phones' keys. -->
+    <!-- No backup: the settings hold the VPN configs and the phones' keys. -->
     <application
-        android:name="com.irnetfree.vpn.IRApp"
+        android:name=".KashiApp"
         android:allowBackup="false"
         android:banner="@drawable/ic_kashi"
         android:extractNativeLibs="true"

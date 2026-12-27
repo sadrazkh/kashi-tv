@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- live/app/src/main/AndroidManifest.xml, for a part of Kashi. What differs from it:
+     - a process of its own (:live): a stream that brings it down leaves the home screen, the phones' line and the VPN alone;
+     - a task of its own: Kashi's Home key would else close what is on;
+     - no launcher icon and nothing exported: Kashi opens it (AndroidBox.openApp);
+     - its name and icon by hand, as @string/app_name is Kashi's here. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <queries>
+        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
+    </queries>
+
+    <application>
+        <activity
+            android:name="ir.kashi.live.MainActivity"
+            android:exported="false"
+            android:icon="@drawable/icon"
+            android:label="کاشی لایو"
+            android:launchMode="singleTop"
+            android:process=":live"
+            android:screenOrientation="sensorLandscape"
+            android:taskAffinity="ir.kashi.live"
+            android:theme="@style/AppTheme"
+            android:windowSoftInputMode="adjustPan" />
+        <activity
+            android:name="ir.kashi.live.RecordingsActivity"
+            android:exported="false"
+            android:label="کاشی لایو"
+            android:process=":live"
+            android:screenOrientation="sensorLandscape"
+            android:taskAffinity="ir.kashi.live"
+            android:theme="@style/AppTheme" />
+        <service
+            android:name="ir.kashi.live.RecordService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":live" />
+        <!-- The recordings that are still to come, armed again after a start of the box. -->
+        <receiver
+            android:name="ir.kashi.live.RecordAlarm"
+            android:exported="false"
+            android:process=":live">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

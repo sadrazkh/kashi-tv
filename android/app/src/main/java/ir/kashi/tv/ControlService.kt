@@ -50,6 +50,7 @@ class ControlService : Service() {
         scope.launch(Dispatchers.IO) { keepFilms() }
         scope.launch(Dispatchers.IO) { keepFetching() }
         scope.launch(Dispatchers.IO) { keepWifi() }
+        scope.launch(Dispatchers.IO) { keepLiveWay() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -140,6 +141,13 @@ class ControlService : Service() {
         while (true) {
             runCatching { runInterruptible { link.run() } }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "link", it) }
             delay(3_000)
+        }
+    }
+
+    private suspend fun keepLiveWay() {
+        while (true) {
+            runCatching { LiveWay.tell(this) }.onFailure { Log.w(TAG, "live", it) }
+            delay(2_000)
         }
     }
 

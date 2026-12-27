@@ -6,6 +6,6 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "Kashi"
-include(":app", ":irnetfree", ":standin")
+include(":app", ":irnetfree", ":live", ":standin")
 // built by sound/fetch.sh
 if (file("sound/src/built").isFile) include(":sound")

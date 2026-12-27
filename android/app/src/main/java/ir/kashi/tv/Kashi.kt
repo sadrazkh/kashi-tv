@@ -118,10 +118,11 @@ object Kashi {
         fun loadTiles() {
             val saved = prefs.getString("tiles", null)?.let { s -> runCatching { Tile.parseList(JSONArray(s)) }.getOrNull() }
             tiles.value = saved ?: Tile.firstHome(box.launchable())
-            // a home from before there were films gets their tile once, if it has room; taken off, it stays off
-            if (!prefs.getBoolean("filmsTile", false)) {
-                prefs.edit().putBoolean("filmsTile", true).apply()
-                if (saved != null && saved.size < Tile.MAX && saved.none { it.kind == Tile.FILMS }) saveTiles(saved + Tile.filmsTile.copy(color = saved.size % Tile.COLORS))
+            // a home from before there were films, or the live TV, gets their tile once, if it has room; taken off, it stays off
+            for ((once, tile) in listOf("filmsTile" to Tile.filmsTile, "liveTile" to Tile.liveTile)) if (!prefs.getBoolean(once, false)) {
+                prefs.edit().putBoolean(once, true).apply()
+                val t = tiles.value
+                if (saved != null && t.size < Tile.MAX && t.none { it.kind == tile.kind && it.target == tile.target }) saveTiles(t + tile.copy(color = t.size % Tile.COLORS))
             }
         }
 

@@ -189,7 +189,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
             .flatMap { c -> pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(c), 0) }
             .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            .filter { it.first != ctx.packageName }
+            // the live TV is a part of Kashi; one that was put on by itself before that is not listed beside it
+            .filter { it.first != ctx.packageName && it.first != LiveWay.PKG }
+            .plus(LiveWay.PKG to Tile.liveTile.label)
             .distinctBy { it.first }.sortedWith(compareBy(Collator.getInstance(Locale("fa"))) { it.second })
 
     override fun apps(): JSONArray {
@@ -199,13 +201,16 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         })
     }
 
-    fun iconBitmap(pkg: String): Bitmap? = runCatching { pm.getApplicationIcon(pkg).toBitmap(192, 192) }.getOrNull()
+    fun iconBitmap(pkg: String): Bitmap? = runCatching {
+        (if (pkg == LiveWay.PKG) ctx.getDrawable(ir.kashi.live.R.drawable.icon)!! else pm.getApplicationIcon(pkg)).toBitmap(192, 192)
+    }.getOrNull()
 
     override fun icon(pkg: String): ByteArray? = iconBitmap(pkg)?.let { b ->
         ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
     override fun openApp(pkg: String): String? {
+        if (pkg == LiveWay.PKG) return start(Intent(ctx, ir.kashi.live.MainActivity::class.java))
         val i = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg) ?: return "این برنامه روی تلویزیون نصب نیست"
         return start(i)
     }

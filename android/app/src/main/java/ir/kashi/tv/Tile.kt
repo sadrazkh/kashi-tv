@@ -15,6 +15,7 @@ data class Tile(val kind: String, val label: String, val target: String, val col
         Regex("youtube|smarttube", RegexOption.IGNORE_CASE).containsMatchIn(target) -> 0
         "filimo" in target.lowercase() -> 1
         "telewebion" in target.lowercase() -> 2
+        target == LiveWay.PKG -> 8
         else -> 6
     }
 
@@ -43,6 +44,7 @@ data class Tile(val kind: String, val label: String, val target: String, val col
         }
 
         val filmsTile = Tile(FILMS, "فیلم‌ها", FILMS, 1)
+        val liveTile = Tile(APP, "کاشی لایو", LiveWay.PKG, 2)
 
         /** Without those whose app was taken off the box. [apps]: null while they are not known yet. */
         fun there(tiles: List<Tile>, apps: List<Pair<String, String>>?): List<Tile> =
@@ -53,8 +55,8 @@ data class Tile(val kind: String, val label: String, val target: String, val col
 
         fun firstHome(apps: List<Pair<String, String>>): List<Tile> =
             KNOWN.flatMap { k -> apps.filter { (_, label) -> label.contains(k, ignoreCase = true) } }
-                .distinct().take(MAX - 1)
-                .mapIndexed { i, (pkg, label) -> Tile(APP, label.take(24), pkg, i % COLORS) }.let { it + filmsTile.copy(color = it.size % COLORS) }
+                .distinct().take(MAX - 2).map { (pkg, label) -> Tile(APP, label.take(24), pkg, 0) }
+                .plus(liveTile).plus(filmsTile).mapIndexed { i, t -> t.copy(color = i % COLORS) }
     }
 }
 

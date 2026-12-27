@@ -339,6 +339,7 @@ function symbol(t) {
   if (/^yt$|youtube|smarttube/i.test(t.target)) return 0;
   if (/filimo/i.test(t.target)) return 1;
   if (/telewebion/i.test(t.target)) return 2;
+  if (t.target === 'ir.kashi.live') return 8;
   return 6;
 }
 
