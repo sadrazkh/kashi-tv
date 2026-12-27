@@ -26,8 +26,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Always on: the phones' web server, the relay's line, the reminders, and the VPN brought back after a power cut (VpnKeeper). */
 class ControlService : Service() {
@@ -146,8 +148,9 @@ class ControlService : Service() {
 
     private suspend fun keepLiveWay() {
         while (true) {
+            val state = VpnState.state.value
             runCatching { LiveWay.tell(this) }.onFailure { Log.w(TAG, "live", it) }
-            delay(2_000)
+            withTimeoutOrNull(2_000) { VpnState.state.first { it != state } }
         }
     }
 

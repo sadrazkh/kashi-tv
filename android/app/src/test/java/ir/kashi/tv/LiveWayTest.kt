@@ -20,15 +20,26 @@ class LiveWayTest {
 
     @Test fun aChannelGoesThroughTheVpnWhileItIsOn() {
         var door: LiveWay.Door? = null
-        val ways = LiveWay.Ways { door }
+        val ways = LiveWay.Ways({ door?.toString() })
         assertEquals(listOf(Proxy.NO_PROXY), ways.select(URI("https://example.com/live.m3u8")))
         door = LiveWay.Door(30808, "ab", "cd")
         val w = ways.select(URI("https://example.com/live.m3u8"))
-        assertEquals(listOf(Proxy.Type.SOCKS, Proxy.Type.DIRECT), w.map { it.type() })
+        assertEquals("and past it by no means", listOf(Proxy.Type.SOCKS), w.map { it.type() })
         assertEquals(30808, (w[0].address() as InetSocketAddress).port)
         // the socket to the door itself asks too, and must not be led to it again
         for (own in listOf("socket://127.0.0.1:30808", "socket://example.com:443", "http://localhost:8765/"))
             assertEquals(own, listOf(Proxy.NO_PROXY), ways.select(URI(own)))
+    }
+
+    @Test fun aChannelOpenedWhileTheVpnComesUpWaitsForIt() {
+        val said = ArrayDeque(listOf(LiveWay.WAIT, LiveWay.WAIT, "30808 ab cd"))
+        assertEquals(Proxy.Type.SOCKS, LiveWay.Ways({ if (said.size > 1) said.removeFirst() else said.first() }).select(URI("https://example.com/a")).single().type())
+        assertNull(LiveWay.Door.of(LiveWay.WAIT))
+        // a VPN that never comes up does not keep the TV waiting for ever, and one turned off meanwhile not at all
+        assertEquals(listOf(Proxy.NO_PROXY), LiveWay.Ways({ LiveWay.WAIT }, 300).select(URI("https://example.com/a")))
+        var asks = 0
+        assertEquals(listOf(Proxy.NO_PROXY), LiveWay.Ways({ if (asks++ == 0) LiveWay.WAIT else null }).select(URI("https://example.com/a")))
+        assertEquals(2, asks)
     }
 
     @Test fun thePasswordIsForTheDoorAlone() {

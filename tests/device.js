@@ -568,19 +568,18 @@ const socks = net.createServer((c) => {
     check('its process is not Kashi\'s', pidOf(PKG + ':live') && pidOf(PKG) === first0, `${first0} ${pidOf(PKG)} ${pidOf(PKG + ':live')}`);
     await until(async () => (await state()).keys, 15);
     const wrote = await ask('text', { text: 'بی بی سی فارسی' });
-    check('what the phone writes is looked for in it', wrote.status === 200 && await until(async () => /BBC Persian/i.test(read = (await screen()).text), 15), JSON.stringify(wrote) + read); shot('live-search');
+    check('what the phone writes is looked for in it', wrote.status === 200 && await until(async () => /نتایج جست.?وجو.*بی\u200cبی\u200cسی فارسی/s.test(read = (await screen()).text), 15), JSON.stringify(wrote) + read); shot('live-search');
+    check('and Android\'s own keyboard is not over it', !/mInputShown=true/.test(quiet(() => sh('dumpsys input_method'))));
     await goesDown('the arrows move in it', `${PKG}/${LIVE}`);
-    await ask('key', { key: 'ok' }); await sleep(12000); shot('live-channel'); note('a channel is on: ' + (/state=(?:PlaybackState \{state=)?(\w+)/.exec(quiet(() => sh('dumpsys media_session')).split('KashiLive')[1] || '') || [])[1]);
+    await ask('key', { key: 'ok' }); await sleep(12000); shot('live-channel'); note('a channel is on: ' + (/state=(?:PlaybackState \{state=)?(\w+)/.exec(quiet(() => sh('dumpsys media_session')).split('KashiLive').slice(1).join()) || [])[1]);
     await ask('key', { key: 'home' }); check('the phone\'s Home key leads out of it', await until(atHome, 15), top());
     await ask('open', { pkg: LIVE }); await until(liveOn, 15);
     for (let i = 0; i < 6 && !atHome(); i++) { await ask('key', { key: 'back' }); await sleep(1500); }
     check('and so does Back', atHome(), top());
     await ask('open', { pkg: LIVE }); await until(liveOn, 15);
-    // what fell over by itself until now is told first: the one below is ours, and is taken out of that log again
-    const ownFalls = quiet(() => adb('logcat', '-b', 'crash', '-d')); check('nothing of ours fell over by itself', !ownFalls.includes(PKG), ownFalls.slice(ownFalls.indexOf(PKG) - 200));
     const it = pidOf(PKG + ':live'); quiet(() => sh('am crash ' + it));
     if (await until(() => pidOf(PKG + ':live') !== it, 10)) check('when it falls over, Kashi and the phone\'s line stay', pidOf(PKG) === first0 && (await state()).status === 200, `${first0} ${pidOf(PKG)}`); else note('the live TV could not be brought down here');
-    await sleep(1000); quiet(() => adb('logcat', '-b', 'crash', '-c')); shot('live-fallen'); if (!atHome()) await tap(/^(Close app|بستن برنامه|OK)$/i);
+    shot('live-fallen'); if (!atHome()) await tap(/^(Close app|بستن برنامه|OK)$/i);
     await ask('key', { key: 'home' }); await until(atHome, 15);
   }
 
@@ -726,6 +725,7 @@ const socks = net.createServer((c) => {
   await ask('key', { key: 'home' });
 })().catch((e) => { check('the run finished', false, e.stack); shot('stopped'); })
   .finally(() => {
-    const crash = quiet(() => adb('logcat', '-b', 'crash', '-d')).split('\n').filter((l) => /AndroidRuntime|libc|DEBUG/.test(l)).join('\n');
+    // the live TV is brought down once on purpose: what its process of that moment left is not counted
+    const all = quiet(() => adb('logcat', '-b', 'crash', '-d')).split('\n').filter((l) => /AndroidRuntime|libc|DEBUG/.test(l)), pid = (l) => l.trim().split(/\s+/)[2], ours = new Set(all.filter((l) => l.includes('shell-induced crash')).map(pid)), crash = all.filter((l) => !ours.has(pid(l))).join('\n');
     check('nothing of ours crashed', !crash.includes(PKG), crash.slice(crash.indexOf(PKG) - 200));
     fs.writeFileSync(path.join(shots, `${sdk}-log.txt`), quiet(() => adb('logcat', '-d', '-t', '3000'))); chrome?.close(); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0); });

@@ -28,7 +28,7 @@
             android:screenOrientation="sensorLandscape"
             android:taskAffinity="ir.kashi.live"
             android:theme="@style/AppTheme"
-            android:windowSoftInputMode="adjustPan" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustPan" />
         <activity
             android:name="ir.kashi.live.RecordingsActivity"
             android:exported="false"

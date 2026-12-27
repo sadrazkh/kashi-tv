@@ -23,10 +23,12 @@ import kotlin.concurrent.thread
  * the VPN's own local door, whose password is another one with each connection.
  *
  * The VPN is in Kashi's process and the live TV in its own, so what the door is stands in a small file only Kashi
- * can read; no file: the VPN is off, or this app is to go around it.
+ * can read; no file: the VPN is off, or this app is to go around it. While the VPN comes up, or puts itself
+ * right, there is no door for some seconds; a channel opened just then waits for it, and does not go past it.
  */
 object LiveWay {
     const val PKG = "ir.kashi.live"
+    const val WAIT = "wait"
 
     class Door(val port: Int, val user: String, val pass: String) {
         override fun toString() = "$port $user $pass"
@@ -40,9 +42,9 @@ object LiveWay {
 
     // ---- in Kashi's process
 
-    /** Called every few seconds: the door may be another one with no change of the VPN's state. */
+    /** Called when the VPN's state changes and every few seconds: the door may be another one with no such change. */
     fun tell(ctx: Context) {
-        val now = door(ctx)?.toString()
+        val now = now(ctx)
         val f = file(ctx)
         if (now == runCatching { f.readText() }.getOrNull()) return
         if (now == null) { f.delete(); return }
@@ -51,11 +53,16 @@ object LiveWay {
         next.renameTo(f)
     }
 
-    private fun door(ctx: Context): Door? {
-        if (VpnState.state.value != ConnState.CONNECTED) return null
-        val port = LocalProxyAuth.activePort ?: return null
+    private fun now(ctx: Context): String? {
+        val state = VpnState.state.value
+        if (state != ConnState.CONNECTED && state != ConnState.CONNECTING) return null
         val s = Kashi.onMain { Store.get(ctx).settings }
         if (Bypass.has(s.perAppMode, s.perApps, PKG)) return null
+        return if (state == ConnState.CONNECTING) WAIT else door()?.toString()
+    }
+
+    private fun door(): Door? {
+        val port = LocalProxyAuth.activePort ?: return null
         val a = Authenticator.requestPasswordAuthentication("127.0.0.1", InetAddress.getByAddress("127.0.0.1", byteArrayOf(127, 0, 0, 1)), port, "SOCKS5", "", null) ?: return null
         return Door(port, a.userName, String(a.password))
     }
@@ -64,9 +71,9 @@ object LiveWay {
 
     fun take(ctx: Context) {
         val f = file(ctx)
-        fun door() = Door.of(runCatching { f.readText() }.getOrNull())
-        Authenticator.setDefault(Answer(::door))
-        val ways = Ways(::door)
+        fun line() = runCatching { f.readText() }.getOrNull()
+        Authenticator.setDefault(Answer { Door.of(line()) })
+        val ways = Ways(::line)
         ProxySelector.setDefault(ways)
         // Android puts its own back when the network changes, and the VPN's coming up is such a change
         thread(isDaemon = true, name = "live-way") {
@@ -74,13 +81,23 @@ object LiveWay {
         }
     }
 
-    /** Through the VPN while there is a door, and then past it: a channel the far end cannot open may open from here. */
-    class Ways(private val door: () -> Door?) : ProxySelector() {
+    /** Through the VPN alone while there is a door, as every other app of the box: past it only where this app was told to go. */
+    class Ways(private val line: () -> String?, private val patience: Long = 12_000) : ProxySelector() {
         override fun select(uri: URI?): List<Proxy> {
             // a plain socket asks too ("socket://"), the one to the door among them
             val web = uri?.scheme?.lowercase().let { it == "http" || it == "https" } && uri?.host != "localhost" && uri?.host != "127.0.0.1"
             val d = (if (web) door() else null) ?: return listOf(Proxy.NO_PROXY)
-            return listOf(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", d.port)), Proxy.NO_PROXY)
+            return listOf(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", d.port)))
+        }
+        /** Never asked on the main thread: Android allows no connection there. */
+        private fun door(): Door? {
+            val end = System.nanoTime() + patience * 1_000_000
+            var now = line()
+            while (now == WAIT && System.nanoTime() < end) {
+                try { Thread.sleep(150) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); break }
+                now = line()
+            }
+            return Door.of(now)
         }
         override fun connectFailed(uri: URI?, sa: SocketAddress?, e: IOException?) {}
     }

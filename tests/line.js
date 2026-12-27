@@ -104,7 +104,7 @@ async function remote() {
   const out = [], tell = (what, ok, more = '') => out.push([what, !!ok, String(more)]);
   const until = async (f) => { for (let i = 0; i < 100; i++) { if (await f()) return true; await new Promise((r) => setTimeout(r, 150)); } return false; };
   const tv = (o) => fetch('/sim/tv', o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());
-  tell('every app of the TV is listed', await until(() => document.querySelectorAll('#allApps button').length === 6));
+  tell('every app of the TV is listed', await until(() => document.querySelectorAll('#allApps button').length === 7));
   go('keys'); const live = $('live');
   tell('the TV\'s picture is drawn', await until(() => !live.hidden && live.dataset.drawn > 0 && live.getContext('2d').getImageData(live.width / 2, live.height / 2, 1, 1).data[3] === 255), `${live.width}x${live.height}`);
   grow(true); await new Promise((r) => setTimeout(r, 900));
