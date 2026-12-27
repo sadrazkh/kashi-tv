@@ -1,5 +1,6 @@
 package ir.kashi.tv
 
+import com.irnetfree.vpn.vpn.ConnState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -35,11 +36,21 @@ class LiveWayTest {
         val said = ArrayDeque(listOf(LiveWay.WAIT, LiveWay.WAIT, "30808 ab cd"))
         assertEquals(Proxy.Type.SOCKS, LiveWay.Ways({ if (said.size > 1) said.removeFirst() else said.first() }).of(a).type())
         assertNull(LiveWay.Door.of(LiveWay.WAIT))
-        // a VPN that never comes up does not keep the TV waiting for ever, and one turned off meanwhile not at all
-        assertEquals(Proxy.NO_PROXY, LiveWay.Ways({ LiveWay.WAIT }, 300).of(a))
+        // a VPN that does not come up keeps nobody waiting for ever, and nothing goes past it; one turned off meanwhile is not waited for
+        assertEquals(LiveWay.SHUT, (LiveWay.Ways({ LiveWay.WAIT }, 300).of(a).address() as InetSocketAddress).port)
         var asks = 0
         assertEquals(Proxy.NO_PROXY, LiveWay.Ways({ if (asks++ == 0) LiveWay.WAIT else null }).of(a))
         assertEquals(2, asks)
+    }
+
+    @Test fun nothingButAVpnThatIsOffLeavesTheWayOpen() {
+        val door = LiveWay.Door(30808, "ab", "cd")
+        assertNull(LiveWay.now(ConnState.DISCONNECTED, null) { true })
+        assertEquals("30808 ab cd", LiveWay.now(ConnState.CONNECTED, door) { true })
+        assertEquals("it is putting itself right", LiveWay.WAIT, LiveWay.now(ConnState.CONNECTED, null) { true })
+        assertEquals(LiveWay.WAIT, LiveWay.now(ConnState.CONNECTING, door) { false })
+        assertEquals("it keeps the other apps in, too", LiveWay.WAIT, LiveWay.now(ConnState.ERROR, null) { true })
+        assertNull("and here it does not", LiveWay.now(ConnState.ERROR, null) { false })
     }
 
     @Test fun everyConnectionIsToldItsWayAndKeepsItsAddress() {

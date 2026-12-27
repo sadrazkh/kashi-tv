@@ -1,6 +1,8 @@
 package ir.kashi.tv
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.irnetfree.vpn.core.LocalProxyAuth
 import com.irnetfree.vpn.core.Store
 import com.irnetfree.vpn.vpn.ConnState
@@ -24,10 +26,13 @@ import java.net.URLStreamHandlerFactory
  * The VPN is in Kashi's process and the live TV in its own, so what the door is stands in a small file only Kashi
  * can read; no file: the VPN is off, or this app is to go around it. While the VPN comes up, or puts itself
  * right, there is no door for some seconds; a channel opened just then waits for it, and does not go past it.
+ * Only a name kashi-live looks up by itself, before it records, is still asked for outside of it.
  */
 object LiveWay {
     const val PKG = "ir.kashi.live"
     const val WAIT = "wait"
+    /** Nothing answers there: a channel asked for while the VPN does not come up stays shut. */
+    const val SHUT = 9
 
     class Door(val port: Int, val user: String, val pass: String) {
         override fun toString() = "$port $user $pass"
@@ -54,10 +59,25 @@ object LiveWay {
 
     private fun now(ctx: Context): String? {
         val state = VpnState.state.value
-        if (state != ConnState.CONNECTED && state != ConnState.CONNECTING) return null
+        if (state == ConnState.DISCONNECTED) return null
         val s = Kashi.onMain { Store.get(ctx).settings }
-        if (Bypass.has(s.perAppMode, s.perApps, PKG)) return null
-        return if (state == ConnState.CONNECTING) WAIT else door()?.toString()
+        return if (Bypass.has(s.perAppMode, s.perApps, PKG)) null else now(state, door()) { stands(ctx) }
+    }
+
+    /**
+     * What the live TV is told. [door] is shut while the VPN puts itself right, and that begins before its [state] says
+     * so. One that failed may keep the other apps in: then its tunnel [stands], carrying nothing.
+     */
+    fun now(state: ConnState, door: Door?, stands: () -> Boolean): String? = when (state) {
+        ConnState.DISCONNECTED -> null
+        ConnState.CONNECTED -> door?.toString() ?: WAIT
+        ConnState.CONNECTING -> WAIT
+        ConnState.ERROR -> if (stands()) WAIT else null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun stands(ctx: Context): Boolean = ctx.getSystemService(ConnectivityManager::class.java).let { cm ->
+        cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
     }
 
     private fun door(): Door? {
@@ -76,21 +96,22 @@ object LiveWay {
         URL.setURLStreamHandlerFactory(Through(Ways(::line)))
     }
 
-    /** Through the VPN alone while there is a door, as every other app of the box: past it only where this app was told to go. */
+    /** Through the VPN alone while it is on, as every other app of the box: past it only where this app was told to go. */
     class Ways(private val line: () -> String?, private val patience: Long = 12_000) {
         fun of(url: URL): Proxy {
-            val d = (if (url.host == "localhost" || url.host == "127.0.0.1") null else door()) ?: return Proxy.NO_PROXY
-            return Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", d.port))
+            if (url.host == "localhost" || url.host == "127.0.0.1") return Proxy.NO_PROXY
+            val now = settled() ?: return Proxy.NO_PROXY
+            return Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", Door.of(now)?.port ?: SHUT))
         }
-        /** Where a connection is made, never on the main thread. */
-        private fun door(): Door? {
+        /** The line, waited for while it says so. Asked where a connection is made, never on the main thread. */
+        private fun settled(): String? {
             val end = System.nanoTime() + patience * 1_000_000
             var now = line()
             while (now == WAIT && System.nanoTime() < end) {
                 try { Thread.sleep(150) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); break }
                 now = line()
             }
-            return Door.of(now)
+            return now
         }
     }
 
