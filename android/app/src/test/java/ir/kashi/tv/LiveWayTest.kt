@@ -7,7 +7,8 @@ import java.net.Authenticator
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.net.URI
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 
 class LiveWayTest {
     private val here = InetAddress.getByAddress("127.0.0.1", byteArrayOf(127, 0, 0, 1))
@@ -21,25 +22,37 @@ class LiveWayTest {
     @Test fun aChannelGoesThroughTheVpnWhileItIsOn() {
         var door: LiveWay.Door? = null
         val ways = LiveWay.Ways({ door?.toString() })
-        assertEquals(listOf(Proxy.NO_PROXY), ways.select(URI("https://example.com/live.m3u8")))
+        assertEquals(Proxy.NO_PROXY, ways.of(URL("https://example.com/live.m3u8")))
         door = LiveWay.Door(30808, "ab", "cd")
-        val w = ways.select(URI("https://example.com/live.m3u8"))
-        assertEquals("and past it by no means", listOf(Proxy.Type.SOCKS), w.map { it.type() })
-        assertEquals(30808, (w[0].address() as InetSocketAddress).port)
-        // the socket to the door itself asks too, and must not be led to it again
-        for (own in listOf("socket://127.0.0.1:30808", "socket://example.com:443", "http://localhost:8765/"))
-            assertEquals(own, listOf(Proxy.NO_PROXY), ways.select(URI(own)))
+        val w = ways.of(URL("https://example.com/live.m3u8"))
+        assertEquals(Proxy.Type.SOCKS, w.type())
+        assertEquals(30808, (w.address() as InetSocketAddress).port)
+        assertEquals(Proxy.NO_PROXY, ways.of(URL("http://localhost:8765/")))
     }
 
     @Test fun aChannelOpenedWhileTheVpnComesUpWaitsForIt() {
+        val a = URL("https://example.com/a")
         val said = ArrayDeque(listOf(LiveWay.WAIT, LiveWay.WAIT, "30808 ab cd"))
-        assertEquals(Proxy.Type.SOCKS, LiveWay.Ways({ if (said.size > 1) said.removeFirst() else said.first() }).select(URI("https://example.com/a")).single().type())
+        assertEquals(Proxy.Type.SOCKS, LiveWay.Ways({ if (said.size > 1) said.removeFirst() else said.first() }).of(a).type())
         assertNull(LiveWay.Door.of(LiveWay.WAIT))
         // a VPN that never comes up does not keep the TV waiting for ever, and one turned off meanwhile not at all
-        assertEquals(listOf(Proxy.NO_PROXY), LiveWay.Ways({ LiveWay.WAIT }, 300).select(URI("https://example.com/a")))
+        assertEquals(Proxy.NO_PROXY, LiveWay.Ways({ LiveWay.WAIT }, 300).of(a))
         var asks = 0
-        assertEquals(listOf(Proxy.NO_PROXY), LiveWay.Ways({ if (asks++ == 0) LiveWay.WAIT else null }).select(URI("https://example.com/a")))
+        assertEquals(Proxy.NO_PROXY, LiveWay.Ways({ if (asks++ == 0) LiveWay.WAIT else null }).of(a))
         assertEquals(2, asks)
+    }
+
+    @Test fun everyConnectionIsToldItsWayAndKeepsItsAddress() {
+        val asked = mutableListOf<String?>()
+        val through = LiveWay.Through(LiveWay.Ways({ asked += "asked"; null }))
+        for (a in listOf("https://example.com:8443/a/b.m3u8?x=1&y=%20#z", "http://example.com", "https://u:p@example.com/?q")) {
+            val c = URL(null, a, through.createURLStreamHandler(a.substringBefore(':'))).openConnection()      // nothing is sent yet
+            assertEquals(a, c.url.toString())
+            assertEquals(a.startsWith("https"), c is HttpsURLConnection)
+        }
+        assertEquals(3, asked.size)
+        assertEquals(443, URL(null, "https://example.com/", through.createURLStreamHandler("https")).defaultPort)
+        assertNull(through.createURLStreamHandler("file"))
     }
 
     @Test fun thePasswordIsForTheDoorAlone() {

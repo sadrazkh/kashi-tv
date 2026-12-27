@@ -4,8 +4,8 @@
 // adb must see exactly one device. The runner is 10.0.2.2 to an emulator: the VPN's far end (a small
 // SOCKS server) and the relay of another city run here.
 const { execFile, execFileSync } = require('child_process');
-const fs = require('fs'), net = require('net'), path = require('path'), dgram = require('dgram'), http = require('http'), os = require('os');
-const { createRelay, createBridge } = require('../relay/server.js');
+const fs = require('fs'), net = require('net'), path = require('path'), http = require('http'), os = require('os');
+const { Worker } = require('worker_threads');
 const { browser } = require('./chrome.js'), { qr } = require('./qr.js');
 const [apk, shots = 'shots', standin] = process.argv.slice(2);
 fs.mkdirSync(shots, { recursive: true });
@@ -22,7 +22,7 @@ const quiet = (f) => { try { return f(); } catch (e) { return ''; } };
 const note = (text) => { keep('      ' + text); return console.log(`${text}\n::notice title=Android ${sdk}::${text}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sdk = Number(sh('getprop ro.build.version.sdk'));
-let failed = 0, n = 0, relay = null;
+let failed = 0, n = 0;
 const began = Date.now(), results = [];
 /** Written as it goes: a run that is stopped tells how far it came, and when. */
 const keep = (line) => { results.push(`${line}   [${Math.round((Date.now() - began) / 1000)} s]`); fs.writeFileSync(path.join(shots, `${sdk}-result.txt`), results.join('\n') + '\n'); };
@@ -114,17 +114,23 @@ async function send(name, body, more, piece = 200000) {
   return f;
 }
 
+/**
+ * A thread of its own for what the phones' lines go through: adb is waited for with this one stopped, for ten seconds
+ * and more while the TV's picture moves, and Chrome gives a line up after five that nothing came on.
+ */
+const aside = (code, data) => new Promise((ok, no) => { const w = new Worker(`const { parentPort, workerData } = require('worker_threads'); ${code}`, { eval: true, workerData: data }); w.once('message', () => { w.unref(); ok(); }); w.once('error', no); });
+
 /** The phones' app in a real Chrome, with nothing but its line: the emulator lends its port to this machine alone, so it is passed on. */
 const LINE = 18768, PAGE = 18769, home = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
 let chrome = null, phone = null;
 async function openPhone() {
-  const ways = new Map(), here = dgram.createSocket('udp4');
-  here.on('message', (m, from) => {
-    const k = from.address + ' ' + from.port;
-    if (!ways.has(k)) { const w = dgram.createSocket('udp4'); w.on('error', () => {}); w.on('message', (a) => here.send(a, from.port, from.address)); ways.set(k, w); }
-    ways.get(k).send(m, 18767, '127.0.0.1');
-  });
-  here.bind(LINE);
+  await aside(`const dgram = require('dgram'), ways = new Map(), here = dgram.createSocket('udp4');
+    here.on('message', (m, from) => {
+      const k = from.address + ' ' + from.port;
+      if (!ways.has(k)) { const w = dgram.createSocket('udp4'); w.on('error', () => {}); w.on('message', (a) => here.send(a, from.port, from.address)); ways.set(k, w); }
+      ways.get(k).send(m, 18767, '127.0.0.1');
+    });
+    here.bind(workerData, () => parentPort.postMessage('up'));`, LINE);
   http.createServer((q, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(`<!DOCTYPE html><script>${fs.readFileSync(path.join(__dirname, '../web/app/line.js'), 'utf8')}</script>`); }).listen(PAGE);
   chrome = await browser(9401, shots); phone = await chrome.page(390, 844, 1, true, `http://localhost:${PAGE}/`);
 }
@@ -546,8 +552,9 @@ const socks = net.createServer((c) => {
   check('a slow one is on its way', await until(async () => { const f = await film(slow.id); return f.state === 'coming' && f.got > 0; }, 20), JSON.stringify([slow, await film(slow.id)]));
 
   // ---- another city: a relay on this runner, and a link for somebody who was never paired
-  const bridge = createBridge(); bridge.socket.bind(RELAY); bridge.socket.unref();
-  relay = createRelay({ key: RELAY_KEY, web: path.join(__dirname, '..', 'web', 'remote'), bridge }).listen(RELAY, '0.0.0.0');
+  await aside(`const { createRelay, createBridge } = require(workerData.server), bridge = createBridge(); bridge.socket.bind(workerData.port);
+    createRelay({ key: workerData.key, web: workerData.web, bridge }).listen(workerData.port, '0.0.0.0', () => parentPort.postMessage('up'));`,
+    { server: path.join(__dirname, '..', 'relay', 'server.js'), web: path.join(__dirname, '..', 'web', 'remote'), key: RELAY_KEY, port: RELAY });
   check('a wrong relay key is refused', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: 'not-the-key-at-all' })).status === 409);
   check('the relay is joined', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: RELAY_KEY })).status === 200 && await until(async () => (await state()).away.up), JSON.stringify((await state()).away));
   const outside = (await state()).away.url.replace(/\/$/, '').replace('10.0.2.2', home);
@@ -570,6 +577,7 @@ const socks = net.createServer((c) => {
 
   // ---- the live TV: a part of Kashi, in a process of its own
   const liveOn = () => top().includes(`${LIVE}.MainActivity`), pidOf = (p) => quiet(() => sh('pidof ' + p)), atHome = () => top().endsWith('.HomeActivity');
+  const liveState = () => (/state=(?:PlaybackState \{state=)?(\w+)/.exec(quiet(() => sh('dumpsys media_session')).split('KashiLive').slice(1).join()) || [])[1];      // 3 or PLAYING: there is a picture
   const mine = (await ask('apps')).apps.filter((a) => a.pkg === LIVE);
   check('the live TV is among the apps, once', mine.length === 1 && mine[0].label === 'کاشی لایو', JSON.stringify(mine));
   check('it has its icon', (await ask('icon?pkg=' + LIVE)).bytes > 500);
@@ -583,7 +591,7 @@ const socks = net.createServer((c) => {
     check('what the phone writes is looked for in it', wrote.status === 200 && await until(async () => /نتایج جست.?وجو.*بی\u200cبی\u200cسی فارسی/s.test(read = (await screen()).text), 15), JSON.stringify(wrote) + read); shot('live-search');
     check('and Android\'s own keyboard is not over it', !/mInputShown=true/.test(quiet(() => sh('dumpsys input_method'))));
     await goesDown('the arrows move in it', `${PKG}/${LIVE}`);
-    await ask('key', { key: 'ok' }); await sleep(12000); shot('live-channel'); note('a channel is on: ' + (/state=(?:PlaybackState \{state=)?(\w+)/.exec(quiet(() => sh('dumpsys media_session')).split('KashiLive').slice(1).join()) || [])[1]);
+    await ask('key', { key: 'ok' }); await sleep(12000); shot('live-channel'); note('a channel is on: ' + liveState());
     await ask('key', { key: 'home' }); check('the phone\'s Home key leads out of it', await until(atHome, 15), top());
     await ask('open', { pkg: LIVE }); await until(liveOn, 15);
     for (let i = 0; i < 6 && !atHome(); i++) { await ask('key', { key: 'back' }); await sleep(1500); }
@@ -628,7 +636,10 @@ const socks = net.createServer((c) => {
     check('no channel was asked for by it before', ofLive().length === 0, ofLive().join());
     await sleep(3000); await ask('open', { pkg: LIVE }); await until(liveOn, 20); await until(async () => (await state()).keys, 15); await sleep(3000);
     await ask('text', { text: 'بی بی سی فارسی' }); await sleep(2500); await goesDown('the arrows move there beside the VPN too', `${PKG}/${LIVE}`); await ask('key', { key: 'ok' });
-    check('a channel of the live TV goes through the VPN', await until(() => ofLive().length, 30), 'reached: ' + [...new Set(reached)].slice(-25).join()); note('by the VPN: ' + [...new Set(ofLive())].join()); shot('live-vpn');
+    check('a channel of the live TV goes through the VPN', await until(() => ofLive().length, 30), 'reached: ' + [...new Set(reached)].slice(-25).join()); note('by the VPN: ' + [...new Set(ofLive())].join());
+    // no picture can come out of this far end: with one the channel would have gone past the VPN, as Android does by itself where a proxy does not get through
+    let past = ''; for (let i = 0; i < 5; i++) { await sleep(2000); past = liveState(); if (/^(3|PLAYING)$/.test(past)) break; } shot('live-vpn');
+    check('and not past it where the VPN does not get through', !/^(3|PLAYING)$/.test(past), past);
     await ask('key', { key: 'home' }); await until(atHome, 15);
     let ok = 0; for (let i = 0; i < 20; i++) if ((await ask('state', null, LAN).catch(() => ({}))).status === 200) ok++;
     check('the phone keeps its connection while the VPN is on', ok === 20, ok + ' of 20');

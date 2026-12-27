@@ -17,6 +17,8 @@ android {
     defaultConfig {
         minSdk = 26
         resValue("string", "mirror_url", "disabled")      // as in its own build: no server of its own
+        // its tag, for its own settings page: BuildConfig is not there in a library, and the package's version is Kashi's
+        resValue("string", "live_version", rootProject.file("../parts.properties").readLines().first { it.startsWith("live=") }.substringAfter("=v"))
     }
 
     sourceSets["main"].apply {

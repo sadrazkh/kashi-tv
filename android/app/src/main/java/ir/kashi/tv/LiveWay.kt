@@ -6,16 +6,15 @@ import com.irnetfree.vpn.core.Store
 import com.irnetfree.vpn.vpn.ConnState
 import com.irnetfree.vpn.vpn.VpnState
 import java.io.File
-import java.io.IOException
 import java.net.Authenticator
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
 import java.net.Proxy
-import java.net.ProxySelector
-import java.net.SocketAddress
-import java.net.URI
-import kotlin.concurrent.thread
+import java.net.URL
+import java.net.URLConnection
+import java.net.URLStreamHandler
+import java.net.URLStreamHandlerFactory
 
 /**
  * The live TV's way through the VPN. Android keeps all of Kashi's own traffic outside the tunnel, and the live
@@ -69,27 +68,21 @@ object LiveWay {
 
     // ---- in the live TV's
 
+    /** Once in the process, before anything of it asks for an address. */
     fun take(ctx: Context) {
         val f = file(ctx)
         fun line() = runCatching { f.readText() }.getOrNull()
         Authenticator.setDefault(Answer { Door.of(line()) })
-        val ways = Ways(::line)
-        ProxySelector.setDefault(ways)
-        // Android puts its own back when the network changes, and the VPN's coming up is such a change
-        thread(isDaemon = true, name = "live-way") {
-            while (true) { Thread.sleep(1_000); if (ProxySelector.getDefault() !== ways) ProxySelector.setDefault(ways) }
-        }
+        URL.setURLStreamHandlerFactory(Through(Ways(::line)))
     }
 
     /** Through the VPN alone while there is a door, as every other app of the box: past it only where this app was told to go. */
-    class Ways(private val line: () -> String?, private val patience: Long = 12_000) : ProxySelector() {
-        override fun select(uri: URI?): List<Proxy> {
-            // a plain socket asks too ("socket://"), the one to the door among them
-            val web = uri?.scheme?.lowercase().let { it == "http" || it == "https" } && uri?.host != "localhost" && uri?.host != "127.0.0.1"
-            val d = (if (web) door() else null) ?: return listOf(Proxy.NO_PROXY)
-            return listOf(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", d.port)))
+    class Ways(private val line: () -> String?, private val patience: Long = 12_000) {
+        fun of(url: URL): Proxy {
+            val d = (if (url.host == "localhost" || url.host == "127.0.0.1") null else door()) ?: return Proxy.NO_PROXY
+            return Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", d.port))
         }
-        /** Never asked on the main thread: Android allows no connection there. */
+        /** Where a connection is made, never on the main thread. */
         private fun door(): Door? {
             val end = System.nanoTime() + patience * 1_000_000
             var now = line()
@@ -99,7 +92,24 @@ object LiveWay {
             }
             return Door.of(now)
         }
-        override fun connectFailed(uri: URI?, sa: SocketAddress?, e: IOException?) {}
+    }
+
+    /**
+     * Android's own connections, each told its way. A ProxySelector would not do: where the way it names does not get
+     * through, Android goes past it without a word (resetNextProxy in its OkHttp's RouteSelector).
+     */
+    class Through(private val ways: Ways) : URLStreamHandlerFactory {
+        // from before this is asked about new addresses: what is made out of these two is opened by Android itself
+        private val own = listOf(URL("http://localhost/"), URL("https://localhost/")).associateBy { it.protocol }
+
+        override fun createURLStreamHandler(protocol: String): URLStreamHandler? {
+            val base = own[protocol.lowercase()] ?: return null
+            return object : URLStreamHandler() {
+                override fun openConnection(u: URL): URLConnection = openConnection(u, ways.of(u))
+                override fun openConnection(u: URL, p: Proxy): URLConnection = URL(base, u.toExternalForm()).openConnection(p)
+                override fun getDefaultPort() = base.defaultPort
+            }
+        }
     }
 
     /** The door's password, for the door alone. */
