@@ -9,7 +9,7 @@ const { createRelay, createBridge } = require('../relay/server.js');
 const { browser } = require('./chrome.js'), { qr } = require('./qr.js');
 const [apk, shots = 'shots', standin] = process.argv.slice(2);
 fs.mkdirSync(shots, { recursive: true });
-const PKG = 'ir.kashi.tv', KEYS = `${PKG}/${PKG}.RemoteKeys`;
+const PKG = 'ir.kashi.tv', LIVE = 'ir.kashi.live', KEYS = `${PKG}/${PKG}.RemoteKeys`;
 const BOX = 'http://127.0.0.1:18765';          // through adb
 let LAN = 'http://127.0.0.1:18766';          // through the emulator's own network card, as a phone on the Wi-Fi comes
 const RELAY = 8793, RELAY_KEY = 'a-key-for-this-test';
@@ -556,6 +556,32 @@ const socks = net.createServer((c) => {
   check('once', (await ask('go', { c: link.code }, outside, '')).status === 404);
   await ask('key', { key: 'ok' });
 
+  // ---- the live TV: a part of Kashi, in a process of its own
+  const liveOn = () => top().includes(`${LIVE}.MainActivity`), pidOf = (p) => quiet(() => sh('pidof ' + p)), atHome = () => top().endsWith('.HomeActivity');
+  const mine = (await ask('apps')).apps.filter((a) => a.pkg === LIVE);
+  check('the live TV is among the apps, once', mine.length === 1 && mine[0].label === 'کاشی لایو', JSON.stringify(mine));
+  check('it has its icon', (await ask('icon?pkg=' + LIVE)).bytes > 500);
+  const first0 = pidOf(PKG), opened = await ask('open', { pkg: LIVE });
+  if (check('it opens', opened.status === 200 && await until(liveOn, 20), JSON.stringify(opened) + ' ' + top())) {
+    let read = ''; const full = await until(async () => /کشورها/.test(read = (await screen()).text) && !/در حال آماده‌سازی/.test(read), 25); shot('live');
+    check('its channels are there', full, read);
+    check('its process is not Kashi\'s', pidOf(PKG + ':live') && pidOf(PKG) === first0, `${first0} ${pidOf(PKG)} ${pidOf(PKG + ':live')}`);
+    await until(async () => (await state()).keys, 15);
+    const wrote = await ask('text', { text: 'بی بی سی فارسی' });
+    check('what the phone writes is looked for in it', wrote.status === 200 && await until(async () => /BBC Persian/i.test(read = (await screen()).text), 15), JSON.stringify(wrote) + read); shot('live-search');
+    await goesDown('the arrows move in it', `${PKG}/${LIVE}`);
+    await ask('key', { key: 'ok' }); await sleep(12000); shot('live-channel'); note('a channel is on: ' + (/state=(?:PlaybackState \{state=)?(\w+)/.exec(quiet(() => sh('dumpsys media_session')).split('KashiLive')[1] || '') || [])[1]);
+    await ask('key', { key: 'home' }); check('the phone\'s Home key leads out of it', await until(atHome, 15), top());
+    await ask('open', { pkg: LIVE }); await until(liveOn, 15);
+    for (let i = 0; i < 6 && !atHome(); i++) { await ask('key', { key: 'back' }); await sleep(1500); }
+    check('and so does Back', atHome(), top());
+    await ask('open', { pkg: LIVE }); await until(liveOn, 15);
+    const it = pidOf(PKG + ':live'); quiet(() => sh('am crash ' + it));
+    if (await until(() => pidOf(PKG + ':live') !== it, 10)) check('when it falls over, Kashi and the phone\'s line stay', pidOf(PKG) === first0 && (await state()).status === 200, `${first0} ${pidOf(PKG)}`); else note('the live TV could not be brought down here');
+    shot('live-fallen'); if (!atHome()) await tap(/^(Close app|بستن برنامه|OK)$/i);
+    await ask('key', { key: 'home' }); await until(atHome, 15);
+  }
+
   // ---- the VPN
   check('no config yet is said', (await ask('vpn', { on: true })).status === 409);
   check('a config is taken', (await ask('vpn/import', { text: 'socks://10.0.2.2:11080#آزمایش' })).status === 200);
@@ -584,6 +610,13 @@ const socks = net.createServer((c) => {
   if (up) {
     const got = () => shLater(`printf 'GET / HTTP/1.0\\r\\nHost: kashi.test\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`);
     check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from kashi.test'), 15), reached.slice(-5).join());
+    // Kashi's own traffic stays outside of the tunnel, and the live TV is a part of Kashi: it goes in by the VPN's own door
+    const catalog = execFileSync('unzip', ['-p', apk, 'assets/catalog.db'], { maxBuffer: 64e6 }).toString('latin1'), ofLive = () => reached.filter((h) => /[a-z]/i.test(h) && catalog.includes(`://${h}`));
+    check('no channel was asked for by it before', ofLive().length === 0, ofLive().join());
+    await sleep(3000); await ask('open', { pkg: LIVE }); await until(liveOn, 20); await until(async () => (await state()).keys, 15); await sleep(3000);
+    await ask('text', { text: 'بی بی سی فارسی' }); await sleep(2500); await goesDown('the arrows move there beside the VPN too', `${PKG}/${LIVE}`); await ask('key', { key: 'ok' });
+    check('a channel of the live TV goes through the VPN', await until(() => ofLive().length, 30), 'reached: ' + [...new Set(reached)].slice(-25).join()); note('by the VPN: ' + [...new Set(ofLive())].join()); shot('live-vpn');
+    await ask('key', { key: 'home' }); await until(atHome, 15);
     let ok = 0; for (let i = 0; i < 20; i++) if ((await ask('state', null, LAN).catch(() => ({}))).status === 200) ok++;
     check('the phone keeps its connection while the VPN is on', ok === 20, ok + ' of 20');
     const still = await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' } })).status`); check('the line from another country outlives the VPN\'s start', still === 200, still);

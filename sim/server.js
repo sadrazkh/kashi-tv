@@ -14,7 +14,7 @@ const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', ttf: 
 const app = (pkg, label, bypass = false) => ({ pkg, label, bypass });
 const box = {
   theme: 9,
-  apps: [app('telewebion', 'تلوبیون', true), app('filimo', 'فیلیمو', true), app('namava', 'نماوا', true), app('chrome', 'Chrome'), app('vlc', 'VLC'), app('yt', 'YouTube')],
+  apps: [app('telewebion', 'تلوبیون', true), app('filimo', 'فیلیمو', true), app('namava', 'نماوا', true), app('chrome', 'Chrome'), app('vlc', 'VLC'), app('yt', 'YouTube'), app('ir.kashi.live', 'کاشی لایو')],
   tiles: [{ kind: 'app', label: 'یوتیوب', target: 'yt', color: 0 }, { kind: 'app', label: 'فیلیمو', target: 'filimo', color: 1 }, { kind: 'app', label: 'تلویزیون زنده', target: 'telewebion', color: 2 }, { kind: 'photos', label: 'عکس‌های خانواده', target: 'photos', color: 3 }],
   photos: [], reminders: [{ id: 'r1', text: 'قرص فشار', time: '09:00', once: false, shown: true, seen: new Date().setHours(9, 4) }], links: [], install: '', relay: null, relayUp: false, setup: process.env.FRESH !== '1',
   phones: [], invites: [], code: null, misses: 0, showing: null, message: null, focus: 0, last: '', volume: 8, muted: false, name: 'شبیه‌ساز',

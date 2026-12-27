@@ -99,7 +99,7 @@ function symbol(tile) {
   if (tile.kind === 'photos') return 3;
   if (tile.kind === 'link') return 5;
   if (tile.kind === 'films') return 7;
-  return ({ yt: 0, filimo: 1, telewebion: 2 })[tile.target] ?? 6;
+  return ({ yt: 0, filimo: 1, telewebion: 2, 'ir.kashi.live': 8 })[tile.target] ?? 6;
 }
 function tileButton(tile, i, theme, focus) {
   const label = tile.label, own = tile.own;

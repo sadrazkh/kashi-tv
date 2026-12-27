@@ -1,0 +1,27 @@
+'use strict';
+// node tests/names.js   (with the submodules there)
+// The VPN, the live TV and Kashi are made into one APK, where a picture, a style or a word of the same name is there
+// once: Android's build takes one of them without a word, and the other's screens would show it. A newer part may bring such a name.
+const fs = require('fs'), path = require('path');
+const root = path.join(__dirname, '..'), parts = { vpn: 'vpn/android/app/src/main', live: 'live/app/src/main', kashi: 'android/app/src/main' };
+/** Kashi's own is the one meant: neither part's manifest is used, and the live TV does not say it in its code. */
+const FINE = new Set(['string/app_name']);
+
+function names(at) {
+  const out = new Map(), add = (k, v) => out.set(k, (out.get(k) || '') + v);
+  for (const dir of fs.existsSync(at + '/res') ? fs.readdirSync(at + '/res') : []) for (const f of fs.readdirSync(`${at}/res/${dir}`)) {
+    const body = fs.readFileSync(`${at}/res/${dir}/${f}`), kind = dir.split('-')[0];
+    if (kind !== 'values') { add(`${kind}/${f.replace(/\..*/, '')}`, dir + body.toString('latin1')); continue; }
+    for (const m of body.toString().matchAll(/^ {4}<(?:item type="(\w+)"|([\w-]+))[^>]* name="([^"]+)"/gm)) add(`${m[1] || m[2]}/${m[3]}`, dir + m.index + at);
+  }
+  const files = (d, p = '') => { for (const f of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) f.isDirectory() ? files(`${d}/${f.name}`, p + f.name + '/') : add('asset ' + p + f.name, fs.readFileSync(`${d}/${f.name}`, 'latin1')); };
+  files(at + '/assets'); if (at.endsWith(parts.kashi)) files(path.join(root, 'web'));
+  return out;
+}
+const all = Object.entries(parts).map(([k, p]) => [k, names(path.join(root, p))]);
+let bad = 0;
+for (const [k, n] of all) if (!n.size) { bad++; console.log(`::error::${k}: nothing found in ${parts[k]}`); }
+for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) for (const [name, body] of all[i][1])
+  if (all[j][1].has(name) && all[j][1].get(name) !== body && !FINE.has(name)) { bad++; console.log(`::error title=Two of one name::${name} is in both ${all[i][0]} and ${all[j][0]}, and only one of them would be in the APK`); }
+console.log(bad ? `${bad} wrong` : `no name is there twice: ${all.map(([k, n]) => `${k} ${n.size}`).join(', ')}`);
+process.exit(bad ? 1 : 0);
