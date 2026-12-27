@@ -24,7 +24,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   // ---- pairing
   const T = await page(960, 540, 1.5, false, BOX + '/tv');
   await T.shot('tv-home.png');
-  await T.js(`send({ focus: 5 })`); check('the TV has a screen with every app', await T.sees(`document.querySelectorAll('#apps button').length === 6`)); await T.shot('tv-apps.png'); await T.js(`send({ key: 'back' })`);
+  await T.js(`send({ focus: 5 })`); check('the TV has a screen with every app', await T.sees(`document.querySelectorAll('#apps button').length === 7`)); await T.shot('tv-apps.png'); await T.js(`send({ key: 'back' })`);
   await T.js(`send({ focus: 4 })`);
   const P = await page(390, 844, 2, true, `${BOX}/#${(await tv()).code}`);
   await P.fill({ phoneName: 'صدرا' }); await P.press('#pairForm button');
@@ -34,7 +34,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await P.sees(`document.querySelectorAll('.tile').length === 4`); await P.shot('phone-apps.png');
   const names = () => P.js(`[...document.querySelectorAll('#allApps span')].map((s) => s.textContent).join()`);
   check('the phone lists every app of the TV, in the TV\'s order', await until(async () => await names() === (await tv()).apps.map((a) => a.label).join()), await names());
-  await P.js(`document.getElementById('all').scrollIntoView()`); check('with the icons the TV has', await P.sees(`document.querySelectorAll('#allApps .installed').length === 6`));
+  await P.js(`document.getElementById('all').scrollIntoView()`); check('with the icons the TV has', await P.sees(`document.querySelectorAll('#allApps .installed').length === 7`));
   await P.shot('phone-all-apps.png', process.env.SHOTS);
   await P.press('#allApps button:nth-child(5)'); check('and opens them', await until(async () => (await tv()).showing === 'VLC')); await T.js(`send({ key: 'home' })`);
   const every = (await tv()).apps, some = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) });
