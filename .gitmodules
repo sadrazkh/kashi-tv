@@ -1,3 +1,6 @@
 [submodule "vpn"]
 	path = vpn
 	url = https://github.com/sadrazkh/Irnetfree_xray-client
+[submodule "live"]
+	path = live
+	url = https://github.com/sadrazkh/kashi-live.git
