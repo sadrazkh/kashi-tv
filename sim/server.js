@@ -20,6 +20,7 @@ const box = {
   phones: [], invites: [], code: null, misses: 0, showing: null, message: null, focus: 0, last: '', volume: 8, muted: false, name: 'شبیه‌ساز',
   vpn: { wanted: true, state: 'connected', label: 'آلمان ۲', error: '', config: true, allowed: true }, keys: process.env.FRESH !== '1', home: process.env.FRESH !== '1', network: true,
   field: null, qr: null, still: null, tapped: null, all: false, autoUpdate: true, version: '0.4.0', changed: 1,
+  update: { latest: '', ask: false, own: 'no' }, newsAt: 0,   // [newsAt]: which of the TV's two buttons has the focus
   old: false,                                              // a box from before 0.3: no clock, no Wi-Fi, an owner, the picture in JSON
   deaf: false,                                             // nothing can be shown over what the TV plays
   flash: true, may: true,                                  // a flash drive is in; Kashi may look into it and into the box
@@ -211,7 +212,7 @@ const relay = (r, what, body) => fetch(`${r.url}/box/${what}`, { method: 'POST',
 async function away(r) {
   while (box.relay === r) {
     try {
-      if (!box.relayUp) { await relay(r, 'hello', {}); box.relayUp = true; }
+      if (!box.relayUp) { r.version = (await relay(r, 'hello', {})).version || ''; box.relayUp = true; }
       const { asks } = await relay(r, 'poll', {});
       for (const a of asks) (async () => {
         const url = new URL(a.path, 'http://box'); for (const [k, v] of Object.entries(a.query)) url.searchParams.set(k, v);
@@ -261,10 +262,10 @@ async function api(method, url, token, o, body) {
   const me = box.phones.find((p) => p.token === token);
   if (!me) return refuse(401, 'این گوشی هنوز وصل نشده');
   if (what === 'GET /api/screen') return picture(url.searchParams);
-  const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
+  const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'update/later', 'about', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (box.old && !me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() } }), version: box.version, autoUpdate: box.autoUpdate, app: { url: process.env.SITE || '', here: process.env.HERE || '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, away: { url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
+    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() } }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE || '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
     case 'GET /api/icon': { const i = icon(url.searchParams.get('pkg')); return i ? { status: 200, type: 'image/svg+xml', raw: i } : refuse(404, 'آیکون پیدا نشد'); }
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
@@ -297,7 +298,9 @@ async function api(method, url, token, o, body) {
     case 'POST /api/devices/remove': { const n = box.phones.length; box.phones = box.phones.filter((p) => p.id !== o.id || p.id === me.id); return n > box.phones.length ? OK : refuse(409, 'این گوشی را نمی‌شود حذف کرد'); }
     case 'POST /api/install': if (!goodLink(o.url)) return refuse(400, 'این نشانی فایل نیست'); box.install = 'روی تلویزیون «نصب» را بزن'; return OK;
     case 'POST /api/install/file': box.install = body.length ? 'روی تلویزیون «نصب» را بزن' : 'فایل کامل نرسید'; return OK;
-    case 'POST /api/update': return refuse(409, 'هنوز نسخه‌ی نهایی منتشر نشده');
+    case 'POST /api/update': return update();
+    case 'POST /api/update/later': putOff(); return OK;
+    case 'GET /api/about': return box.old ? refuse(404, 'پیدا نشد') : { status: 200, out: { maker: 'Amlogic', model: 'X96 Max', android: '11', sdk: 30, abis: ['arm64-v8a', 'armeabi-v7a'], bits: 64, ram: 3.9e9, ramFree: 2.1e9, disk: 25.8e9, diskFree: 17.4e9, picture: '1920×1080', up: 7.4e6, cable: box.wifi.wired, wifi: !!box.wifi.ssid, wifiHand: box.setup ? 'shell' : 'asking', adb: box.setup ? 'up' : 'none', keys: box.keys, home: box.home, over: true, files: box.may, installs: true, clockOk: Math.abs(box.slow) < 6e4, vpn: box.vpn.state, relay: !box.relay ? 'none' : box.relayUp ? 'up' : 'down' } };
     case 'GET /api/photos': return { status: 200, out: { photos: box.photos.map((p) => p.name) } };
     case 'GET /api/photo': { const p = box.photos.find((x) => x.name === url.searchParams.get('name')); return p ? { status: 200, type: 'image/jpeg', raw: p.jpeg } : refuse(404, 'عکس پیدا نشد'); }
     case 'POST /api/photo': if (body[0] !== 0xff || body[1] !== 0xd8) return refuse(409, 'این فایل عکس نیست'); box.photos.unshift({ name: `${Date.now()}${1000 + box.photos.length}.jpg`, jpeg: body }); return OK;
@@ -386,7 +389,25 @@ function move(k) {
   }
 }
 
+/** Somebody said yes: it comes, and the box is another version then. */
+function update() {
+  if (!box.update.latest) return refuse(409, 'تازه‌ترین نسخه را داری');
+  if (box.update.own === 'going') return refuse(409, 'یک نصب دیگر در راه است');
+  box.update.own = 'going'; box.install = 'دانلود می‌شود: 40٪';
+  if (box.stuck) setTimeout(() => { box.update.own = 'stopped'; box.install = 'دانلود نشد. اینترنت باکس را نگاه کن و دوباره بزن.'; }, 1200);
+  else setTimeout(() => { box.version = box.update.latest; box.update = { latest: '', ask: false, own: 'no' }; box.install = ''; }, 2500);
+  return OK;
+}
+const putOff = () => { box.update.ask = false; if (box.update.own === 'stopped') { box.update.own = 'no'; box.install = ''; } };
+/** The question is where the tiles would be, and over nothing else. */
+const asksNews = () => (box.update.ask || box.update.own === 'going') && !box.showing && !box.message && !box.code && !box.all;
+
 function key(k) {
+  if (asksNews() && ['ok', 'back', 'left', 'right', 'up', 'down'].includes(k)) {
+    if (k === 'left') box.newsAt = 1; else if (k === 'right') box.newsAt = 0;
+    else if (k === 'back' || (k === 'ok' && box.newsAt)) putOff(); else if (k === 'ok') update();
+    box.last = k; return OK;
+  }
   if (k === 'volup') box.volume = Math.min(15, box.volume + 1);
   else if (k === 'voldown') box.volume = Math.max(0, box.volume - 1);
   else if (k === 'enter') { if (!box.field) return refuse(409, 'تلویزیون هنوز اجازه‌ی این دکمه را نداده'); box.showing = 'جست‌وجو: ' + box.field.text; box.field = null; }
@@ -417,10 +438,10 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/sim/icon') return send(200, 'image/svg+xml', icon(url.searchParams.get('pkg')) || '');
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing']) if (k in o) box[k] = o[k]; if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck']) if (k in o) box[k] = o[k]; if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
         if (o.clock) box.slow += Date.parse(wall().slice(0, 11) + o.clock + 'Z') - Date.parse(wall() + 'Z'); }                    // «07:45»: what it shows from now on
-      const { code, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate, slow, zone } = box;
-      return send(200, 'application/json', JSON.stringify({ code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing }));
+      const { code, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, version } = box;
+      return send(200, 'application/json', JSON.stringify({ version, news: asksNews() && { ...box.update, at: box.newsAt }, code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing }));
     }
     if (url.pathname.startsWith('/api/')) {
       // a line that breaks: once before the piece was taken, once when only the answer was still missing

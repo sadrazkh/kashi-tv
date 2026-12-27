@@ -152,11 +152,13 @@ class ControlService : Service() {
         }
     }
 
+    /** A newer Kashi: looked for soon after the start, as the box may be on for an evening only. */
     private suspend fun keepNew() {
-        val parts = Kashi.of(this)
+        val box = Kashi.of(this).box
+        delay(10_000)
         while (true) {
-            delay(600_000)
-            runCatching { if (parts.autoUpdate) parts.box.nightly() }.onFailure { Log.w(TAG, "nightly", it) }
+            runCatching { box.keepNew() }.onFailure { Log.w(TAG, "new version", it) }
+            delay(5_000)
         }
     }
 

@@ -187,6 +187,7 @@ jobs:
           mkdir -p pack/kashi-relay out
           cp relay/server.js relay/docker-compose.yml relay/Caddyfile relay/start.sh pack/kashi-relay/
           cp -r web/remote pack/kashi-relay/web
+          node tools/version.js | tee pack/kashi-relay/version
           (cd pack && zip -qr ../out/kashi-relay.zip kashi-relay)
           # as the download is used: unpacked, on its own, with its page beside it
           cd "$(mktemp -d)" && unzip -q "$GITHUB_WORKSPACE/out/kashi-relay.zip" && cd kashi-relay

@@ -43,6 +43,10 @@
   </header>
 
   <main id="home" class="screen">
+    <section id="newer" class="need" role="status" hidden>
+      <p id="newerText"></p>
+      <div id="newerKeys"><button id="newerYes" class="small">نصب کن</button><button id="newerNo" class="small">بعداً</button></div>
+    </section>
     <div id="tiles"></div>
     <form id="ytForm" class="line">
       <input id="yt" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search">
@@ -243,6 +247,7 @@
     <details>
       <summary>از شهر دیگر <span id="awayNow" class="now"></span></summary>
       <p id="awayText" class="hint"></p>
+      <p id="awayVersion" class="hint" hidden></p>
       <form id="awayForm" novalidate>
         <label>نشانی رله<input id="awayUrl" type="url" dir="ltr" autocomplete="off" placeholder="https://…#…"></label>
         <label id="awayKeyRow" hidden>کلید رله<input id="awayKey" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
@@ -277,8 +282,19 @@
         <button>نصب کن</button>
       </form>
       <p class="hint">اگر تلویزیون پرسید، آنجا «نصب» را بزن.</p>
-      <div class="row"><span id="version"></span><button id="update" class="small">به‌روزرسانی کاشی</button></div>
-      <div id="autoRow" class="row" hidden><span id="autoText">کاشی خودش شب‌ها به‌روز شود</span><button id="autoUpdate" class="switch" role="switch" aria-labelledby="autoText"></button></div>
+    </details>
+    <details id="versions">
+      <summary>نسخه و به‌روزرسانی <span id="version" class="now"></span></summary>
+      <p id="partsText" class="hint"></p>
+      <p id="newsText" class="need" role="status" hidden></p>
+      <div class="row"><span id="latest"></span><button id="update" class="small">به‌روزرسانی کاشی</button></div>
+      <div id="autoRow" class="row" hidden><span id="autoText">اگر کسی جواب نداد، شب خودش نصب شود</span><button id="autoUpdate" class="switch" role="switch" aria-labelledby="autoText"></button></div>
+    </details>
+    <details id="about" hidden>
+      <summary>درباره‌ی این باکس</summary>
+      <dl id="aboutList"></dl>
+      <button id="aboutCopy" class="small" disabled>کپی گزارش</button>
+      <p class="hint">برای پیدا کردن ایراد بفرستش. اسم و رمز وای‌فای، نشانی، لینک و کلیدی در آن نیست.</p>
     </details>
     <details id="leaving">
       <summary>خروج از کاشی</summary>

@@ -220,6 +220,12 @@ internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else 
     val film by cinema.player.show.collectAsState()
     val picture by cinema.picture.collectAsState()
     val films by cinema.screen.collectAsState()
+    val newer by parts.news.ask.collectAsState()
+    val own by parts.box.installer.own.collectAsState()
+    val going = own == Installer.Own.GOING
+    var aside by remember(own) { mutableStateOf(false) }
+    fun notNow() { if (going) aside = true else parts.box.updateLater() }
+    val update = if (going) !aside else newer.isNotEmpty()
     var trouble by remember { mutableStateOf<String?>(null) }
     val screen = LocalContext.current as ComponentActivity
     fun seen() {
@@ -249,10 +255,12 @@ internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else 
                 }
                 films != null -> films?.let { FilmsScreen(parts, it) }
                 allApps -> AppsScreen(parts.box, apps.orEmpty()) { cinema.showFilms() }
+                // in the tiles' own place only: over nothing else
+                update -> Scaled { UpdateScreen(parts, newer, going, ::notNow) }
                 else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) Kashi.allApps.value = false }
+            BackHandler { if (m != null) seen() else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (update) notNow() } }
         }
     }
 }
@@ -379,6 +387,7 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
                         }
                     }
                 }
+                VersionLabel(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 8.dp))
             }
         }
     }

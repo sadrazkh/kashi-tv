@@ -14,6 +14,8 @@ header { height: 84px; justify-content: space-between; }
 .notice { position: absolute; z-index: 1; top: 48px; left: 76px; padding: 12px 22px; border-radius: 20px; background: #112339; color: white; font-size: 26px; }
 .notice:empty { display: none; }
 b { font-weight: 800; }
+.version { position: absolute; left: 76px; bottom: 14px; padding: 2px 15px; border-radius: 27px; background: #16213599; color: #fff4df; font-size: 21px; }
+.full .keys { display: flex; justify-content: center; gap: 24px; margin-top: 30px; } .full .keys span { padding: 14px 46px; border-radius: 27px; background: #ffffff1c; font-weight: 800; font-size: 40px; } .full .keys .on { background: #ffbf66; color: #291d33; }
 #grid { position: absolute; right: 76px; bottom: 64px; display: grid; gap: 22px; }
 button { border: none; color: inherit; font: 800 32px/1.35 Vazir, sans-serif; cursor: pointer; }
 #grid button { min-width: 0; min-height: 0; position: relative; padding: 8px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; border-radius: 30px; background: var(--tile); box-shadow: inset 0 0 0 2px #ffffff23, 0 5px 10px #14253316; }
@@ -123,11 +125,13 @@ function draw(s) {
   const theme = s.theme ?? 9;
   const layout = [1, 6, 9].includes(theme) ? 'cards' : [3, 4, 8].includes(theme) ? 'list' : 'row';
   tv.dataset.theme = theme;
-  tv.className = s.message || s.code || s.showing ? '' : 't' + theme + ' ' + layout;
+  tv.className = s.message || s.code || s.showing || s.news ? '' : 't' + theme + ' ' + layout;
   tv.style.backgroundImage = tv.className && theme > 1 && !s.all ? 'url(/theme-' + theme + '.webp)' : 'none';
   if (s.message) return tv.replaceChildren(h('div', { className: 'full' }, (s.message.reminder ? '' : 'پیام از ') + s.message.from, h('b', { textContent: s.message.text }), 'دیدم'));
   if (s.code) return tv.replaceChildren(h('div', { className: 'full' }, 'با گوشی این را اسکن کن', h('b', { id: 'code', textContent: s.code }), location.origin + '/#' + s.code));
   if (s.showing) return tv.replaceChildren(h('div', { className: 'full' }, 'روی صفحه:', h('b', { textContent: s.showing })));
+  if (s.news) return tv.replaceChildren(h('div', { className: 'full' }, h('b', { textContent: s.news.own === 'going' ? 'کاشی دارد به‌روز می‌شود' : `نسخه‌ی \u2066${s.news.latest}\u2069 کاشی آمده` }), s.news.own === 'no' ? 'الان نصب شود؟' : s.install,
+    h('div', { className: 'keys' }, ...(s.news.own === 'going' ? ['باشه'] : ['نصب کن', 'بعداً']).map((t, i) => h('span', { textContent: t, className: i === s.news.at ? 'on' : '' })))));
   const line = !s.network ? 'منتظر اینترنتم، یکی دو دقیقه صبر کن' : s.vpn.state === 'connecting' ? 'دارم اینترنت را آماده می‌کنم' : '';
   if (s.all) return tv.replaceChildren(h('div', { id: 'apps' }, h('b', { textContent: 'همه‌ی برنامه‌ها' }), ...s.apps.map((a) => h('button', {}, h('img', { src: '/sim/icon?pkg=' + a.pkg, alt: '' }), a.label))));
   const grid = h('div', { id: 'grid', className: 'count' + (s.tiles.length + 1) },
@@ -138,7 +142,7 @@ function draw(s) {
   tv.replaceChildren(h('header', {},
     h('b', { className: 'brand' }, h('img', { src: '/icon.png', alt: '' }), 'کاشی'),
     h('div', { className: 'clock' }, h('b', { dir: 'ltr', textContent: time }), h('span', { textContent: day }))),
-    h('span', { className: 'notice', textContent: line }), grid);
+    h('span', { className: 'notice', textContent: line }), grid, h('span', { className: 'version', textContent: `کاشی \u2066${s.version}\u2069` }));
 }
 const K = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back' };
 addEventListener('keydown', (e) => { if (K[e.key]) { e.preventDefault(); send({ key: K[e.key] }); } });

@@ -16,6 +16,7 @@ services:
     ports: ["443:8443/udp"]
     volumes:
       - ./server.js:/relay/server.js:ro
+      - ./version:/relay/version:ro
       - ./web:/relay/web:ro
     healthcheck:
       test: wget -qO /dev/null http://127.0.0.1:8080/

@@ -157,6 +157,8 @@ class ApiTest {
         override fun tap(x: Double, y: Double) = true.also { asked += "tap $x $y" }
         override fun screen(after: Long, field: Int, ms: Long) = Box.Look(JSONObject().put("n", after + 1).put("ms", ms), byteArrayOf(-1, 10, 7))
         override fun autoUpdate(on: Boolean) { asked += "auto $on" }
+        override fun updateLater() { asked += "later" }
+        override fun about() = JSONObject().put("model", "X96")
         override fun apps() = JSONArray()
         override fun icon(pkg: String): ByteArray? = null
         override fun openApp(pkg: String): String? = null
@@ -244,9 +246,11 @@ class ApiTest {
         fun get(path: String) = api.handle("GET", path, emptyMap(), second, ByteArray(0))
         assertEquals(200, post("/api/vpn", second, "on" to false))
         assertEquals(200, post("/api/update/auto", second, "on" to false))
+        assertEquals(200, post("/api/update/later", second))
+        assertEquals("X96", JSONObject(String(get("/api/about").body)).getString("model"))
         assertEquals(200, api.installFile(second, ByteArrayInputStream(ByteArray(3)), 3).status)
         assertEquals(401, api.installFile("guess", ByteArrayInputStream(ByteArray(3)), 3).status)
-        assertEquals(listOf("vpn false", "auto false", "install 3"), asked)
+        assertEquals(listOf("vpn false", "auto false", "later", "install 3"), asked)
         assertTrue(JSONObject(String(get("/api/state").body)).getBoolean("owner"))         // for the phone apps from before 0.4
         for (p in listOf("photos", "reminders", "links", "devices", "wifi")) assertEquals(p, 200, get("/api/$p").status)
         val phones = JSONObject(String(get("/api/devices").body)).getJSONArray("devices").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
@@ -338,6 +342,12 @@ class ApiTest {
         assertTrue(Installer.isNewer("0.3.0", "0.3.0-beta.1"))
         assertFalse(Installer.isNewer("0.3.0", "0.3.0"))
         assertFalse(Installer.isNewer("0.2.9", "0.3.0-beta.1"))
+    }
+
+    @Test fun theLastReleaseIsReadOffItsAddress() {
+        assertEquals("0.8.0", Installer.tagIn("https://github.com/sadrazkh/kashi-tv/releases/tag/v0.8.0"))
+        assertEquals("", Installer.tagIn("https://github.com/sadrazkh/kashi-tv/releases"))
+        for (other in listOf("", "http://login.hotel.example/?next=github.com", "https://github.com/login")) assertNull(other, Installer.tagIn(other))
     }
 
     @Test fun aOneTapLinkNeedsNoPhoneAndDoesOnlyItsOwn() {
@@ -518,7 +528,7 @@ class AwayTest {
             val body = ByteArray(s.headers["content-length"]!!.toInt()).also { java.io.DataInputStream(s.inputStream).readFully(it) }
             if (s.headers["authorization"] != "Bearer key") return newFixedLengthResponse(Response.Status.UNAUTHORIZED, "text/plain", "")
             val out = when (s.uri) {
-                "/box/hello" -> JSONObject().put("box", Away.idOf(s.headers["x-box"]!!)).apply { if (raw) put("raw", true) }
+                "/box/hello" -> JSONObject().put("box", Away.idOf(s.headers["x-box"]!!)).apply { if (raw) put("raw", true).put("version", "0.8.0") }
                 "/box/poll" -> JSONObject().put("asks", JSONArray(listOfNotNull(asks.poll())))
                 else -> {
                     val id = s.headers["x-ask"]
@@ -553,15 +563,15 @@ class AwayTest {
             assertEquals(401, ask("4", "GET", "/api/state", "guess", JSONObject()).status)
             assertTrue(away.up)
             val look = JSONObject().put("raw", "1")
-            val packed = ask("5", "GET", "/api/screen", token, JSONObject(), look); assertFalse(packed.raw)
+            val packed = ask("5", "GET", "/api/screen", token, JSONObject(), look); assertFalse(packed.raw); assertEquals("", away.version)
             // a relay of 0.4 in its place: known by its next hello
             relay.raw = true; away.up = false
-            val whole = ask("6", "GET", "/api/screen", token, JSONObject(), look); assertTrue(whole.raw)
+            val whole = ask("6", "GET", "/api/screen", token, JSONObject(), look); assertTrue(whole.raw); assertEquals("0.8.0", away.version)
             assertArrayEquals(packed.body, whole.body); assertEquals("application/octet-stream", whole.type); assertEquals(200, whole.status)
             val no = ask("7", "GET", "/api/nothing", token, JSONObject()); assertTrue(no.raw); assertEquals(404, no.status); assertTrue(no.json.has("error"))
             // and an older one again
             relay.raw = false; away.up = false
-            assertFalse(ask("8", "GET", "/api/state", token, JSONObject()).raw)
+            assertFalse(ask("8", "GET", "/api/state", token, JSONObject()).raw); assertEquals("", away.version)
         } finally { relay.stop() }
     }
 

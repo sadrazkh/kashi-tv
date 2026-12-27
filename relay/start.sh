@@ -140,9 +140,13 @@ lay_down() {
   install -d -m 755 "$home"
   if [ "$here" != "$home" ]; then
     rm -rf "$home/web"
+    rm -f "$home/version"
     cp -r "$here"/{server.js,web,Caddyfile,docker-compose.yml,start.sh} "$home/"
+    if [ -f "$here/version" ]; then cp "$here/version" "$home/"; fi
   fi
-  chmod -R u=rwX,go=rX "$home"/{server.js,web,Caddyfile,docker-compose.yml,start.sh}
+  # Docker would make a folder of a file that is not there
+  [ -f "$home/version" ] || : > "$home/version"
+  chmod -R u=rwX,go=rX "$home"/{server.js,version,web,Caddyfile,docker-compose.yml,start.sh}
   # closed before the key is in it, and by chmod: where /opt has an access list of its own, umask is not asked
   : > "$home/.env.new"; chmod 600 "$home/.env.new"
   printf 'DOMAIN=%s\nRELAY_KEY=%s\n' "$domain" "$key" > "$home/.env.new"

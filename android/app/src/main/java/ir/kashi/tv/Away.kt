@@ -27,6 +27,9 @@ class Away(private val api: Api, private val secret: String, private val line: (
     @Volatile var up = false
     /** It takes an answer as it is; one from before 0.4 wants it in JSON, a third larger. */
     @Volatile private var raw = false
+    /** What it calls itself; empty: one from before 0.8. */
+    @Volatile var version = ""
+        private set
     private val hands = Executors.newFixedThreadPool(8)
 
     /** The address the phones open. */
@@ -40,7 +43,8 @@ class Away(private val api: Api, private val secret: String, private val line: (
     /** One wait for requests; throws when the relay is not reached. */
     fun wait(p: Place) {
         try {
-            if (!up) { raw = hello(p).optBoolean("raw"); up = true }          // a wait says nothing for 25 seconds
+            // a wait says nothing for 25 seconds
+            if (!up) hello(p).let { raw = it.optBoolean("raw"); version = it.optString("version").take(60); up = true }
             val asks = post(p, "poll", NOTHING, 45_000).getJSONArray("asks")
             for (i in 0 until asks.length()) asks.getJSONObject(i).let { a -> hands.execute { runCatching { answer(p, a) } } }
         } catch (e: Exception) { up = false; throw e }

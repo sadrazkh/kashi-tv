@@ -72,7 +72,7 @@ function serve() {
 
 (async () => {
   await Promise.all([A.plug(), B.plug()]);
-  fs.writeFileSync(path.join(dir, 'none.js'), ''); site(path.join(dir, 'site'), jsqr || path.join(dir, 'none.js'));
+  fs.writeFileSync(path.join(dir, 'none.js'), ''); site(path.join(dir, 'site'), jsqr || path.join(dir, 'none.js'), '0.8.2');
   if (!link) fs.writeFileSync(path.join(dir, 'site', 'line.js'), STANDIN());
   const f = path.join(dir, 'site', 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", link ? `connect-src 'self' http://${home}:${RELAY}` : 'connect-src *'));
   serve();
@@ -180,9 +180,11 @@ function serve() {
 
   // ---- from another city, by the relay
   bridge = createBridge(); bridge.socket.bind(RELAY);
-  relay = createRelay({ key: KEY, web: path.join(root, 'web', 'remote'), bridge }).listen(RELAY);
+  relay = createRelay({ key: KEY, version: '0.8.1', web: path.join(root, 'web', 'remote'), bridge }).listen(RELAY);
   await P.js(`ask('away', ${JSON.stringify({ url: `http://${home}:${RELAY}`, key: KEY })}, 25)`);
   const away = await P.sees(`way.box.away.includes('/b/') && way.box.away`); check('it learns of the relay', away);
+  check('it knows its own version and the relay\'s', await P.sees(`/برنامه‌ی گوشی .?0\\.8\\.2.? · رله .?0\\.8\\.1/.test(document.getElementById('partsText').textContent)`), await P.js(`document.getElementById('partsText').textContent`));
+  check('where it is on no TV too', await P.js(`[...document.querySelectorAll('.alone bdi')].map((b) => b.textContent).join()`) === '0.8.2,0.8.2,0.8.2');
   if (link) {
     // tests/far.js has the real modems; here is what the app makes of such a line
     await P.js(`window.abroad = true; way.again(); 1`);

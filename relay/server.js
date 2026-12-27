@@ -115,7 +115,8 @@ function createBridge() {
   };
 }
 
-function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER, bridge = null, shown = 0 }) {
+/** [version]: as its download has it (tools/version.js). Only a box with the key is told. */
+function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer = ANSWER, bridge = null, shown = 0 }) {
   if (String(key || '').length < 12) throw new Error('RELAY_KEY must be 12 characters or more');
   const boxes = new Map();                  // id → { asks: [], poll: response | null, seen }
   const open = new Map();                   // request id → { box, done }
@@ -158,7 +159,7 @@ function createRelay({ key, web, hold = HOLD, gone = GONE, answer = ANSWER, brid
     if (!boxes.has(id) && tired(whose)) return json(res, 429, { error: 'wait' });
     if (!crypto.timingSafeEqual(sha(given), sha(key)) || !/^[0-9a-f]{64}$/.test(secret)) { wrong(whose); return json(res, 401, { error: 'key' }); }
     const raw = req.headers['x-ask'], sent = await read(req, BOX_BODY), body = raw ? {} : JSON.parse(sent.toString('utf8') || '{}');
-    if (what === 'hello') return json(res, 200, { box: id, raw: true });
+    if (what === 'hello') return json(res, 200, { box: id, raw: true, ...(version && { version }) });
     if (what === 'answer') {
       const w = open.get(raw || body.id);
       if (w?.box === id) { if (raw) w.done(Number(req.headers['x-status']), req.headers['content-type'], sent); else w.done(body.status, body.type, Buffer.from(body.body || '', 'base64')); }
@@ -237,13 +238,13 @@ module.exports = { createRelay, createBridge, who };
 if (require.main === module) {
   // beside this file in the relay's own download, in web/remote in the repository
   const web = [path.join(__dirname, 'web'), path.join(__dirname, '..', 'web', 'remote')].find((d) => fs.existsSync(d));
-  const port = Number(process.env.PORT) || 8080;
+  const port = Number(process.env.PORT) || 8080, named = path.join(__dirname, 'version'), version = fs.existsSync(named) ? fs.readFileSync(named, 'utf8').trim() : '';
   const fail = (e) => { console.error(e.message); process.exit(1); };
   // the first process of a container is not ended by a signal it does not know
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit(0));
   const udp = Number(process.env.UDP_PORT) || 0, bridge = udp ? createBridge() : null;
   try {
-    createRelay({ key: process.env.RELAY_KEY, web, bridge, shown: Number(process.env.UDP_SHOWN) || udp }).on('error', fail).listen(port, process.env.HOST, () => console.log(`Kashi relay on port ${port}`));
+    createRelay({ key: process.env.RELAY_KEY, web, version, bridge, shown: Number(process.env.UDP_SHOWN) || udp }).on('error', fail).listen(port, process.env.HOST, () => console.log(`Kashi relay ${version} on port ${port}`));
     bridge?.socket.once('error', fail).bind(udp, () => { bridge.socket.off('error', fail); console.log(`and its lines on UDP ${udp}`); });
   } catch (e) { fail(e); }
 }

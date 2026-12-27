@@ -2,10 +2,10 @@
 // Makes the phones' app out of the remote's page (web/remote) and what the app has beside it (web/app):
 //   node tools/site.js <folder> <jsQR.js>
 // Everything in the folder is what https://sadrazkh.github.io/kashi-tv/ serves (.github/workflows/build.yml).
-const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), { version } = require('./version.js');
 const root = path.join(__dirname, '..'), remote = path.join(root, 'web', 'remote'), app = path.join(root, 'web', 'app');
 
-function site(out, jsqr) {
+function site(out, jsqr, name = version()) {
   fs.mkdirSync(out, { recursive: true });
   const own = (f) => fs.readFileSync(path.join(app, f), 'utf8');
   for (const f of fs.readdirSync(remote)) if (!/^(link\.|index\.html)/.test(f)) fs.copyFileSync(path.join(remote, f), path.join(out, f));
@@ -13,11 +13,12 @@ function site(out, jsqr) {
   fs.copyFileSync(jsqr, path.join(out, 'jsqr.js'));
   const terms = path.join(path.dirname(jsqr), '..', 'LICENSE'); if (fs.existsSync(terms)) fs.copyFileSync(terms, path.join(out, 'jsqr-license.txt'));
 
+  const tag = name.replace(/[^\w.@/+-]/g, '');
   let html = fs.readFileSync(path.join(remote, 'index.html'), 'utf8');
   const put = (before, what) => { if (html.split(before).length !== 2) throw new Error('index.html has no single ' + before); html = html.replace(before, () => what + before); };
-  put('<title>', `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; connect-src 'self' https:">\n`);
+  put('<title>', `<meta name="version" content="${tag}">\n<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; connect-src 'self' https:">\n`);
   put('</head>', '<link rel="stylesheet" href="app.css">\n');
-  put('<div id="app" hidden>', own('screens.html'));
+  put('<div id="app" hidden>', own('screens.html').replaceAll('VERSION', () => tag));
   put('    <div id="tiles"></div>', own('install.html'));
   put('<script src="app.js">', '<script src="line.js"></script>\n<script src="way.js"></script>\n');
   put('</body>', '<script src="shell.js"></script>\n');
