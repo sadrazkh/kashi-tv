@@ -106,7 +106,8 @@ import kotlinx.coroutines.withContext
 /** The TV's home screen: what the box shows after every start, and where the Home key leads. */
 class HomeActivity : ComponentActivity() {
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == RESULT_OK) Kashi.of(this).box.vpn(true)
+        // the permission may be given for later, too
+        Kashi.of(this).run { if (r.resultCode == RESULT_OK && vpnWanted) box.vpn(true) }
     }
     /** How often this screen came to the front: what is missing is looked for each time. */
     private val turn = mutableIntStateOf(0)

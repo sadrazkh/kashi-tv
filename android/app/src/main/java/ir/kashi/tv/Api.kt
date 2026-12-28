@@ -36,6 +36,10 @@ interface Box {
     /** Shows it this moment, as if its time had come. */
     fun remind(r: Reminders.Reminder): String?
     fun setup(what: String): String?
+    /** What Kashi may do here and what is not allowed yet. */
+    fun access(): JSONObject
+    /** A button for what is on the TV, whichever app it is of; [pkg]: the one the phone showed. [ms]: the place to go to, or how far from here. */
+    fun now(what: String, ms: Long, pkg: String): String?
     /** These two begin it; how it goes is in state().install. */
     fun install(url: String): String?
     fun update(): String?
@@ -188,6 +192,12 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 if (t == null) error(400, "حداکثر ${Tile.MAX} کاشی، هر کدام با نام") else { box.saveTiles(t); ok() }
             }
             "POST /api/setup" -> unless(box.setup(o.optString("what")))
+            "GET /api/access" -> json(box.access())
+            "POST /api/now" -> {
+                val what = o.optString("do"); val pkg = o.optString("pkg")
+                val ms = if (what == "seek") o.opt("to") else if (what == "by") o.opt("ms") else 0
+                if (what !in NOW || pkg.isEmpty() || ms !is Number || (what == "seek" && ms.toLong() < 0)) error(400, "درخواست خوانا نبود") else unless(box.now(what, ms.toLong(), pkg))
+            }
             "POST /api/install" -> {
                 val url = o.optString("url").trim()
                 if (!Links.allowed(url)) error(400, "این نشانی فایل نیست") else unless(box.install(url))
@@ -287,6 +297,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         /** In a request's query when it does not come from this home, by whichever way. */
         const val OUTSIDE = "outside"
         val THEMES = 1..9
+        val NOW = setOf("toggle", "play", "pause", "next", "prev", "seek", "by")
         val LIVE = setOf("next", "prev", "last", "toggle", "source", "record", "stop", "recordings", "guide", "settings")
         /** What these bring is not JSON. */
         val RAW = setOf("/api/photo", "/api/films/piece")

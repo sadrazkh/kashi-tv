@@ -127,6 +127,7 @@ object Kashi {
         val link = Link(ctx)
         val box = AndroidBox(ctx, this)
         val cinema = Cinema(ctx, this, prefs)
+        val access = Access(ctx, this, prefs)
         val api = Api(box, pairing, reminders, links)
 
         /** The relay's word for this box, made once: its address there is made of it. */
