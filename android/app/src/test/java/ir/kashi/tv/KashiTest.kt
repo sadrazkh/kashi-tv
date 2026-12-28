@@ -171,6 +171,8 @@ class ApiTest {
         override fun message(from: String, text: String, ring: Boolean): String? = (if (tvFree) null else "روی تلویزیون نیامد").also { asked += "$from: $text" + if (ring) "!" else "" }
         override fun remind(r: Reminders.Reminder): String? = null.also { asked += "remind ${r.text}" }
         override fun setup(what: String): String? = null
+        override fun access() = JSONObject().put("adb", "none")
+        override fun now(what: String, ms: Long, pkg: String): String? = (if (pkg == "gone") "نیست" else null).also { asked += "now $what $ms $pkg" }
         override fun vpnUp(seconds: Int) = vpnWorks
         override fun install(url: String): String? = null
         override fun update(): String? = null
@@ -237,6 +239,20 @@ class ApiTest {
         assertEquals(409, post("/api/live/play", me, "id" to "gone")); assertEquals(400, post("/api/live/play", me))
         assertEquals(200, post("/api/live/do", me, "what" to "next")); assertEquals("live next", asked.last()); assertEquals(400, post("/api/live/do", me, "what" to "format")); assertEquals("live next", asked.last())
         assertEquals(200, post("/api/live/fav", me, "id" to "IRIB3.ir", "on" to true)); assertEquals("fav IRIB3.ir true", asked.last()); assertEquals(400, post("/api/live/fav", me, "on" to true))
+    }
+
+    @Test fun whatIsOnTheTv() {
+        val me = phone("صدرا")
+        assertEquals(401, post("/api/now", null, "do" to "toggle", "pkg" to "a")); assertEquals(200, post("/api/now", me, "do" to "toggle", "pkg" to "a")); assertEquals("now toggle 0 a", asked.last())
+        assertEquals(200, post("/api/now", me, "do" to "seek", "to" to 5_000_000_000, "pkg" to "a")); assertEquals("now seek 5000000000 a", asked.last())
+        assertEquals(200, post("/api/now", me, "do" to "by", "ms" to -10_000, "pkg" to "a")); assertEquals("now by -10000 a", asked.last())
+        assertEquals(409, post("/api/now", me, "do" to "next", "pkg" to "gone"))
+        val n = asked.size
+        for (o in listOf<Array<out Pair<String, Any>>>(arrayOf("do" to "toggle"), arrayOf("do" to "stop", "pkg" to "a"), arrayOf("do" to "seek", "pkg" to "a"), arrayOf("do" to "seek", "to" to -1, "pkg" to "a"), arrayOf("do" to "by", "to" to 5, "pkg" to "a")))
+            assertEquals(400, post("/api/now", me, *o))
+        assertEquals(n, asked.size)
+        fun access(token: String?) = api.handle("GET", "/api/access", emptyMap(), token, ByteArray(0))
+        assertEquals(401, access(null).status); assertEquals("none", JSONObject(String(access(me).body)).getString("adb"))
     }
 
     @Test fun films() {

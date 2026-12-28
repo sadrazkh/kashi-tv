@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.net.VpnService
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -87,6 +86,7 @@ class ControlService : Service() {
         while (true) {
             val start = Kashi.start.first { it != null && it !== last } ?: continue
             last = start
+            runCatching { parts.access.started() }.onFailure { Log.w(TAG, "access", it) }      // first: the key service is one of the ways to the front
             val updated = start.by == Intent.ACTION_MY_PACKAGE_REPLACED
             if (updated && !parts.inFront) continue
             if (!updated) {
@@ -115,7 +115,7 @@ class ControlService : Service() {
         while (true) {
             try {
                 val now = SystemClock.elapsedRealtime()
-                val allowed = VpnService.prepare(this) == null
+                val allowed = Access.vpn(this)
                 Kashi.consent.value = parts.vpnWanted && !allowed
                 // Android 14 saves the answer up to half an hour late, so a power cut soon after it takes it back
                 if (allowed) asked = false
@@ -156,13 +156,16 @@ class ControlService : Service() {
         }
     }
 
-    /** The reminders, and the ADB keys taken up again after a restart. */
+    /** The reminders, and after a restart the ADB keys taken up again and the permissions that are gone. */
     private suspend fun keepKeys() {
         val parts = Kashi.of(this)
         var turn = 0
         while (true) {
             runCatching { parts.box.remind() }.onFailure { Log.w(TAG, "remind", it) }
-            if (turn++ % 4 == 0 && !RemoteKeys.REAL_KEYS && parts.shell.known && !parts.shell.up) parts.shell.connect(setUp = false)
+            if (turn++ % 4 == 0) {
+                if (!RemoteKeys.REAL_KEYS && parts.shell.known && !parts.shell.up) parts.shell.connect(setUp = false)
+                runCatching { parts.access.keep() }.onFailure { Log.w(TAG, "access", it) }
+            }
             delay(5_000)
         }
     }

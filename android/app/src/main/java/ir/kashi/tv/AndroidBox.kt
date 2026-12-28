@@ -48,7 +48,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     val installer = Installer(ctx, parts.shell, { parts.news.found(it) }) { start(it) }
 
     override fun state(): JSONObject {
-        val stream = AudioManager.STREAM_MUSIC
+        val stream = AudioManager.STREAM_MUSIC; val wish = wish()
         return JSONObject()
             .put("name", Build.MODEL)
             .put("android", Build.VERSION.RELEASE)
@@ -71,13 +71,15 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("install", installer.said.value)
             .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up).put("version", if (parts.place != null && parts.away.up) parts.away.version else ""))
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
-            .put("start", wish().name.lowercase())                  // what is missing for Kashi to be there after a start
+            .put("start", wish.name.lowercase())                    // what is missing for Kashi to be there after a start
+            .put("access", parts.access.missing(wish))
+            .put("now", onTv.json() ?: JSONObject.NULL)
             .put("network", hasNetwork(ctx))
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
                 .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))
             .put("vpn", JSONObject().put("wanted", parts.vpnWanted).put("state", VpnState.state.value.name.lowercase())
                 .put("label", VpnState.label.value).put("error", VpnState.lastError.value)
-                .put("config", hasConfig()).put("allowed", VpnService.prepare(ctx) == null))
+                .put("config", hasConfig()).put("allowed", Access.vpn(ctx)))
     }
 
     // ---- keys
@@ -88,8 +90,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             Key.VOLDOWN -> return volume(AudioManager.ADJUST_LOWER)
             Key.MUTE -> return volume(AudioManager.ADJUST_TOGGLE_MUTE)
             Key.PLAY -> {
-                if (parts.cinema.player.show.value != null) { Kashi.onMain { parts.cinema.player.toggle() }; return true }
-                for (a in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) audio.dispatchMediaKeyEvent(KeyEvent(a, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                // where Kashi knows of nothing Android may: without the permission for it, or in an app that tells nothing
+                if (!onTv.toggle()) for (a in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) audio.dispatchMediaKeyEvent(KeyEvent(a, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
                 return true
             }
             else -> {}
@@ -266,10 +268,12 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             pm.setComponentEnabledSetting(oneMore, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
         }
         if (home() == ASKS) return start(Intent(HOME), by)
-        val page = Intent(Settings.ACTION_HOME_SETTINGS)
-        // a TV's own settings have an empty page there, which nobody would see
-        return if (pm.resolveActivity(page, 0)?.activityInfo?.name?.contains("Stub") == true) NO_PAGE else start(page, by)?.let { NO_PAGE }
+        return toPage(Intent(Settings.ACTION_HOME_SETTINGS), by)
     }
+
+    /** One of the TV's own pages. [no]: what is said where it has none. */
+    private fun toPage(page: Intent, by: Context? = null, no: String = NO_PAGE): String? =
+        if (pm.resolveActivity(page, 0)?.activityInfo?.name?.let { Access.empty(it) } == true) no else start(page, by)?.let { if (it == NOT_ALLOWED) it else no }
 
     /** The page where one app is let over another. Not every TV has it. */
     fun askOver(by: Context? = null): String? {
@@ -327,7 +331,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
      * service, our own screen is the one showing, or the app may draw over others.
      */
     private fun starter(): Context? = RemoteKeys.live ?: HomeActivity.live ?: ctx.takeIf { mayOpen() }
-    private fun mayOpen() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(ctx)
+    fun mayOpen() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(ctx)
 
     /** Brings our own screen up as a computer on the box's ADB would: that is let through from anywhere. Not for the main thread, which that screen needs. */
     private fun byShell(): Boolean = Looper.myLooper() != Looper.getMainLooper() &&
@@ -371,6 +375,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     fun connect(): String? = Kashi.onMain {
+        // with this Android takes Kashi for the one whose VPN is to come, and ends another's
+        if (VpnService.prepare(ctx) != null) return@onMain "اندروید هنوز اجازه‌ی وی‌پی‌ان را نداده"
         try { XrayVpnService.connect(ctx, Store.get(ctx)); null } catch (e: Exception) { e.message ?: "وصل نشد" }
     }
 
@@ -507,10 +513,13 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun forgetWifi(ssid: String): String? = parts.wifi.forget(ssid)
 
     override fun setup(what: String): String? = when (what) {
-        "keys" -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        "keys", "now", "install" -> toPage(parts.access.page(what))
+        // these two come before the automatic set-up, which cannot help here
+        "dev" -> toPage(parts.access.page(what), no = "این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «درباره» (About)، و روی «Build» هفت بار بزن.")
+        "usb" -> toPage(parts.access.page(what), no = "این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «Developer options».")
         "home" -> if (wish() == HomeKeeper.Wish.OVER) askOver() else start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_HOME, true))
         "over" -> askOver()
-        "vpn" -> start(vpnScreen())
+        "vpn" -> if (!Access.vpn(ctx) && hasConfig()) askConsent() else start(vpnScreen())
         "auto" -> parts.shell.connect(setUp = true)
         "settings" -> start(Intent(Settings.ACTION_SETTINGS))
         "wifi" -> start(Intent(Settings.ACTION_WIFI_SETTINGS))
@@ -524,6 +533,14 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override val films: Shelf get() = parts.cinema
     override val live = LiveTv(ctx) { openApp(LiveWay.PKG) }
+
+    private val onTv = OnTv(ctx, parts, live, ::nameOf)
+    override fun now(what: String, ms: Long, pkg: String): String? = onTv.act(what, ms, pkg)
+    override fun access(): JSONObject = parts.access.json()
+
+    /** As the TV's list of apps has it. */
+    private fun nameOf(pkg: String): String = if (pkg == ctx.packageName) ctx.getString(R.string.app_name)
+        else Kashi.apps.value?.firstOrNull { it.first == pkg }?.second ?: runCatching { pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString() }.getOrDefault("یک برنامه‌ی دیگر")
 
     /** The files that are not Kashi's: by the box's own ADB, else asked for on the TV. */
     private fun askForFiles(): String? {
@@ -551,7 +568,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("ram", ram.totalMem).put("ramFree", ram.availMem).put("disk", disk.totalBytes).put("diskFree", disk.availableBytes)
             .put("picture", "${screen.x}×${screen.y}").put("up", SystemClock.elapsedRealtime())
             .put("cable", parts.wifi.wired()).put("wifi", parts.wifi.wireless()).put("wifiHand", parts.wifi.how())
-            .put("adb", if (parts.shell.up) "up" else if (parts.shell.known) "known" else "none").put("keys", RemoteKeys.live != null)
+            .put("adb", parts.shell.how).put("keys", RemoteKeys.live != null).put("now", NowListener.given(ctx)).put("heals", parts.access.heals)
             .put("home", isHome()).put("over", Settings.canDrawOverlays(ctx)).put("files", parts.cinema.places.may())
             .put("installs", pm.canRequestPackageInstalls()).put("clockOk", System.currentTimeMillis() >= BuildConfig.BUILT_AT)
             .put("vpn", VpnState.state.value.name.lowercase()).put("relay", if (parts.place == null) "none" else if (parts.away.up) "up" else "down")

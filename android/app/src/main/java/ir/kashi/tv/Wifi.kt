@@ -82,6 +82,10 @@ class Wifi(private val ctx: Context, private val shell: ShellKeys) {
         return null
     }
 
+    val there: Boolean get() = wm != null
+    /** Kashi may see the nets around and put the box on one: Android 10 leaves the second to the shell user alone. */
+    fun may(): Boolean = hotspot.sees() && hotspot.may() && (Build.VERSION.SDK_INT != Build.VERSION_CODES.Q || shell.known)
+
     /** On a cable. */
     fun wired(): Boolean = on(NetworkCapabilities.TRANSPORT_ETHERNET)
     fun wireless(): Boolean = on(NetworkCapabilities.TRANSPORT_WIFI)

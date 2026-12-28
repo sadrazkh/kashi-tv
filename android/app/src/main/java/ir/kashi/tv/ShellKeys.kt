@@ -35,6 +35,7 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
     private val allowed = File(dir, "adb-allowed")
     /** Said yes to before: it can be taken up again without a question on the TV. */
     val known get() = allowed.exists()
+    val how get() = if (up) "up" else if (known) "known" else "none"
     private var refused = 0
     private var pressed = 0
 
@@ -131,10 +132,15 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
     @Synchronized fun close() { runCatching { stream?.close() }; runCatching { adb?.close() }; stream = null; adb = null }
 
     private fun permissions(): List<String> {
-        val keys = "$pkg/$pkg.RemoteKeys"
+        val keys = "$pkg/$pkg.RemoteKeys"; val now = "$pkg/$pkg.NowListener"
+        /** Beside those that others have there. */
+        fun add(setting: String, one: String) = "old=$(settings get secure $setting); case \"\$old\" in *$one*) ;; null|'') settings put secure $setting $one ;; *) settings put secure $setting \"\$old:$one\" ;; esac"
         return listOfNotNull(
             "appops set $pkg ACCESS_RESTRICTED_SETTINGS allow",
-            "old=$(settings get secure enabled_accessibility_services); case \"\$old\" in *$keys*) ;; null|'') settings put secure enabled_accessibility_services $keys ;; *) settings put secure enabled_accessibility_services \"\$old:$keys\" ;; esac; settings put secure accessibility_enabled 1",
+            add("enabled_accessibility_services", keys) + "; settings put secure accessibility_enabled 1",
+            // from Android 8.1 on that setting only tells what is held elsewhere, and to write there gives nothing
+            if (Build.VERSION.SDK_INT >= 27) "cmd notification allow_listener $now" else add(NowListener.SETTING, now),
+            "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS",       // with it Kashi puts these back by itself (Access)
             "cmd package set-home-activity $pkg/.HomeActivity",
             "appops set $pkg ACTIVATE_VPN allow",
             "appops set $pkg SYSTEM_ALERT_WINDOW allow",        // a message over a film: from Android 10 on only such an app may open a screen over another
