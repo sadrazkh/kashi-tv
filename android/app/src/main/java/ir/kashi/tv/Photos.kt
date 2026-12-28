@@ -11,6 +11,8 @@ class Photos(private val dir: File) {
     /** Newest first. */
     fun list(): List<String> = dir.list().orEmpty().filter { NAME.matches(it) }.sortedDescending()
 
+    fun files(): List<File> = list().map { File(dir, it) }
+
     fun add(jpeg: ByteArray): String? {
         if (jpeg.size < 4 || jpeg[0] != 0xFF.toByte() || jpeg[1] != 0xD8.toByte()) return "این فایل عکس نیست"
         if (list().size >= MAX) return "جای عکس پر است. اول چند تا را پاک کن."
@@ -34,6 +36,6 @@ class Photos(private val dir: File) {
 
     companion object {
         const val MAX = 400
-        private val NAME = Regex("\\d+\\.jpg")
+        val NAME = Regex("\\d+\\.jpg")
     }
 }

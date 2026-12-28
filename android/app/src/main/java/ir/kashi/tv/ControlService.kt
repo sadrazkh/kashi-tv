@@ -253,17 +253,19 @@ class ControlService : Service() {
     }
 }
 
-/** After a start of the box and after an update of Kashi. As the home screen it is started anyway; this is for where it is not. */
+/** After a start of the box, an update of Kashi and a backup brought back. As the home screen it is started anyway; this is for where it is not. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val what = intent.action ?: return
-        if (what != Intent.ACTION_BOOT_COMPLETED && what != Intent.ACTION_MY_PACKAGE_REPLACED && what !in QUICK) return
-        Kashi.told(what)
+        if (what != Intent.ACTION_BOOT_COMPLETED && what != Intent.ACTION_MY_PACKAGE_REPLACED && what !in QUICK && what != RESTORED) return
+        if (what != RESTORED) Kashi.told(what)                  // KashiApp has said that one
         runCatching { ControlService.start(ctx) }.onFailure { Log.w("Kashi", what, it) }
     }
 
     companion object {
         /** From a box that only slept: the names some makers gave it. */
         val QUICK = setOf("android.intent.action.QUICKBOOT_POWERON", "com.htc.intent.action.QUICKBOOT_POWERON")
+        /** From an alarm of our own: the box was made of a backup, and this process ended for it. */
+        const val RESTORED = "ir.kashi.tv.RESTORED"
     }
 }

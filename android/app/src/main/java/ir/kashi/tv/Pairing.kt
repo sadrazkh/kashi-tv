@@ -83,6 +83,9 @@ class Pairing(
 
     @Synchronized fun devices(): List<Device> = list.toList()
 
+    /** One that is paired already, on another box or in its backup, is in here too (BackupBox). */
+    @Synchronized fun keep(d: Device) { if (list.none { it.hash == d.hash }) { list.add(d); write() } }
+
     /** Nobody removes the phone in their own hand. */
     @Synchronized fun remove(id: String, by: Device): Boolean = list.removeAll { it.id == id && it.id != by.id }.also { if (it) write() }
 
