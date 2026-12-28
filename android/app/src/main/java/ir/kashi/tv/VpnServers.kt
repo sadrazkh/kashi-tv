@@ -16,6 +16,7 @@ import com.irnetfree.vpn.core.SubRefresh
 import com.irnetfree.vpn.core.Subscription
 import com.irnetfree.vpn.core.Subscriptions
 import com.irnetfree.vpn.core.newId
+import com.irnetfree.vpn.core.t
 import com.irnetfree.vpn.net.Diagnostics
 import com.irnetfree.vpn.vpn.ConnState
 import com.irnetfree.vpn.vpn.SubFetch
@@ -122,7 +123,9 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     private var found: Found? = null
     private var looking = false
 
-    private fun works(): Boolean? = found?.takeIf { it.session == VpnState.exit.value.session && it.health === VpnState.health.value }?.ok ?: VpnState.health.value?.ok
+    private fun works(): Boolean? = VpnState.health.value.let { h -> Trials.works(found?.takeIf { it.session == VpnState.exit.value.session && it.health === h }?.ok, h?.ok, h?.text == t("health.stalled")) }
+    /** That nothing goes through is known, and not from some time ago. */
+    private fun dead() = works() == false && now - (found?.at ?: 0L) < 60_000
 
     /** A round trip through the door the running tunnel has for this very process, which is outside of it. */
     private fun carries(ms: Long): Boolean = Diagnostics.httpLatency(LocalProxyAuth.activePort ?: Kashi.onMain { store.settings.socksPort }, timeout = ms.toInt(), fresh = true) >= 0
@@ -154,8 +157,8 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
         val was = if (store.selectionResolves()) store.selection else ""
         val up = VpnState.state.value == ConnState.CONNECTED
         if (!AndroidBox.hasNetwork(ctx)) return OFFLINE
-        if (id == was && up && works() != false && !trying) { say(if (found) "همین ${name(id)} از همه سریع‌تر است." else "همین حالا به ${name(id)} وصل است."); return null }
-        val t = trials.begin(id, was, if (up) works() != false else !failed, found, now)
+        if (id == was && up && !dead() && !trying) { say(if (found) "همین ${name(id)} از همه سریع‌تر است." else "همین حالا به ${name(id)} وصل است."); return null }
+        val t = trials.begin(id, was, if (up) !dead() else !failed, found, now)
         store.saveSelection(id); parts.vpnWanted = true; say("")
         if (VpnService.prepare(ctx) != null) { trials.over(); return parts.box.askConsent() ?: AndroidBox.CONSENT }
         parts.box.connect()?.let { Log.w(TAG, "a server: $it") }

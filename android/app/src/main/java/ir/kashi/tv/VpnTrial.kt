@@ -38,7 +38,20 @@ class Trials(kept: String?, private val keep: (String?) -> Unit) {
 
     fun over() { on = null; kept = null; keep(null) }
 
-    companion object { const val LIMIT_MS = 30_000L }
+    companion object {
+        const val LIMIT_MS = 30_000L
+
+        /**
+         * Whether something goes through; null: not known. [own]: a round trip made here, and [theirs]: IRNetFree's word,
+         * said once after a connect. It says no as well where no app happened to send anything for some seconds, as on a
+         * TV that nobody watches: that counts only when it is of data that does not come back ([stalled]).
+         */
+        fun works(own: Boolean?, theirs: Boolean?, stalled: Boolean): Boolean? = when {
+            own == null -> true.takeIf { theirs == true }
+            stalled && theirs == false -> false
+            else -> own
+        }
+    }
 }
 
 /**

@@ -55,6 +55,13 @@ class VpnTrialTest {
         assertEquals("old", again.kept); assertNull(again.on); again.over(); assertNull(again.kept); assertNull(disk)
     }
 
+    @Test fun aTvThatNobodyWatchesIsNotTakenForACutLine() {
+        assertNull(Trials.works(null, null, false)); assertEquals(true, Trials.works(null, true, false))
+        assertNull("no app sent anything", Trials.works(null, false, false)); assertEquals(true, Trials.works(true, false, false))
+        assertEquals("what goes in does not come back", false, Trials.works(true, false, true))
+        assertEquals(false, Trials.works(false, true, false)); assertEquals(false, Trials.works(false, null, false))
+    }
+
     // ---- what may leave the box
 
     private val fi = "🇫🇮"; private val de = "🇩🇪"
