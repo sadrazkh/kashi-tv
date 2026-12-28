@@ -20,6 +20,7 @@ const sh = (c) => adb('shell', c).trim();
 /** Not waited for with everything stopped: the far end it speaks to is in this very process. */
 const shLater = (c) => new Promise((r) => execFile('adb', ['shell', c], { timeout: 40000 }, (e, out) => r(String(out || ''))));
 const quiet = (f) => { try { return f(); } catch (e) { return ''; } };
+const pidOf = (p) => quiet(() => sh('pidof ' + p));
 const note = (text) => { keep('      ' + text); return console.log(`${text}\n::notice title=Android ${sdk}::${text}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sdk = Number(sh('getprop ro.build.version.sdk')), NAME = PART ? `${sdk}-${PART}` : String(sdk);
@@ -140,7 +141,7 @@ async function openPhone() {
   chrome = await browser(9401, shots); phone = await chrome.page(390, 844, 1, true, `http://localhost:${PAGE}/`);
 }
 /** Runs in that page; [line] there stays open between two of these. */
-const onPhone = (code) => phone.js(`(async () => { const ask = async (p) => { const r = await line.call('api/' + p, { headers: { Authorization: 'Bearer ${token}' } }); return r.json(); }; ${code} })().catch((e) => 'no: ' + e.message)`);
+const onPhone = (code) => phone.js(`(async () => { const ask = async (p) => { const r = await line.call('api/' + p, { headers: { Authorization: 'Bearer ${token}' }, signal: AbortSignal.timeout(20000) }); return r.json(); }; ${code} })().catch((e) => 'no: ' + e.message)`);
 const openLine = (print) => onPhone(`window.line?.close(); const t = performance.now(); window.line = await Line.open({ hosts: ['${home}'], port: ${LINE}, print: '${print}' }, 12); const s = await ask('state'); return s.tiles ? Math.round(performance.now() - t) : JSON.stringify(s);`);
 
 /**
@@ -655,12 +656,14 @@ const socks = (port) => net.createServer((c) => {
     check('thrown away it is in the bin, for a week', away.status === 200 && !(await on('box')).includes('کاغذها') && it?.from === 'کاغذها' && Math.abs(it.until - Date.now() - 7 * 864e5) < 36e5, JSON.stringify([away, bin]));
     const again = await put('back', { ids: [it?.id] }); check('and comes back as it was', again.status === 200 && await same('box', 'کاغذها/قبض برق.pdf'), JSON.stringify(again));
     await put('throw', { place: 'box', paths: ['کاغذها'] }); await put('empty', { all: true }); check('emptied, nothing of it is left, nor of the bin', await until(() => !sh('ls -a /sdcard').includes('.kashi'), 10), quiet(() => sh('ls -aR /sdcard/.kashi')));
-    // it is pulled out in the middle of the next one. Android may end Kashi for the files it had open there
+    // it is pulled out in the middle of the next one. Android may end Kashi for the files it had open there, and Android 11 takes its own storage away for a moment, too
+    const before = pidOf(PKG), whole = () => quiet(() => sh('stat -c %s /sdcard/Large.bin')) === String(400 * 1048576);
     if (flash?.write) { sh('dd if=/dev/zero of=/sdcard/Large.bin bs=1048576 count=400'); await put('move', { place: 'box', paths: ['Large.bin'], to: uuid, into: '' }); const half = await until(async () => { const j = (await state()).files?.job; return j?.done > 0 && j; }, 10); note('pulled out at ' + JSON.stringify(half)); }
     sh(`sm unmount ${vol}`); check('pulled out under a film, the film ends', await until(async () => !(await playing()), 15), JSON.stringify(await playing()));
     if (flash?.write) {
-      const job = await until(async () => (await state()).files?.job?.said, 40); check('and a move to it says so, and has lost nothing', job?.includes('گم نشده') && Number(quiet(() => sh('stat -c %s /sdcard/Large.bin'))) === 400 * 1048576, JSON.stringify([job, (await state()).files, sh('ls -l /sdcard/') + quiet(() => sh('logcat -d -s Files').slice(-900))]));
-      await put('stop', {}); check('that can be put away', (await state()).files.job === null); sh('rm -f /sdcard/Large.bin');
+      const job = await until(async () => (await state()).files?.job?.said, 40); check('and a move to it says so, and has lost nothing', job?.includes('گم نشده') && await until(whole, 40), JSON.stringify([job, (await state()).files, quiet(() => sh('ls -l /sdcard/')) + quiet(() => sh('logcat -d -s Files').slice(-900))]));
+      await put('stop', {}); check('that can be put away', (await state()).files.job === null); quiet(() => sh('rm -f /sdcard/Large.bin'));
+      if (pidOf(PKG) !== before) { note('Android ended Kashi for the flash that went'); if (byLine) { const ms = await openLine(print); check('the app has a line to it again', typeof ms === 'number', ms); } }
     }
     quiet(() => sh('sm set-virtual-disk false'));
   }
@@ -709,7 +712,7 @@ const socks = (port) => net.createServer((c) => {
   else { check('with no app for it that is said, and it was not seen', persian(play0) && !seen0, JSON.stringify(play0) + seen0); note('no app here opens YouTube: ' + play0.error); }
 
   // ---- the live TV: a part of Kashi, in a process of its own
-  const liveOn = () => top().includes(`${LIVE}.MainActivity`), pidOf = (p) => quiet(() => sh('pidof ' + p)), atHome = () => top().endsWith('.HomeActivity');
+  const liveOn = () => top().includes(`${LIVE}.MainActivity`), atHome = () => top().endsWith('.HomeActivity');
   const liveState = () => (/state=(?:PlaybackState \{state=)?(\w+)/.exec(quiet(() => sh('dumpsys media_session')).split('KashiLive').slice(1).join()) || [])[1];      // 3 or PLAYING: there is a picture
   const mine = (await ask('apps')).apps.filter((a) => a.pkg === LIVE);
   check('the live TV is among the apps, once', mine.length === 1 && mine[0].label === 'کاشی لایو', JSON.stringify(mine));
@@ -812,7 +815,7 @@ const socks = (port) => net.createServer((c) => {
     await ask('key', { key: 'home' }); await until(atHome, 15);
     let ok = 0; for (let i = 0; i < 20; i++) if ((await ask('state', null, LAN).catch(() => ({}))).status === 200) ok++;
     check('the phone keeps its connection while the VPN is on', ok === 20, ok + ' of 20');
-    const still = await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' } })).status`); check('the line from another country outlives the VPN\'s start', still === 200, still);
+    const still = await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' }, signal: AbortSignal.timeout(20000) })).status`); check('the line from another country outlives the VPN\'s start', still === 200, still);
     const beside = await fromAfar(outside, print); check('and a new one opens beside the VPN', beside.startsWith('200 403 '), beside);
     if (byLine) {
       const same = await onPhone(`if (!line.up) return 'gone'; for (let i = 0; i < 20; i++) if ((await ask('state')).vpn.state !== 'connected') return 'no answer'; return 'ok'`);
@@ -823,7 +826,7 @@ const socks = (port) => net.createServer((c) => {
 
     // ---- its servers: added, measured and changed by a phone, with nobody at the TV
     const told = [], vpn = async (what = '', body) => { const a = await ask('vpn' + (what && '/' + what), body); told.push(a); return a; }, now = async () => JSON.stringify([await vpn(), await vpn('servers')]);
-    const lines = async () => [await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' } })).status`), byLine ? await onPhone(`return line.up && !!(await ask('state')).vpn`) : true];
+    const lines = async () => [await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' }, signal: AbortSignal.timeout(20000) })).status`), byLine ? await onPhone(`return line.up && !!(await ask('state')).vpn`) : true];
     const added = await vpn('add', { text: 'socks://10.0.2.2:11081#دومی\nsocks://10.0.2.2:11082' }); shot('server-added');
     const asked = (await screen()).text; check('a phone adds servers, and nothing is asked on the TV', added.status === 200 && added.added === 2 && !/افزودن|Add/.test(asked) && atHome(), JSON.stringify(added) + asked);
     const list = (await vpn('servers')).servers || [], [first, second, dead] = list;
