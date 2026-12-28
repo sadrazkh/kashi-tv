@@ -42,6 +42,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:process=":live" />
+        <!-- Ours: where Kashi's own process asks for the phones (Phone.kt). Closed to every other app. -->
+        <provider
+            android:name="ir.kashi.live.PhoneDoor"
+            android:authorities="${applicationId}.live"
+            android:exported="false"
+            android:process=":live" />
         <!-- The recordings that are still to come, armed again after a start of the box. -->
         <receiver
             android:name="ir.kashi.live.RecordAlarm"

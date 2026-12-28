@@ -202,6 +202,16 @@ class ApiTest {
             override fun files(place: String, path: String) = JSONObject().put("path", path)
             override fun removeFile(place: String, path: String): String? = null.also { asked += "delete $place $path" }
         }
+        override val live = object : Live {
+            override fun groups() = JSONObject().put("groups", JSONArray())
+            override fun channels(scope: String, q: String, from: Int) = (if (scope == "no") JSONObject().put("error", "نه") else JSONObject().put("more", false)).also { asked += "channels $scope $q $from" }
+            override fun logo(id: String) = if (id == "x") byteArrayOf(1, 2) else null
+            override fun programmes(id: String) = JSONObject().put("programmes", JSONArray())
+            override fun now() = JSONObject().put("open", false)
+            override fun play(id: String, scope: String, q: String): String? = (if (id == "gone") "نیست" else null).also { asked += "play $id $scope $q" }
+            override fun act(what: String): String? = null.also { asked += "live $what" }
+            override fun favourite(id: String, on: Boolean): String? = null.also { asked += "fav $id $on" }
+        }
     }
     private var vpnWorks = true
     private var tvFree = true
@@ -212,6 +222,22 @@ class ApiTest {
         api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
     private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
+
+    @Test fun theLiveTV() {
+        val me = phone("صدرا")
+        fun get(path: String, vararg q: Pair<String, String>, token: String? = me) = api.handle("GET", path, mapOf(*q), token, ByteArray(0))
+        for (p in listOf("groups", "channels", "logo", "programmes", "now")) assertEquals(p, 401, get("/api/live/$p", token = null).status)
+        for (p in listOf("play", "do", "fav")) assertEquals(p, 401, post("/api/live/$p", null))
+        assertEquals(1, JSONObject(String(get("/api/state").body)).getInt("live"))
+        assertEquals(200, get("/api/live/channels", "in" to "country:GB", "q" to "بی بی سی", "from" to "30").status); assertEquals("channels country:GB بی بی سی 30", asked.last())
+        assertEquals(200, get("/api/live/channels", "from" to "-5").status); assertEquals("channels   0", asked.last())
+        assertEquals(409, get("/api/live/channels", "in" to "no").status)
+        assertEquals("image/png", get("/api/live/logo", "id" to "x").type); assertEquals(404, get("/api/live/logo", "id" to "y").status)
+        assertEquals(200, post("/api/live/play", me, "id" to "IRIB3.ir", "in" to "sports", "q" to "")); assertEquals("play IRIB3.ir sports ", asked.last())
+        assertEquals(409, post("/api/live/play", me, "id" to "gone")); assertEquals(400, post("/api/live/play", me))
+        assertEquals(200, post("/api/live/do", me, "what" to "next")); assertEquals("live next", asked.last()); assertEquals(400, post("/api/live/do", me, "what" to "format")); assertEquals("live next", asked.last())
+        assertEquals(200, post("/api/live/fav", me, "id" to "IRIB3.ir", "on" to true)); assertEquals("fav IRIB3.ir true", asked.last()); assertEquals(400, post("/api/live/fav", me, "on" to true))
+    }
 
     @Test fun films() {
         val me = phone("صدرا")

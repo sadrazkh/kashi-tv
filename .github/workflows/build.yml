@@ -99,9 +99,9 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          gradle --no-daemon :app:testReleaseUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          gradle --no-daemon :live:testReleaseUnitTest :app:testReleaseUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"
           # a run of no tests is a success to Gradle
-          n="$(cat app/build/test-results/testReleaseUnitTest/*.xml | grep -c '<testcase ')"; echo "::notice::$n tests passed"
+          for m in live app; do n="$(cat $m/build/test-results/testReleaseUnitTest/*.xml | grep -c '<testcase ')"; echo "::notice::$m: $n tests passed"; done
 
       - name: The APK for the emulator
         working-directory: android
