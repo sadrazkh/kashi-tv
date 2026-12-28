@@ -210,6 +210,7 @@ const socks = net.createServer((c) => {
   socks.listen(11080, '0.0.0.0');
   adb('logcat', '-b', 'all', '-c');
   adb('install', '-r', '-g', apk);
+  quiet(() => sh(`pm revoke ${PKG} android.permission.WRITE_SECURE_SETTINGS`));      // -g gives this one, too, and no box does
   forward();
   if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
 
@@ -289,6 +290,20 @@ const socks = net.createServer((c) => {
     await cover(app.pkg);
   }
 
+  // ---- what it may do here, and what another app plays: first with nothing of it given
+  const SELF = 'ir.kashi.standin', access = () => ask('access'), may = async (id) => (await access()).list?.find((a) => a.id === id)?.ok, nowOn = async () => (await state()).now;
+  const hears = !(sdk <= 29 && quiet(() => sh('getprop ro.config.low_ram')) === 'true'); if (!hears) note('low on memory: this Android lets no app know what others play');
+  {
+    const a = await access(), lacks = (a.list || []).filter((x) => !x.ok).map((x) => x.id); note('may not yet: ' + lacks.join());
+    check('what it may do here is told, one by one', a.list?.map((x) => x.id).join() === ['keys', sdk < 33 && 'arrows', 'home', 'over', hears && 'now', 'files', 'install', 'vpn', 'wifi', 'stay'].filter(Boolean).join() && a.usb === true && typeof a.dev === 'boolean' && a.adb === 'none', JSON.stringify(a));
+    check('and how much is missing', (await state()).access === lacks.length && ['keys', hears && 'now', 'stay'].every((x) => !x || lacks.includes(x)) && (await ask('about', null, BOX, token, 40)).heals === false, `${(await state()).access} ${lacks}`);
+  }
+  if (standin) {
+    adb('install', '-r', standin); sh(`am start -n ${SELF}/.Plays`); await until(() => top().startsWith(SELF), 10); await sleep(1000);
+    const no = await ask('now', { do: 'toggle', pkg: SELF });
+    check('without the permission nothing is told of what another app plays', await nowOn() === null && no.status === 409 && no.error, JSON.stringify([await nowOn(), no])); await cover(app.pkg);
+  }
+
   // ---- keys inside another app
   // a box with no ADB to turn on: below Android 13 the accessibility service moves the focus by itself
   if (sdk < 33) {
@@ -327,6 +342,25 @@ const socks = net.createServer((c) => {
     await allowLine(60);
   }
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
+  check('and nothing is missing any more', await within(async () => (await state()).access === 0, 20), JSON.stringify(await access()));
+  if (standin && hears) {
+    sh(`am force-stop ${SELF}`); await ask('open', { pkg: SELF });
+    const told = (is, seconds = 6) => until(async () => { const w = await nowOn(); return w && is(w) && w; }, seconds), hit = async (what, more) => (await ask('now', { do: what, pkg: SELF, ...more })).status, more = async () => JSON.stringify(await nowOn()) + top();
+    const n1 = await told((w) => w.pkg === SELF, 15); await sleep(2000); const n2 = await nowOn();
+    check('what another app plays is told', n1 && [n1.from, n1.app, n1.title, n1.by, n1.state, n1.length, n1.can.join()].join('|') === 'app|Stand-in|Film 1|Somebody|playing|3600000|toggle,seek,next', JSON.stringify(n1) + await more());
+    check('and how it goes on', n1?.at >= 600000 && n2?.at - n1.at > 1500 && n2.at - n1.at < 8000, `${n1?.at} ${n2?.at}`);
+    const s1 = [await hit('pause')], n3 = await told((w) => w.state === 'paused'); s1.push(await hit('pause')); await sleep(1000); const n4 = await nowOn();
+    check('the phone stops it, where it is', s1.join() === '200,200' && n3 && n4?.state === 'paused' && n4.at === n3.at, `${s1} ${n3?.at} ${await more()}`);
+    check('and lets it go on', await hit('toggle') === 200 && await told((w) => w.state === 'playing'), await more());
+    await ask('key', { key: 'play' }); check('the play key is for the same thing', await told((w) => w.state === 'paused'), await more());
+    check('it goes to a place', await hit('seek', { to: 1200000 }) === 200 && await told((w) => w.at === 1200000), await more());
+    check('and on and back from there', await hit('by', { ms: 30000 }) === 200 && await told((w) => w.at === 1230000) && await hit('by', { ms: -5000000 }) === 200 && await told((w) => w.at === 0), await more());
+    check('a button for something else is refused', await hit('toggle', { pkg: LIVE }) === 409 && (await nowOn())?.state === 'paused', await more());
+    check('the next one comes', await hit('next') === 200 && await told((w) => w.title === 'Film 2' && w.can.join() === 'toggle'), await more());
+    check('one that does not say what it takes can be stopped and let go on all the same', await hit('toggle') === 200 && await told((w) => w.state === 'playing') && await hit('toggle') === 200 && await told((w) => w.state === 'paused') && await hit('next') === 409, await more());
+    await hit('play'); await ask('key', { key: 'home' }); check('left alone it has stopped, and is told so', await until(() => top().startsWith(PKG), 10) && await told((w) => w.pkg === SELF && w.state === 'paused'), await more());
+    sh(`am force-stop ${SELF}`); check('and is gone with its app', await until(async () => await nowOn() === null, 6), await more()); await cover(app.pkg);
+  }
   await require('./net.js').net({ sh, adb, quiet, ask, state, until, sleep, check, note, shot, top, tap, screen, sdk, PKG }).catch((e) => check('the clock and Wi-Fi part finished', false, e.stack));
   if (sdk < 33 && quick.status === 200) {
     await keyService(false);
@@ -376,6 +410,12 @@ const socks = net.createServer((c) => {
   for (const what of ['wifi', 'clock']) {
     await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
     const o = await ask('setup', { what }); check(`and its page for the ${what}`, o.status === 200 && await until(() => /settings/i.test(top()), 10), JSON.stringify(o) + top()); note(`${what}: ${top()}`);
+  }
+  const asksFor = Object.fromEntries((await access()).list.map((a) => [a.id, a.ask]));
+  for (const what of ['dev', 'usb', ...(hears ? ['now'] : []), 'install']) {
+    await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
+    const o = await ask('setup', { what }), page = asksFor[what] !== false;
+    check(page ? `its page for "${what}" opens` : `that there is no page for "${what}" is said`, page ? o.status === 200 && await until(() => /settings/i.test(top()), 10) : o.status === 409 && /تنظیم خودکار/.test(o.error), JSON.stringify(o) + top()); note(`${what}: ${page ? top() : 'no page'}`);
   }
   await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
   const rm = await ask('setup', { what: 'remove' });
@@ -447,6 +487,7 @@ const socks = net.createServer((c) => {
   check('it is on, and a phone may turn it off', (await state()).autoUpdate === true && (await ask('update/auto', { on: false })).status === 200 && (await state()).autoUpdate === false);
   await ask('update/auto', { on: true });
   const about = await ask('about', null, BOX, token, 40); note('about: ' + JSON.stringify(about));
+  check('and that Kashi can put back what a start takes from it', about.heals === true && about.now === hears, JSON.stringify([about.heals, about.now]));
   check('which box this is can be told', about.model && about.sdk === sdk && about.ram > 1e8 && about.diskFree > 0 && ['shell', 'own', 'asking', 'none'].includes(about.wifiHand) && ['up', 'known', 'none'].includes(about.adb), JSON.stringify(about));
   check('and its last start and its other home screens', about.start?.way === 'hand' && about.start.came > 0 && about.homes?.some((h) => h.above && h.pkg !== PKG), JSON.stringify([about.start, about.homes]));
   check('with nothing of this home in it', !/\d+\.\d+\.\d+\.\d+|https?:|AndroidWifi|[0-9a-f]{16}/i.test(JSON.stringify(about)), JSON.stringify(about));
@@ -514,6 +555,8 @@ const socks = net.createServer((c) => {
   await sleep(1500); shot('film');
   await ask('key', { key: 'ok' }); const p2 = await until(async () => { const p = await playing(); return p?.paused && p; }, 5); check('OK stops it', p2, JSON.stringify(await playing())); await sleep(700); shot('film-paused');
   await ask('key', { key: 'right' }); await sleep(900); const p3 = await playing(); check('right goes on ten seconds', p3 && p2 && Math.abs(p3.at - p2.at - 10000) < 1500, `${p2?.at} → ${p3?.at}`);
+  const f1 = await nowOn(), f2 = await ask('now', { do: 'toggle', pkg: SELF }), f3 = await ask('now', { do: 'by', ms: -10000, pkg: PKG }), f4 = await until(async () => { const w = await nowOn(); return w && Math.abs(w.at - p2?.at) < 1500 && w; }, 5);
+  check('it is what is on now, with the same buttons', f1 && [f1.from, f1.pkg, f1.app, f1.title, f1.state, f1.can.join()].join('|') === `film|${PKG}|کاشی|The Film (2020)|paused|toggle,seek` && f1.length > 85000 && f2.status === 409 && f3.status === 200 && f4?.state === 'paused', JSON.stringify([f1, f2, f3, f4]));
   await ask('key', { key: 'down' }); await sleep(900); shot('film-menu'); await ask('key', { key: 'back' }); await sleep(500); check('its choices open and close', !!(await playing()));
   const english = p1 ? 1 - p1.sound : 0; await ask('player', { do: 'sound', n: english }); await ask('player', { do: 'sub', n: -1 }); await ask('player', { do: 'seek', to: 40000 }); await ask('key', { key: 'play' });
   const p4 = await until(async () => { const p = await playing(); return p && !p.paused && p.at > 40500 && p.at < 60000 && p; }, 15); check('the phone chooses sound, subtitle and place', p4 && p4.sound === english && p4.sub === -1, JSON.stringify(p4 || await playing()));
@@ -547,6 +590,7 @@ const socks = net.createServer((c) => {
     // with the remote alone: the folder, its first film, play
     for (const k of ['ok', 'ok', 'ok']) { await ask('key', { key: k }); await sleep(1800); }
     const p7 = await until(async () => { const p = await playing(); return p && p.at > 500 && p; }, 20); check('three times OK plays the first of a series', p7?.title === 'فصل ۱ قسمت ۲', JSON.stringify(p7) + (await screen()).text.slice(0, 300));
+    check('and that one has a next one', (await nowOn())?.can?.includes('next'), JSON.stringify(await nowOn()));
     await ask('player', { do: 'seek', to: 89000 }); await sleep(3500); shot('film-next'); await ask('key', { key: 'ok' }); check('and after it the next one', await until(async () => (await playing())?.title === 'فصل ۱ قسمت ۱۰', 15), JSON.stringify(await playing()));
     note(`the flash can be written to: ${flash?.write}`);
     if (flash?.write) {
@@ -623,12 +667,14 @@ const socks = net.createServer((c) => {
       const back = await turn('last'); check('and back to the one before', back.status === 200 && await on() === BBC, `${await on()} ${JSON.stringify(back)}`);
       const some = (await tv('channels?q=bbc')).channels.map((c) => c.id), sought = await tv('play', { id: some[8], in: '', q: 'bbc' }), after = await turn('next'), n3 = await on();
       check('after a search the next one is the next found', sought.status === 200 && after.status === 200 && some[9] && n3 === some[9], `${n3} ${JSON.stringify([sought, after, some])}`);
+      const l1 = await until(async () => { const w = await nowOn(); return w?.title && w; }, 10), l2 = await ask('now', { do: 'prev', pkg: LIVE }), n4 = await on();
+      check('it is what is on now, with the same buttons', l1 && [l1.from, l1.pkg, l1.app, l1.length, l1.can.join()].join('|') === `live|${LIVE}|کاشی لایو|0|toggle,next,prev` && l2.status === 200 && n4 === some[8], `${n4} ${JSON.stringify([l1, l2, some])}`);
       await tv('play', { id: BBC, in: 'fas', q: '' }); const runs = await until(async () => { const s = await tv('now'); return s.state === 'playing' && s; }, 20) || await tv('now'); shot('live-phone'); note(`the picture: ${runs.state} ${runs.said}`);
-      const halt = await turn('toggle'), held = await tv('now'); if (runs.state === 'stopped') note('there was nothing to pause'); else check('it is paused', halt.status === 200 && held.state === 'paused', JSON.stringify([halt, held]));
+      const halt = await turn('toggle'), held = await tv('now'); if (runs.state === 'stopped') note('there was nothing to pause'); else check('it is paused', halt.status === 200 && held.state === 'paused' && await until(async () => (await nowOn())?.state === 'paused', 10), JSON.stringify([halt, held, await nowOn()]));
       check('a favourite of the phone\'s is one on the TV', (await tv('fav', { id: BBC, on: true })).status === 200 && (await tv('now')).channel?.fav === true && (await tv('channels?in=favorites')).channels?.[0]?.id === BBC);
       const over = () => (/mCurrentFocus=Window\{(\w+)/.exec(sh('dumpsys window | grep mCurrentFocus')) || [])[1], picture = over(), rec = await turn('record'), asks1 = await until(() => over() && over() !== picture, 6); shot('live-record');
       const past = await turn('next'); check('its question about recording is on the TV, and gone with the next channel', rec.status === 200 && asks1 && past.status === 200 && await until(() => over() === picture, 6), `${JSON.stringify([rec, past])} ${picture} ${over()}`);
-      const stop = await turn('stop'), idle = await tv('now'); check('stop leads back to its list', stop.status === 200 && idle.open === true && idle.state === 'stopped' && idle.channel === null && liveOn(), JSON.stringify([stop, idle]));
+      const stop = await turn('stop'), idle = await tv('now'); check('stop leads back to its list', stop.status === 200 && idle.open === true && idle.state === 'stopped' && idle.channel === null && liveOn() && await until(async () => await nowOn() === null, 10), JSON.stringify([stop, idle, await nowOn()]));
       check('and then there is no next one', (await turn('next')).status === 409); await goesDown('the arrows move in it', `${PKG}/${LIVE}`);
       const pages = [await turn('guide'), await turn('settings'), await turn('recordings')]; check('its own pages open', pages.every((r) => r.status === 200) && await until(() => top().includes('RecordingsActivity'), 10), JSON.stringify(pages) + top());
       check('and a channel comes on over them', (await tv('play', { id: BBC, in: 'favorites', q: '' })).status === 200 && liveOn() && await on() === BBC, top());
@@ -721,12 +767,15 @@ const socks = net.createServer((c) => {
   const restart = async () => { quiet(() => sh('appops write-settings')); adb('reboot'); await sleep(5000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240); forward(); };
   const launcher = about.homes.find((h) => h.above).pkg, itsHome = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').match(new RegExp(launcher.replace(/\./g, '\\.') + '/[\\w.$]+'))?.[0];
   note(`the box's own: ${itsHome} ${quiet(() => sh('cmd package set-home-activity ' + itsHome))}`); if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
+  // two of its permissions are gone, as some boxes lose them. Whoever turns them off while it runs means it: only the start brings them back
+  await keyService(false); if (hears) sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); await sleep(25000);
+  check('what is turned off while it runs stays off', !await may('keys') && !await may('now'), JSON.stringify(await access()));
   await restart();
   check('after a restart the box answers by itself', await until(async () => (await state()).status === 200, 90));
   check('the chosen theme survived the restart', (await state()).theme === 8);
   const news = await until(async () => { const u = (await state()).update; return u.latest && u; }, 90); check('«بعداً» is good over a restart', news && news.ask === false, JSON.stringify((await state()).update));
   check('Kashi is in front, by its key service alone', await until(() => top().startsWith(PKG), 60), top());
-  check('the keys work', await until(async () => (await state()).keys, 40));
+  check('which was gone before it, and is back', await until(async () => (await state()).keys, 40));
   const began1 = await within(async () => { const a = (await ask('about', null, BOX, token, 40)).start; return a.told && a; }, 60); note('that start: ' + JSON.stringify(began1));
   check('and it knows how that start went', began1?.by === 'BOOT_COMPLETED' && began1.came > 0 && (sdk < 29 ? /^(keys|free)$/ : /^keys$/).test(began1.way), JSON.stringify([began1, (await state()).start]));
   if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`);
@@ -766,6 +815,7 @@ const socks = net.createServer((c) => {
     if (forgets) { const again = await setUpAll(BOX); if (again.status !== 200) fs.writeFileSync(path.join(shots, `${sdk}-log-2.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I'))); note(`set up again: ${again.status} ${again.error || ''}, ${asked ? 'asked on the TV' : 'no question on the TV'}`); await sleep(12000); await allowLine(60); }
     check('its own ADB line is back', await within(async () => (await state()).realKeys, 40), quiet(() => sh('logcat -d -s ShellKeys').slice(-300)));
   }
+  if (hears) check('what others play may be known again, too', await within(() => may('now'), 60), JSON.stringify(await access()) + quiet(() => sh('logcat -d -s Access ShellKeys').slice(-300)));
 
   await ask('key', { key: 'home' }); await tap(/کنترل با گوشی/); await tap(/^تنظیم وای‌فای$/);
   const seen1 = await within(async () => { const t = await bare(); return t.includes(HOME_NET) && t; }, 40); check('the TV lists them for its remote', seen1 && seen1.includes('وای‌فای خانه کدام است'), await bare()); shot('wifi-remote');
@@ -804,7 +854,9 @@ const socks = net.createServer((c) => {
   await ask('key', { key: 'home' });
 
   // ---- another one, with no key service: up to Android 9 any app may open its screen, later ones with the permission to be over others
-  await keyService(false);
+  // nor with what would put it back; Android writes that down ten seconds later
+  quiet(() => sh(`pm revoke ${PKG} android.permission.WRITE_SECURE_SETTINGS`)); await until(async () => (await state()).status === 200, 60);
+  await keyService(false); await sleep(11000);
   await restart();
   check('with no key service Kashi is in front after a restart, too', await within(() => top().startsWith(PKG), 150), top());
   const began2 = await within(async () => { const a = (await ask('about', null, BOX, token, 40)).start; return a.told && a; }, 60) || {}; note('that start: ' + JSON.stringify(began2)); shot('restart-over');
@@ -816,7 +868,7 @@ const socks = net.createServer((c) => {
 
   // ---- a box whose own launcher is an app like any other: one answer on the TV makes Kashi the home screen
   if (standin) {
-    const SELF = 'ir.kashi.standin'; adb('install', '-r', standin); sh(`am start -n ${SELF}/.Launcher`); await until(() => top().startsWith(SELF), 10);
+    adb('install', '-r', standin); sh(`am start -n ${SELF}/.Launcher`); await until(() => top().startsWith(SELF), 10);
     note('the other launcher: ' + [`pm disable-user --user 0 ${launcher}`, `cmd package set-home-activity ${SELF}/.Home`].map((c) => quiet(() => sh(c))).join(' '));
     await kashi(); const asksHome = async () => (await screen()).text.includes('کاشی صفحه‌ی اصلی این باکس باشد؟');
     check('there the TV asks whether Kashi is to be the home screen', await within(asksHome, 20), (await screen()).text + JSON.stringify((await ask('about', null, BOX, token, 40)).homes)); await sleep(1200); shot('ask-home');
