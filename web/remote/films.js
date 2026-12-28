@@ -75,8 +75,8 @@ function slid(at) {
 setInterval(() => { if (tab === 'films' && playing && !document.hidden) drawPlace(); }, 1000);
 /** One press on the player; the page shows it at once. [then]: how it is with that. */
 async function player(what, then) {
-  if (then && playing) { playing.at = playsAt(); heardAt = Date.now(); Object.assign(playing, then); drawPlaying(); }
-  await tell('player', what); refresh();
+  if (then && playing) { playing.at = playsAt(); heardAt = Date.now(); Object.assign(playing, then); drawPlaying(); if (on?.from === 'film') nowIs({ at: playing.at, state: playing.paused ? 'paused' : 'playing' }); }
+  await act('player', what); refresh();
 }
 $('playPause').onclick = () => player({ do: playing.paused ? 'play' : 'pause' }, { paused: !playing.paused });
 $('playBack').onclick = () => player({ do: 'by', ms: -10000 }, { at: Math.max(0, playsAt() - 10000) });
@@ -167,7 +167,7 @@ function choose(all, what) {
 }
 
 /* ---------- sending ---------- */
-/** One after another: { file, subs, keep, place } or { file, film }. It goes on under every other tab of this page, and only to the TV it was meant for. */
+/** One after another: { file, subs, keep, place } or { file, film }. It goes on under every other page here, and only to the TV it was meant for. */
 let jobs = [], sendingNow = false, screenLock = null;
 /** Those that were stopped here, or that the box could not take: they go on without being picked again. */
 const stopped = new Map();
@@ -241,7 +241,8 @@ $('sendStop').onclick = () => {
 };
 function drawSending() {
   const mine = jobs.filter((j) => j.token === token), j = mine[0];
-  $('sending').hidden = !j; $('filmsLabel').textContent = j && j.file.size ? number(Math.floor(j.got / j.file.size * 100)) + '٪' : 'فیلم';
+  $('sending').hidden = !j; $('sendBadge').hidden = !j?.file.size; drawWays();
+  $('sendBadge').textContent = j?.file.size ? number(Math.floor(j.got / j.file.size * 100)) + '٪' : ''; $('filmsLabel').textContent = 'فیلم ' + $('sendBadge').textContent;
   if (!j) return;
   $('sendName').textContent = j.file.name; refill($('sendMeter'), j.got / j.file.size);
   $('sendSaid').textContent = number(Math.floor(j.got / j.file.size * 100)) + '٪ از ' + size(j.file.size) + (j.lost ? '، منتظر وصل شدن به تلویزیون' : j.rate ? '، حدود ' + about((j.file.size - j.got) / j.rate * 1000) + ' مانده' : '');
@@ -265,11 +266,10 @@ async function loadFilms() {
   if (lookAgain) { lookAgain = false; loadFilms(); }
 }
 /** Each time the box told how it is (refresh() in app.js). */
-function sawFilms() {
-  $('filmsTab').hidden = !hasFilms();
-  if (!hasFilms()) { if (tab === 'films') go('home'); return; }
+function sawFilms(asked) {
   if (tab !== 'films') return;
-  sawPlaying(state.films.playing); drawFilmsTile();
+  if (!acting && asked === acts) sawPlaying(state.films.playing);
+  drawFilmsTile();
   if (!films || films.n !== state.films.n || films.films.some((f) => f.state === 'coming' || (f.state === 'waiting' && f.from === 'link'))) loadFilms();
 }
 /** The app goes over to another box. */

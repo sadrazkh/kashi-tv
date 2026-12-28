@@ -42,12 +42,21 @@
     </div>
   </header>
 
+  <header id="top" hidden>
+    <button id="topBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg>برگشت</button>
+    <h1 id="topName" tabindex="-1"></h1>
+  </header>
+
   <main id="home" class="screen">
     <section id="newer" class="need" role="status" hidden>
       <p id="newerText"></p>
       <div id="newerKeys"><button id="newerYes" class="small">نصب کن</button><button id="newerNo" class="small">بعداً</button></div>
     </section>
     <div id="tiles"></div>
+    <div id="ways" hidden>
+      <button id="liveWay"><img src="symbol-8.png" alt="">زنده</button>
+      <button id="filmsWay"><img src="symbol-7.png" alt=""><span id="filmsLabel">فیلم</span></button>
+    </div>
     <form id="ytForm" class="line">
       <input id="yt" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search">
       <button aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17l5 5M18.5 10.5a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/></svg></button>
@@ -140,7 +149,7 @@
   <main id="films" class="screen" hidden>
     <section id="playing" hidden>
       <div><h2 id="playTitle" dir="auto"></h2><span id="playSaid" class="hint" role="status"></span></div>
-      <div id="playLine" dir="ltr"><span id="playAt"></span><input id="playSlide" type="range" min="0" step="1000" aria-label="کجای فیلم"><span id="playLeft"></span></div>
+      <div id="playLine" dir="ltr"><span id="playAt"></span><input id="playSlide" class="slide" type="range" min="0" step="1000" aria-label="کجای فیلم"><span id="playLeft"></span></div>
       <div id="playKeys" dir="ltr">
         <button id="playBack" aria-label="ده ثانیه عقب"><b>−۱۰</b>ثانیه</button>
         <button id="playPause" dir="rtl"></button>
@@ -209,10 +218,31 @@
     </section>
   </main>
 
-  <main id="more" class="screen" hidden>
+  <main id="more" class="screen page" hidden>
     <section id="setup"></section>
+    <div class="rows">
+      <button data-page="sayPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5"/></svg><span><b>پیام و یادآور</b><small>و باز کردن لینک روی تلویزیون</small></span></button>
+      <button data-page="photosPage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 4 5"/></svg><span><b>عکس‌ها</b><small>عکس‌های خانواده روی تلویزیون</small></span></button>
+      <button data-page="vpnPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.500 7.800-8 9-4.500-1.200-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5"/></svg><span><b>فیلترشکن</b><small id="vpnNow"></small></span></button>
+    </div>
+    <div class="rows">
+      <button data-page="accessPage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.500"/><path d="M11.500 12 20 3.500M16 7.500l3 3"/></svg><span><b>دسترسی‌ها</b><small id="accessNow"></small></span></button>
+      <button data-page="netPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.500h.01M8.500 15.800a5 5 0 0 1 7 0M5.200 12.200a9.700 9.700 0 0 1 13.600 0M2 8.700a14.300 14.300 0 0 1 20 0"/></svg><span><b>وای‌فای و ساعت</b><small><span id="wifiNow"></span><span id="clockNow"></span></small></span></button>
+      <button data-page="appsPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.500 14v7M14 17.500h7"/></svg><span><b>برنامه‌ها و نصب</b><small>کاشی‌های تلویزیون و برنامه‌ی تازه</small></span></button>
+      <button data-page="themePage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.300-2.500-1-1.500 0-3 1.700-3h2.500A3.500 3.500 0 0 0 21 12c0-5-4-9-9-9z"/><path d="M7.500 12h.1M9.500 7.800h.1M14.500 7.800h.1"/></svg><span><b>ظاهر</b><small id="themeName"></small></span></button>
+    </div>
+    <div class="rows">
+      <button data-page="phonesPage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2" width="11" height="20" rx="2"/><path d="M8 18.500h3M18 8.500a5 5 0 0 1 0 7M20.500 6a9 9 0 0 1 0 12"/></svg><span><b>گوشی‌ها و راه دور</b><small id="awayNow"></small></span></button>
+      <button data-page="aboutPage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500h.1"/></svg><span><b>درباره و خروج</b><small id="version"></small></span></button>
+    </div>
     <section>
-      <h2>پیام و یادآور</h2>
+      <button id="hideMore" class="small">پنهان کردن تنظیمات روی این گوشی</button>
+      <p class="hint">فقط همین گوشی ساده‌تر می‌شود. دکمه‌ی برگرداندنش پایین صفحه‌ی «خانه» است.</p>
+    </section>
+  </main>
+
+  <main id="sayPage" class="screen page" hidden>
+    <section>
       <form id="sayForm" novalidate>
         <input id="say" maxlength="300" aria-label="چه روی تلویزیون بیاید؟" placeholder="مثلاً: قرصت را خوردی؟" enterkeyhint="send" autocomplete="off">
         <button id="sayNow" class="main">همین حالا بفرست</button>
@@ -229,43 +259,57 @@
       <ul id="reminders"></ul>
     </section>
     <section>
-      <div class="row"><div><h2>فیلترشکن</h2><span id="vpnText"></span></div><button id="vpnSwitch" class="switch" role="switch" aria-label="فیلترشکن"></button></div>
-      <details id="vpnMore">
-        <summary>کانفیگ فیلترشکن</summary>
-        <form id="importForm" class="line">
-          <label for="config">اضافه کردن کانفیگ یا لینک اشتراک</label>
-          <input id="config" dir="ltr" autocomplete="off" placeholder="vless://…  https://…">
-          <button>بفرست</button>
-        </form>
-        <button id="vpnScreen" class="small">تنظیمات کامل فیلترشکن روی تلویزیون</button>
-      </details>
-    </section>
-    <details>
-      <summary>عکس‌های خانواده</summary>
-      <div class="row"><button id="photosTile" class="small">روی صفحه</button><button id="photosShow" class="small">نشان بده</button></div>
-      <label for="photoFiles">فرستادن عکس از این گوشی</label>
-      <input id="photoFiles" type="file" accept="image/*" multiple>
-      <div id="photos"></div>
-    </details>
-    <details>
-      <summary>باز کردن لینک روی تلویزیون</summary>
+      <h2>باز کردن لینک روی تلویزیون</h2>
       <form id="linkForm" class="line">
         <input id="link" type="url" dir="ltr" aria-label="لینک" placeholder="https://…">
         <button>باز کن</button>
       </form>
-    </details>
-    <details>
-      <summary>برنامه‌ها و کاشی‌ها</summary>
-      <p class="hint">«روی صفحه» کاشی بزرگ می‌سازد، حداکثر ۵ تا. «بدون فیلترشکن» برای برنامه‌های ایرانی است.</p>
-      <ul id="apps"></ul>
-    </details>
-    <details id="themePicker" hidden>
-      <summary>تم تلویزیون و گوشی <span id="themeName" class="now"></span></summary>
-      <p class="hint">تم را انتخاب کن تا روی تلویزیون و همهٔ گوشی‌های متصل عوض شود.</p>
-      <div id="themes" role="group" aria-label="انتخاب تم"></div>
-    </details>
-    <details id="wifi" hidden>
-      <summary>وای‌فای تلویزیون <span id="wifiNow" class="now"></span></summary>
+    </section>
+  </main>
+
+  <main id="photosPage" class="screen page" hidden>
+    <section>
+      <div class="row"><button id="photosTile" class="small">روی صفحه</button><button id="photosShow" class="small">نشان بده</button></div>
+      <label for="photoFiles">فرستادن عکس از این گوشی</label>
+      <input id="photoFiles" type="file" accept="image/*" multiple>
+      <div id="photos"></div>
+    </section>
+  </main>
+
+  <main id="vpnPage" class="screen page" hidden>
+    <section>
+      <div class="row"><div><h2>فیلترشکن</h2><span id="vpnText"></span></div><button id="vpnSwitch" class="switch" role="switch" aria-label="فیلترشکن"></button></div>
+    </section>
+    <section>
+      <form id="importForm" class="line">
+        <label for="config">اضافه کردن کانفیگ یا لینک اشتراک</label>
+        <input id="config" dir="ltr" autocomplete="off" placeholder="vless://…  https://…">
+        <button>بفرست</button>
+      </form>
+      <button id="vpnScreen" class="small">تنظیمات کامل فیلترشکن روی تلویزیون</button>
+    </section>
+  </main>
+
+  <main id="accessPage" class="screen page" hidden>
+    <p id="accessSaid" class="hint" role="status"></p>
+    <p id="accessAll" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>همه داده شده. کاری نمانده.</p>
+    <ol id="steps" hidden>
+      <li><h2><bdi>Developer options</bdi></h2>
+        <div><p>دکمه را بزن. روی تلویزیون برو روی «<bdi>Build number</bdi>» (شماره‌ی ساخت) و <b>هفت بار</b> <bdi>OK</bdi> را بزن.</p><button class="main" data-setup="dev">باز کردن روی تلویزیون</button></div></li>
+      <li><h2><bdi>USB debugging</bdi></h2>
+        <div><p>دکمه را بزن. روی تلویزیون برو روی «<bdi>USB debugging</bdi>» و <bdi>OK</bdi> را بزن. اگر پرسید، باز هم <bdi>OK</bdi>. اگر «<bdi>Network debugging</bdi>» هم بود، آن را هم روشن کن.</p><button class="main" data-setup="usb">باز کردن روی تلویزیون</button></div></li>
+      <li><h2>همه با یک «<bdi>Allow</bdi>»</h2>
+        <div><p>دکمه را بزن. <span id="giveAsk">تلویزیون یک سؤال می‌پرسد: اول تیک «<bdi>Always allow</bdi>»، بعد «<bdi>Allow</bdi>». </span>تا یک دقیقه صبر کن.</p><button id="giveAll" class="main">همه را بده</button></div></li>
+    </ol>
+    <section id="each" hidden>
+      <h2>تک‌تک</h2>
+      <ul id="accessList"></ul>
+    </section>
+  </main>
+
+  <main id="netPage" class="screen page" hidden>
+    <section id="wifi" hidden>
+      <h2>وای‌فای تلویزیون</h2>
       <fieldset id="wifiAll">
         <p id="wifiSaid" class="hint" role="status"></p>
         <ul id="nets"></ul>
@@ -278,23 +322,55 @@
           <button id="wifiLater" class="small">یک وای‌فای برای بعد</button>
         </div>
       </fieldset>
-    </details>
-    <details id="clock" hidden>
-      <summary>ساعت تلویزیون <span id="clockNow" class="now"></span></summary>
+    </section>
+    <section id="clock" hidden>
+      <h2>ساعت تلویزیون</h2>
       <p><b id="clockTime"></b> <span id="clockDay"></span></p>
       <p id="clockSaid" class="hint" role="status"></p>
       <button id="clockSame" class="small">با ساعت این گوشی یکی کن</button>
       <label>تلویزیون به وقت کدام شهر باشد؟<select id="clockZone"></select></label>
       <button id="clockByHand" class="small">تنظیم دستی روی تلویزیون</button>
-    </details>
-    <details>
-      <summary>گوشی‌های وصل‌شده</summary>
+    </section>
+  </main>
+
+  <main id="appsPage" class="screen page" hidden>
+    <section>
+      <h2>نصب برنامه</h2>
+      <p id="installSaid" class="need" role="status" hidden></p>
+      <div id="fromPhone">
+        <label for="apk">فایل APK از همین گوشی</label>
+        <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive">
+      </div>
+      <form id="installForm" class="line">
+        <label for="apkUrl">یا نشانی مستقیم فایل APK</label>
+        <input id="apkUrl" type="url" dir="ltr" placeholder="https://….apk">
+        <button>نصب کن</button>
+      </form>
+      <p class="hint">اگر تلویزیون پرسید، آنجا «نصب» را بزن.</p>
+    </section>
+    <section>
+      <h2>برنامه‌های تلویزیون</h2>
+      <p class="hint">«روی صفحه» کاشی بزرگ می‌سازد، حداکثر ۵ تا. «بدون فیلترشکن» برای برنامه‌های ایرانی است.</p>
+      <ul id="apps"></ul>
+    </section>
+  </main>
+
+  <main id="themePage" class="screen page" hidden>
+    <section id="themePicker">
+      <p class="hint">تم را انتخاب کن تا روی تلویزیون و همهٔ گوشی‌های متصل عوض شود.</p>
+      <div id="themes" role="group" aria-label="انتخاب تم"></div>
+    </section>
+  </main>
+
+  <main id="phonesPage" class="screen page" hidden>
+    <section>
+      <h2>گوشی‌های وصل‌شده</h2>
       <ul id="devices"></ul>
       <button id="invite" class="small">دعوت گوشی دیگر</button>
       <p id="inviteText" class="hint"></p>
-    </details>
-    <details>
-      <summary>از شهر دیگر <span id="awayNow" class="now"></span></summary>
+    </section>
+    <section>
+      <h2>از شهر دیگر</h2>
       <p id="awayText" class="hint"></p>
       <p id="awayVersion" class="hint" hidden></p>
       <form id="awayForm" novalidate>
@@ -317,67 +393,83 @@
         </form>
         <ul id="links"></ul>
       </div>
-    </details>
-    <details>
-      <summary>نصب برنامه</summary>
-      <p id="installSaid" class="need" role="status" hidden></p>
-      <div id="fromPhone">
-        <label for="apk">فایل APK از همین گوشی</label>
-        <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive">
-      </div>
-      <form id="installForm" class="line">
-        <label for="apkUrl">یا نشانی مستقیم فایل APK</label>
-        <input id="apkUrl" type="url" dir="ltr" placeholder="https://….apk">
-        <button>نصب کن</button>
-      </form>
-      <p class="hint">اگر تلویزیون پرسید، آنجا «نصب» را بزن.</p>
-    </details>
-    <details id="versions">
-      <summary>نسخه و به‌روزرسانی <span id="version" class="now"></span></summary>
+    </section>
+  </main>
+
+  <main id="aboutPage" class="screen page" hidden>
+    <section id="versions">
+      <h2>نسخه و به‌روزرسانی</h2>
       <p id="partsText" class="hint"></p>
       <p id="newsText" class="need" role="status" hidden></p>
       <div class="row"><span id="latest"></span><button id="update" class="small">به‌روزرسانی کاشی</button></div>
       <div id="autoRow" class="row" hidden><span id="autoText">اگر کسی جواب نداد، شب خودش نصب شود</span><button id="autoUpdate" class="switch" role="switch" aria-labelledby="autoText"></button></div>
-    </details>
+    </section>
     <details id="about" hidden>
       <summary>درباره‌ی این باکس</summary>
       <dl id="aboutList"></dl>
       <button id="aboutCopy" class="small" disabled>کپی گزارش</button>
       <p class="hint">برای پیدا کردن ایراد بفرستش. اسم و رمز وای‌فای، نشانی، لینک و کلیدی در آن نیست.</p>
     </details>
-    <details id="leaving">
-      <summary>خروج از کاشی</summary>
+    <section id="leaving">
+      <h2>خروج از کاشی</h2>
       <p class="hint">کاشی پاک نمی‌شود. با دکمه‌ی «خانه»، یا خاموش و روشن شدن باکس، برمی‌گردد.</p>
       <button id="leave" class="small">رفتن به صفحه‌ی خود باکس</button>
       <button id="tvSettings" class="small">باز کردن تنظیمات تلویزیون</button>
       <button id="remove" class="small">حذف کاشی از باکس</button>
-    </details>
-    <section>
-      <button id="hideMore" class="small">پنهان کردن تنظیمات روی این گوشی</button>
-      <p class="hint">فقط همین گوشی ساده‌تر می‌شود. دکمه‌ی برگرداندنش پایین صفحه‌ی «برنامه‌ها» است.</p>
     </section>
   </main>
 
   <div id="strip">
+    <button id="nowOpen" aria-haspopup="dialog" hidden><b id="nowTitle"></b><small id="nowApp"></small></button>
     <div id="volume" dir="ltr">
       <button data-key="voldown" data-repeat aria-label="صدا کم">−</button>
-      <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19.2 5q7 7 0 14"/></svg>صدا</span>
+      <button id="loud" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19.2 5q7 7 0 14"/></svg>صدا</button>
       <button data-key="volup" data-repeat aria-label="صدا زیاد">+</button>
     </div>
-    <button data-key="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 8-11 8zM18 4v16h1V4z" fill="currentColor"/></svg>پخش</button>
+    <button id="nowKey" data-key="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 8-11 8zM18 4v16h1V4z" fill="currentColor"/></svg>پخش</button>
+    <button id="nowToggle" class="toggle" hidden></button>
     <button data-key="home" class="go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 10.5 11 3q1-1 2 0l8.5 7.5M5 9v10a2 2 0 0 0 2 2h3v-7h4v7h3a2 2 0 0 0 2-2V9"/></svg>خانه</button>
   </div>
   <nav>
-    <button data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>برنامه‌ها</button>
+    <button data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>خانه<i id="sendBadge" hidden></i></button>
     <button data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M10 15h4M10 18h1"/></svg>کنترل</button>
-    <button data-tab="channels" id="channelsTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7.500" width="19" height="13" rx="2.500"/><path d="M7.500 2.500 12 7.500l4.500-5"/><circle cx="12" cy="14" r="2" fill="currentColor"/></svg>زنده</button>
-    <button data-tab="films" id="filmsTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9.5" width="18" height="11.5" rx="2"/><path d="M3.4 7.8 19.6 3.500M8.5 3.500l2.2 2.300M13.3 2.300l2.2 2.300M10.3 12.800v5l4.2-2.500z"/></svg><span id="filmsLabel">فیلم</span></button>
-    <button data-tab="more" id="moreTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7H3M21 7h-9M3 17h9M19 17h2"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>تنظیمات</button>
+    <button data-tab="more" id="moreTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7H3M21 7h-9M3 17h9M19 17h2"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>بیشتر</button>
   </nav>
+
+  <div id="large" hidden>
+    <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1">
+      <button id="sheetShut" aria-label="بستن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
+      <div id="sheetHead">
+        <img id="sheetIcon" alt="">
+        <div><span id="sheetApp"></span><h2 id="sheetTitle"></h2><span id="sheetBy"></span></div>
+      </div>
+      <div id="sheetPart">
+        <div id="sheetLine" dir="ltr"><span id="sheetAt"></span><input id="sheetSlide" class="slide" type="range" min="0" step="1000" aria-label="کجای آن"><span id="sheetLeft"></span></div>
+        <div id="sheetKeys">
+          <button id="sheetPrev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.500l7.500 7.500L9 19.500" stroke-width="3"/></svg>قبلی</button>
+          <button id="sheetBack" aria-label="ده ثانیه عقب"><b>−۱۰</b>ثانیه</button>
+          <button id="sheetToggle" class="toggle"></button>
+          <button id="sheetKey" data-key="play" class="toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 8-11 8zM18 4v16h1V4z" fill="currentColor"/></svg>پخش</button>
+          <button id="sheetOn" aria-label="ده ثانیه جلو"><b>+۱۰</b>ثانیه</button>
+          <button id="sheetNext"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.500L7.500 12l7.500 7.500" stroke-width="3"/></svg>بعدی</button>
+        </div>
+        <div id="sheetSound" dir="ltr">
+          <button data-key="voldown" data-repeat aria-label="صدا کم">−</button>
+          <span aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19.2 5q7 7 0 14"/></svg>صدا</span>
+          <button data-key="volup" data-repeat aria-label="صدا زیاد">+</button>
+          <button id="sheetMute" dir="rtl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16.500 9.500l5 5M21.500 9.500l-5 5"/></svg>بی‌صدا</button>
+        </div>
+      </div>
+      <button id="sheetWay" class="small"></button>
+      <div id="sheetBlind" class="need"><p>اگر برنامه‌ای دارد پخش می‌کند، شاید کاشی هنوز اجازه ندارد آن را ببیند.</p><button id="sheetAccess" class="small">دسترسی‌ها</button></div>
+    </section>
+  </div>
 </div>
 <div id="toast" role="alert" hidden></div>
 <script src="app.js"></script>
 <script src="films.js"></script>
+<script src="now.js"></script>
 <script src="live.js"></script>
+<script src="access.js"></script>
 </body>
 </html>

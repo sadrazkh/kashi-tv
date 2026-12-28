@@ -68,7 +68,7 @@ async function act(path, body, done) {
 function command(what, then) {
   if (acting > 1) return;                                // as press(): a slow line must not go on after the finger is gone
   navigator.vibrate?.(12); onItsWayThere = false;
-  Object.assign(air, then); drawAir();
+  Object.assign(air, then); drawAir(); if (on?.from === 'live') nowIs({ state: air.state });
   act('live/do', { what });
 }
 /** Puts it on the TV, out of this list: the next one and the one before are its neighbours there. */
@@ -81,7 +81,7 @@ async function tune(c, list) {
   if (tuned !== mine || !onItsWayThere) return;          // something else was pressed meanwhile
   onItsWayThere = false; acts++;
   if (wrong) { toast(wrong); air = was; drawAir(); }
-  askSoon();
+  askSoon(); refresh();
 }
 $('airPrev').onclick = () => command('prev', { state: 'loading', said: 'شبکه‌ی قبلی…' });
 $('airNext').onclick = () => command('next', { state: 'loading', said: 'شبکه‌ی بعدی…' });
@@ -159,15 +159,13 @@ async function loadLive() {
 }
 /** Each time the box told how it is (refresh() in app.js). */
 function sawLive() {
-  $('channelsTab').hidden = !hasLive();
   if (tab !== 'channels') return;
-  if (!hasLive()) return go('home');
   if (!groups && !refused) loadLive(); else watchLive();
 }
 /** The app goes over to another box. */
 function otherLive() {
   air = tuned = groups = listed = null; onItsWayThere = gathering = refused = anyFav = false; acts++; words = inGroup = ''; strips.clear(); showGuide(null);
-  $('channelFind').value = ''; $('channelsTab').hidden = !hasLive(); $('airLogo').dataset.id = '';
+  $('channelFind').value = ''; $('airLogo').dataset.id = '';
   for (const id of ['groups', 'channelList']) $(id).replaceChildren();
   sayList(''); drawAir();
 }
@@ -184,7 +182,9 @@ function markGroups(behavior) {
   const at = where();
   for (const b of $('groups').children) { b.setAttribute('aria-pressed', String(b.dataset.id === at)); b.hidden = b.dataset.id === 'favorites' && !anyFav; }
   $('country').value = at.startsWith('country:') ? at.slice(8) : ''; $('country').classList.toggle('chosen', !!$('country').value);
-  $('groups').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
+  // along its own line only: the page itself stays where it is
+  const b = $('groups').querySelector('[aria-pressed=true]')?.getBoundingClientRect(), g = $('groups').getBoundingClientRect();
+  if (b) $('groups').scrollBy({ left: Math.min(0, b.left - g.left - 48) || Math.max(0, b.right - g.right + 48), behavior });
 }
 function pickGroup(id) {
   if (words) inGroup = id; else { group = id; localStorage.setItem('kashi-group', id); }
@@ -247,13 +247,15 @@ function addRows(channels, more) {
   for (const c of fresh) strips.set(c.id, strip(c, l));
   $('channelList').append(...fresh.map((c) => strips.get(c.id).node));
   l.from += channels.length; l.more = more && !!channels.length;
-  if (l.more) moreAt([...$('channelList').children].slice(-8)[0], l);
+  if (l.more) for (const n of [-8, -1]) moreAt([...$('channelList').children].slice(n)[0], l);
 }
-/** The next part of the list, before the finger is at its end. */
+/** The next part of the list, before the finger is at its end; or there, where one jump went past that row. */
 const moreAt = (row, l) => whenSeen(row, async () => {
-  if (l !== listed) return;
+  if (l !== listed || l.asks) return;
+  l.asks = true;
   try { const r = await ask(listPath(l, l.from), null, 30); if (l === listed) addRows(r.channels, r.more); }
   catch { await nap(2000); if (l === listed) moreAt($('channelList').lastChild, l); }
+  l.asks = false;
 });
 
 /** One channel. Its row stays as it is while the words on it change. */
@@ -292,6 +294,5 @@ function nextLogo() {
   }
 }
 
-// a second press on the tab goes up to what is on. And back after a while, the channels show other programmes.
-$('channelsTab').onclick = () => { if (tab === 'channels') $('channels').scrollTo({ top: 0, behavior: 'smooth' }); };
+// back after a while, the channels show other programmes
 document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'channels' && groups && Date.now() - listedAt > 6e5) fill(); });
