@@ -214,6 +214,25 @@ class ApiTest {
             override fun act(what: String): String? = null.also { asked += "live $what" }
             override fun favourite(id: String, on: Boolean): String? = null.also { asked += "fav $id $on" }
         }
+        override val youtube = object : YouTube {
+            override fun all() = JSONObject().put("key", false)
+            override fun search(q: String) = (if (q == "no") JSONObject().put("error", "نه").put("tv", true) else JSONObject().put("videos", JSONArray())).also { asked += "search $q" }
+            override fun channel(id: String) = JSONObject().put("id", id)
+            override fun picture(id: String) = if (id == "x") byteArrayOf(1, 2, 3) else null
+            override fun play(id: String): String? = (if (id == "gone") "نیست" else null).also { asked += "watch $id" }
+            override fun mine(id: String, name: String, on: Boolean) = JSONObject().put("id", id).also { asked += "mine $id $name $on" }
+            override fun mine(url: String) = JSONObject().put("id", "x").also { asked += "mine $url" }
+            override fun key(key: String): String? = (if (key == "bad") "نه" else null).also { asked += "key set" }
+        }
+        override val servers = object : Servers {
+            override fun now() = JSONObject().put("on", true)
+            override fun list() = JSONObject().put("n", 1)
+            override fun choose(id: String): String? = (if (id == "gone") "نیست" else null).also { asked += "choose $id" }
+            override fun fastest(): String? = null.also { asked += "fastest" }
+            override fun add(text: String, from: String) = (if (text == "no") JSONObject().put("error", "نه") else JSONObject().put("added", 1)).also { asked += "add $text by $from" }
+            override fun refresh(sub: String): String? = null.also { asked += "refresh $sub" }
+            override fun remove(id: String, sub: String): String? = null.also { asked += "drop $id$sub" }
+        }
     }
     private var vpnWorks = true
     private var tvFree = true
@@ -224,6 +243,25 @@ class ApiTest {
         api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
     private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
+
+    @Test fun youTubeAndTheServers() {
+        val me = phone("صدرا")
+        fun get(path: String, vararg q: Pair<String, String>, token: String? = me) = api.handle("GET", path, mapOf(*q), token, ByteArray(0))
+        for (p in listOf("youtube", "youtube/search", "youtube/channel", "youtube/picture", "vpn", "vpn/servers")) assertEquals(p, 401, get("/api/$p", token = null).status)
+        for (p in listOf("youtube/play", "youtube/channels", "youtube/key", "vpn/choose", "vpn/fastest", "vpn/add", "vpn/refresh", "vpn/remove")) assertEquals(p, 401, post("/api/$p", null))
+        val s = JSONObject(String(get("/api/state").body)); assertEquals(1, s.getInt("youtube")); assertEquals(1, s.getInt("servers"))
+        assertEquals(400, get("/api/youtube/search", "q" to "  ").status); assertEquals(200, get("/api/youtube/search", "q" to " مرضیه ").status); assertEquals("search مرضیه", asked.last())
+        val no = get("/api/youtube/search", "q" to "no"); assertEquals(409, no.status); assertTrue(JSONObject(String(no.body)).getBoolean("tv"))
+        assertEquals("image/jpeg", get("/api/youtube/picture", "id" to "x").type); assertEquals(404, get("/api/youtube/picture").status)
+        assertEquals(200, post("/api/youtube/play", me, "id" to "x")); assertEquals(409, post("/api/youtube/play", me, "id" to "gone"))
+        assertEquals(200, post("/api/youtube/channels", me, "id" to "UC1", "name" to "گوگوش", "on" to true)); assertEquals("mine UC1 گوگوش true", asked.last())
+        assertEquals(200, post("/api/youtube/channels", me, "url" to " @x ")); assertEquals("mine @x", asked.last())
+        assertEquals(409, post("/api/youtube/key", me, "key" to "bad"))
+        assertEquals(400, post("/api/vpn/choose", me)); assertEquals(200, post("/api/vpn/choose", me, "id" to "s1")); assertEquals("choose s1", asked.last()); assertEquals(409, post("/api/vpn/choose", me, "id" to "gone"))
+        assertEquals(400, post("/api/vpn/add", me, "text" to " ")); assertEquals(409, post("/api/vpn/add", me, "text" to "no")); assertEquals(200, post("/api/vpn/add", me, "text" to "vless://a")); assertEquals("add vless://a by صدرا", asked.last())
+        assertEquals(400, post("/api/vpn/remove", me)); assertEquals(400, post("/api/vpn/remove", me, "id" to "a", "sub" to "b")); assertEquals(200, post("/api/vpn/remove", me, "sub" to "b")); assertEquals("drop b", asked.last())
+        assertEquals(400, post("/api/vpn/refresh", me)); assertEquals(200, post("/api/vpn/fastest", me))
+    }
 
     @Test fun theLiveTV() {
         val me = phone("صدرا")

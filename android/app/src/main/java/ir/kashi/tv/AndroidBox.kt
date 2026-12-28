@@ -533,6 +533,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override val films: Shelf get() = parts.cinema
     override val live = LiveTv(ctx) { openApp(LiveWay.PKG) }
+    override val youtube = Tube(ctx, ::openLink)
+    override val servers = VpnServers(ctx, parts)
 
     private val onTv = OnTv(ctx, parts, live, ::nameOf)
     override fun now(what: String, ms: Long, pkg: String): String? = onTv.act(what, ms, pkg)

@@ -70,6 +70,8 @@ interface Box {
     fun forgetWifi(ssid: String): String?
     val films: Shelf
     val live: Live
+    val youtube: YouTube
+    val servers: Servers
 }
 
 /** The films and files of the box (docs/api.md). An object with "error" in it says what is in the way, as a String does. */
@@ -108,6 +110,35 @@ interface Live {
     fun favourite(id: String, on: Boolean): String?
 }
 
+/** YouTube on the phones (docs/api.md). The box asks for all of it. "error" in an answer, or a String: what is in the way. */
+interface YouTube {
+    fun all(): JSONObject
+    /** Up to 25 seconds. */
+    fun search(q: String): JSONObject
+    fun channel(id: String): JSONObject
+    fun picture(id: String): ByteArray?
+    fun play(id: String): String?
+    fun mine(id: String, name: String, on: Boolean): JSONObject
+    /** The channel an address, or an @name, is of. */
+    fun mine(url: String): JSONObject
+    /** Tried before it is kept; empty: none from now on. */
+    fun key(key: String): String?
+}
+
+/** The VPN's servers for the phones (docs/api.md): no address, link or key of one is in an answer. "error" in one, or a String: what is in the way. */
+interface Servers {
+    fun now(): JSONObject
+    fun list(): JSONObject
+    /** Begins it; now() tells how it goes. */
+    fun choose(id: String): String?
+    fun fastest(): String?
+    /** With no question on the TV; [from]: the phone, for the word about it there. */
+    fun add(text: String, from: String): JSONObject
+    fun refresh(sub: String): String?
+    /** One of the two. */
+    fun remove(id: String, sub: String): String?
+}
+
 /**
  * The phones' requests (docs/api.md). Plain HTTP and JSON with nothing Android in it: the web server
  * brings them from the home network and Away from the relay, and the JVM tests reach it directly.
@@ -137,7 +168,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())).put("live", 1))
+            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())).put("live", 1).put("youtube", 1).put("servers", 1))
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, "آیکون پیدا نشد")
             "POST /api/key" -> {
@@ -182,6 +213,26 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/vpn" -> unless(box.vpn(o.optBoolean("on")))
             "POST /api/vpn/import" -> done(box.vpnImport(o.optString("text").trim()), "این لینک کانفیگ نیست")
             "POST /api/vpn/bypass" -> { box.vpnBypass(o.optString("pkg"), o.optBoolean("bypass")); ok() }
+            "GET /api/vpn" -> json(box.servers.now())
+            "GET /api/vpn/servers" -> json(box.servers.list())
+            "POST /api/vpn/choose" -> if (o.optString("id").isEmpty()) error(400, "درخواست خوانا نبود") else unless(box.servers.choose(o.optString("id")))
+            "POST /api/vpn/fastest" -> unless(box.servers.fastest())
+            "POST /api/vpn/add" -> {
+                val text = o.optString("text").trim()
+                if (text.isEmpty() || text.length > 200_000) error(400, "این لینک کانفیگ نیست") else unlessError(box.servers.add(text, me.name))
+            }
+            "POST /api/vpn/refresh" -> if (o.optString("sub").isEmpty()) error(400, "درخواست خوانا نبود") else unless(box.servers.refresh(o.optString("sub")))
+            "POST /api/vpn/remove" -> {
+                val id = o.optString("id"); val sub = o.optString("sub")
+                if (id.isEmpty() == sub.isEmpty()) error(400, "درخواست خوانا نبود") else unless(box.servers.remove(id, sub))
+            }
+            "GET /api/youtube" -> json(box.youtube.all())
+            "GET /api/youtube/search" -> (query["q"] ?: "").trim().take(100).let { if (it.isEmpty()) error(400, "چیزی ننوشته‌ای") else unlessError(box.youtube.search(it)) }
+            "GET /api/youtube/channel" -> unlessError(box.youtube.channel(query["id"] ?: ""))
+            "GET /api/youtube/picture" -> box.youtube.picture(query["id"] ?: "")?.let { Reply(200, "image/jpeg", it) } ?: error(404, "تصویر ندارد")
+            "POST /api/youtube/play" -> unless(box.youtube.play(o.optString("id")))
+            "POST /api/youtube/channels" -> unlessError(if (o.has("url")) box.youtube.mine(o.optString("url").trim()) else box.youtube.mine(o.optString("id"), o.optString("name").trim().take(100), o.optBoolean("on")))
+            "POST /api/youtube/key" -> unless(box.youtube.key(o.optString("key").trim()))
             "POST /api/theme" -> {
                 val n = o.opt("theme") as? Number
                 if (n == null || n.toInt() !in THEMES || n.toDouble() != n.toInt().toDouble()) error(400, "شماره‌ی تم باید عددی صحیح بین ۱ و ۹ باشد")

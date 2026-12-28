@@ -892,7 +892,7 @@ const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => lo
 const LEAVES = { keys: () => writing(false), netPage: () => leaveWifi() };
 /** What can lie over a page: the picture on the whole phone, and what now.js and the app (shell.js) add. */
 const OVER = { full: (on) => grow(on) }, lies = new Set();
-const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'accessPage' ? settings() && knowsAccess() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
+const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'accessPage' ? settings() && knowsAccess() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
 const rowOf = (page) => document.querySelector(`#more [data-page="${page}"]`);
 
 /**
@@ -923,7 +923,7 @@ function turn(anew) {
   for (const m of document.querySelectorAll('#app > main')) m.hidden = m.id !== tab;
   const under = trail.filter((p) => TABS.includes(p)).pop();
   for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === under);
-  $('top').hidden = TABS.includes(tab); $('topName').textContent = { films: 'فیلم', channels: 'زنده' }[tab] || rowOf(tab)?.querySelector('b').textContent || '';
+  $('top').hidden = TABS.includes(tab); $('topName').textContent = { films: 'فیلم', channels: 'زنده', youtube: 'یوتیوب' }[tab] || rowOf(tab)?.querySelector('b').textContent || '';
   showLive(); drawNow();
   if (was !== tab) { if (rowOf(tab)) $(tab).scrollTop = 0; (rowOf(was) && tab === 'more' ? rowOf(was) : $('topName')).focus({ preventScroll: true }); }
   if (was !== tab || anew) OPENS[tab]?.();
