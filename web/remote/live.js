@@ -182,9 +182,12 @@ function markGroups(behavior) {
   const at = where();
   for (const b of $('groups').children) { b.setAttribute('aria-pressed', String(b.dataset.id === at)); b.hidden = b.dataset.id === 'favorites' && !anyFav; }
   $('country').value = at.startsWith('country:') ? at.slice(8) : ''; $('country').classList.toggle('chosen', !!$('country').value);
-  // along its own line only: the page itself stays where it is
-  const b = $('groups').querySelector('[aria-pressed=true]')?.getBoundingClientRect(), g = $('groups').getBoundingClientRect();
-  if (b) $('groups').scrollBy({ left: Math.min(0, b.left - g.left - 48) || Math.max(0, b.right - g.right + 48), behavior });
+  alongTo($('groups'), behavior);
+}
+/** To the chosen one along its own line only: the page itself stays where it is. */
+function alongTo(line, behavior) {
+  const b = line.querySelector('[aria-pressed=true]')?.getBoundingClientRect(), g = line.getBoundingClientRect();
+  if (b) line.scrollBy({ left: Math.min(0, b.left - g.left - 48) || Math.max(0, b.right - g.right + 48), behavior });
 }
 function pickGroup(id) {
   if (words) inGroup = id; else { group = id; localStorage.setItem('kashi-group', id); }

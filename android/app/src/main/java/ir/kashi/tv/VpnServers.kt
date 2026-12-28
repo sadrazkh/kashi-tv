@@ -49,10 +49,11 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     private val store get() = Store.get(ctx)
     private val now get() = SystemClock.elapsedRealtime()
     private val trials = Trials(parts.vpnBack) { parts.vpnBack = it }
+    private val own = Own(parts.vpnOwn) { parts.vpnOwn = it }
 
     /** The last measuring, by the server's id: ms, -1 for no answer. The handshake's, as only few are tried with more than that. */
     private val marks = ConcurrentHashMap<String, Long>()
-    private class Finding(val of: Int) { @Volatile var done = 0; var job: Job? = null }
+    private class Finding(val of: Int, val only: Boolean) { @Volatile var done = 0; var job: Job? = null }
     private var finding: Finding? = null
     /** The subscriptions that are being fetched. */
     private val busy = HashSet<String>()
@@ -83,7 +84,8 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
             .put("works", (if (up) works() else null) ?: JSONObject.NULL)
             .put("chosen", chosen?.let { put(store.selection, it) } ?: JSONObject.NULL)
             .put("trying", trials.on?.let { put(it.id, shown(it.id)).put("left", (it.left(now) + 999) / 1000) } ?: JSONObject.NULL)
-            .put("finding", finding?.let { JSONObject().put("done", it.done).put("of", it.of) } ?: JSONObject.NULL)
+            .put("finding", finding?.let { JSONObject().put("done", it.done).put("of", it.of).put("only", it.only) } ?: JSONObject.NULL)
+            .put("last", own.last.takeIf { it != store.selection && store.serverById(it) != null }?.let { put(it, shown(it)) } ?: JSONObject.NULL).put("self", own.self)
             .put("busy", busy.isNotEmpty()).put("said", if (now - saidAt < SAID_MS) said else "").put("n", n())
     }
 
@@ -93,24 +95,25 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
 
     override fun list(): JSONObject {
         val (servers, subs, n) = Kashi.onMain { Triple(store.servers.toList(), store.subs.toList(), n()) }
+        val (stars, names) = Kashi.onMain { own.stars() to (servers.map { it.id } + subs.map { it.id }).mapNotNull { id -> own.name(id)?.let { id to it } }.toMap() }
         return JSONObject().put("n", n)
-            .put("servers", JSONArray(servers.mapIndexed { i, s -> Discreet.server(s.name, s.address, i + 1).let { JSONObject().put("id", s.id).put("name", it.name).put("country", it.country) }
-                .put("ms", marks[s.id] ?: JSONObject.NULL).put("sub", s.subId.orEmpty()) }))
-            .put("subs", JSONArray(subs.mapIndexed { i, s -> JSONObject().put("id", s.id).put("name", Discreet.sub(s.name, i + 1)).put("count", servers.count { it.subId == s.id })
+            .put("servers", JSONArray(servers.mapIndexed { i, s -> Discreet.server(s.name, s.address, i + 1).let { JSONObject().put("id", s.id).put("name", names[s.id] ?: it.name).put("country", it.country) }
+                .put("ms", marks[s.id] ?: JSONObject.NULL).put("sub", s.subId.orEmpty()).put("fav", s.id in stars) }))
+            .put("subs", JSONArray(subs.mapIndexed { i, s -> JSONObject().put("id", s.id).put("name", names[s.id] ?: Discreet.sub(s.name, i + 1)).put("count", servers.count { it.subId == s.id })
                 .put("used", s.upload + s.download).put("total", s.total).put("until", s.expire * 1000).put("at", s.lastUpdated).put("failed", s.lastError.isNotEmpty()) }))
     }
 
     /** A selection by its name: a server's, or that of a chain or a group made on the TV. */
     private fun shown(id: String): Discreet.Shown {
         val at = store.servers.indexOfFirst { it.id == id }
-        if (at >= 0) return store.servers[at].let { Discreet.server(it.name, it.address, at + 1) }
+        if (at >= 0) return store.servers[at].let { Discreet.server(it.name, it.address, at + 1) }.let { s -> own.name(id)?.let { s.copy(name = it) } ?: s }
         val name = if (id != store.selection || id == Store.POOL_ID) "" else Discreet.text(store.selectionLabel()).dropWhile { !it.isLetterOrDigit() }
         return Discreet.Shown(name.ifEmpty { "چند سرور با هم" }, "")
     }
     /** What is connected, by the name IRNetFree gives it, as [VpnState.lastError] is its word about it. */
     fun label(): String = Kashi.onMain {
         val name = VpnState.label.value; val at = store.servers.indexOfFirst { it.name == name }
-        if (name.isEmpty()) "" else Discreet.label(name, store.servers.getOrNull(at)?.address.orEmpty(), at + 1)
+        if (name.isEmpty()) "" else store.servers.getOrNull(at)?.let { own.name(it.id) } ?: Discreet.label(name, store.servers.getOrNull(at)?.address.orEmpty(), at + 1)
     }
     /** For a sentence. Set apart, so that a name in Latin letters does not turn it around. */
     private fun name(id: String) = "«\u2068${shown(id).name}\u2069»"
@@ -181,6 +184,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
                 Trials.Step.PROVED -> {
                     if ((marks[t.id] ?: 0L) < 0L) marks.remove(t.id)
                     found = Found(session, VpnState.health.value, true, now, false)
+                    t.back?.let { own.last = it }
                     say(if (t.found) "${name(t.id)} از همه سریع‌تر بود. به آن وصل شدم." else "به ${name(t.id)} وصل شدم.")
                 }
                 else -> {
@@ -215,19 +219,24 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
 
     // ---- the fastest, found as IRNetFree finds it (AppWork.pickFastest, which is its own)
 
-    override fun fastest(): String? = Kashi.onMain {
-        val all = store.servers.toList()
+    override fun fastest(of: List<String>, only: Boolean): String? = find(of, only, false)
+
+    /** [self]: nobody asked for it, and perhaps the whole line is cut: then none of them is called dead for it. */
+    private fun find(of: List<String>, only: Boolean, self: Boolean): String? = Kashi.onMain {
+        val these = of.toHashSet(); val all = store.servers.filter { these.isEmpty() || it.id in these }
         if (finding != null) return@onMain null
         if (all.isEmpty()) return@onMain "هنوز سروری نیست"
         if (!AndroidBox.hasNetwork(ctx)) return@onMain OFFLINE
-        val f = Finding(all.size); finding = f; say("")
+        val f = Finding(all.size, only); finding = f; say("")
         f.job = scope.launch {
             val best = try { measure(all, f) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "the fastest", e); null }
             Kashi.onMain {
                 if (finding !== f) return@onMain
                 finding = null; changes++
                 when {
-                    best == null -> say("هیچ‌کدام از سرورها جواب نداد. چیزی عوض نشد.")
+                    best == null && self -> all.forEach { marks.remove(it.id) }
+                    best == null -> say(if (these.isEmpty()) "هیچ‌کدام از سرورها جواب نداد. چیزی عوض نشد." else "هیچ‌کدام از این سرورها جواب نداد. چیزی عوض نشد.")
+                    only -> if (store.serverById(best.id) != null) say(if (best.id == store.selection) "همین ${name(best.id)} از همه سریع‌تر است." else "از این‌ها ${name(best.id)} از همه سریع‌تر است. رویش بزن تا وصل شود.") else {}
                     store.serverById(best.id) != null -> take(best.id, true)?.let { say(it) }
                     else -> {}                              // taken away while it was measured
                 }
@@ -251,6 +260,49 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
         val tried = Fastest.walk(met, maxTries = if (byUdp.any { (it.real ?: -1L) >= 0L }) Fastest.SHORTLIST else Fastest.MAX_TRIES) { _, m -> real(m.id, 5_000).also { if (it < 0L) marks[m.id] = -1L } }
         Fastest.pick(tried + byUdp)
     }
+
+    // ---- another one by itself, where nobody is there to choose
+
+    private val restless = Restless()
+
+    /** Asked twice a minute. It takes the same way as a phone's «the fastest», with the same way back: first among the favourites, then among all. */
+    suspend fun watchOver() {
+        val (session, up) = Kashi.onMain {
+            if (!own.self || !parts.vpnWanted || trying || finding != null || busy.isNotEmpty() || VpnService.prepare(ctx) != null) null
+            else VpnState.exit.value.session to (VpnState.state.value == ConnState.CONNECTED)
+        } ?: return
+        if (!AndroidBox.hasNetwork(ctx) || System.currentTimeMillis() < BuildConfig.BUILT_AT) return
+        val ok = up && (carries(8_000) || carries(8_000))
+        Kashi.onMain {
+            if (trying || finding != null || session != VpnState.exit.value.session) return@onMain
+            if (up) found = Found(session, VpnState.health.value, ok, now, found?.takeIf { it.session == session }?.where == true)
+            if (!restless.next(ok, now)) return@onMain
+            val stars = own.stars().filter { store.serverById(it) != null }
+            find(if (restless.tries % 2 == 1 && stars.size > 1) stars else emptyList(), only = false, self = true)?.let { Log.w(TAG, "another server: $it") }
+            Unit
+        }
+    }
+
+    // ---- the family's own word about them
+
+    override fun favourite(id: String, on: Boolean): String? = Kashi.onMain {
+        if (store.serverById(id) == null) return@onMain "این سرور پیدا نشد"
+        own.star(id, on); changes++; null
+    }
+
+    override fun name(id: String, sub: String, name: String): String? = Kashi.onMain {
+        val shown = Discreet.text(name).take(60).trim()
+        when {
+            id.isNotEmpty() && store.serverById(id) == null -> "این سرور پیدا نشد"
+            sub.isNotEmpty() && store.subs.none { it.id == sub } -> "این اشتراک پیدا نشد"
+            name.isNotEmpty() && shown.none { it.isLetterOrDigit() } -> "این اسم نمی‌شود. چند حرف ساده بنویس."
+            else -> { own.name(id + sub, shown); changes++; null }
+        }
+    }
+
+    override fun self(on: Boolean) = Kashi.onMain { own.self = on }
+
+    private fun forgetGone() = own.only(store.servers.mapTo(HashSet()) { it.id }.apply { store.subs.forEach { add(it.id) } })
 
     // ---- adding, refreshing, taking away
 
@@ -304,13 +356,14 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
             val i = store.subs.indexOfFirst { it.id == id }; if (sub == null || i < 0) return@onMain null          // taken away meanwhile
             val made = if (store.servers.toList() == had) first else merged(store.servers.toList())
             store.subs[i] = (made?.sub ?: SubRefresh.failed(sub, why, at)).copy(autoUpdate = store.subs[i].autoUpdate, userAgent = store.subs[i].userAgent)
-            val name = "«\u2068${Discreet.sub(sub.name, i + 1)}\u2069»"; val new = made?.merged?.servers
+            val name = "«\u2068${own.name(id) ?: Discreet.sub(sub.name, i + 1)}\u2069»"; val new = made?.merged?.servers
             if (new.isNullOrEmpty()) return@onMain if (sub.serverCount > 0) "اشتراک $name تازه نشد. همان سرورهای قبلی ماند." else "اشتراک $name سروری نداد. لینکش را نگاه کن، یا کمی بعد «تازه کن» را بزن."
             // what was measured was where it stood before
             for (s in new) store.serverById(s.id)?.let { if (it.address != s.address || it.port != s.port) marks.remove(s.id) }
             val here = store.serverById(store.selection)?.subId == id; val list = SubRefresh.replace(store.servers.toList(), id, new)
             store.servers.clear(); store.servers.addAll(list); changed = true
             if (store.selection.isEmpty()) store.saveSelection(new.first().id) else store.repairSelection(if (here) new.first().id else "")
+            forgetGone()
             "اشتراک $name تازه شد: ${Names.digits(new.size)} سرور."
         }
         // the servers first: a box that stops between the two must not have "refreshed" beside the old list
@@ -335,7 +388,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
             sub.isNotEmpty() && store.subs.none { it.id == sub } -> "این اشتراک پیدا نشد"
             used != null && sub.isEmpty() && used.id == id -> "فیلترشکن همین حالا از این سرور استفاده می‌کند. اول سرور دیگری را انتخاب کن."
             used != null && sub.isNotEmpty() && used.subId == sub -> "سروری که حالا وصل است مال همین اشتراک است. اول سرور دیگری را انتخاب کن."
-            else -> { if (sub.isEmpty()) store.deleteServer(id) else store.deleteSubscription(sub); say(""); null }
+            else -> { if (sub.isEmpty()) store.deleteServer(id) else store.deleteSubscription(sub); forgetGone(); say(""); null }
         }
     }
 

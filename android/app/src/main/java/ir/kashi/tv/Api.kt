@@ -120,6 +120,8 @@ interface YouTube {
     fun channel(id: String): JSONObject
     fun picture(id: String): ByteArray?
     fun play(id: String): String?
+    /** Put by for later, or no more. */
+    fun keep(id: String, on: Boolean): String?
     fun mine(id: String, name: String, on: Boolean): JSONObject
     /** The channel an address, or an @name, is of. */
     fun mine(url: String): JSONObject
@@ -133,7 +135,13 @@ interface Servers {
     fun list(): JSONObject
     /** Begins it; now() tells how it goes. */
     fun choose(id: String): String?
-    fun fastest(): String?
+    /** Among these, or all where there are none. [only]: measured, and nothing is chosen. */
+    fun fastest(of: List<String>, only: Boolean): String?
+    fun favourite(id: String, on: Boolean): String?
+    /** A server or a subscription by a name of the family's own; empty: the one it came with. */
+    fun name(id: String, sub: String, name: String): String?
+    /** Looks for another one by itself where the one in use stops working. */
+    fun self(on: Boolean)
     /** With no question on the TV; [from]: the phone, for the word about it there. */
     fun add(text: String, from: String): JSONObject
     fun refresh(sub: String): String?
@@ -210,7 +218,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())).put("live", 1).put("youtube", 1).put("servers", 1).put("files", box.cabinet.brief()).put("backup", 1))
+            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1))
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, "آیکون پیدا نشد")
             "POST /api/key" -> {
@@ -258,7 +266,16 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "GET /api/vpn" -> json(box.servers.now())
             "GET /api/vpn/servers" -> json(box.servers.list())
             "POST /api/vpn/choose" -> if (o.optString("id").isEmpty()) error(400, "درخواست خوانا نبود") else unless(box.servers.choose(o.optString("id")))
-            "POST /api/vpn/fastest" -> unless(box.servers.fastest())
+            "POST /api/vpn/fastest", "POST /api/vpn/measure" -> {
+                val of = o.optJSONArray("of")?.let { a -> List(minOf(a.length(), 5_000)) { a.optString(it) }.filter { it.isNotEmpty() } }
+                if (of != null && of.isEmpty()) error(400, "درخواست خوانا نبود") else unless(box.servers.fastest(of.orEmpty(), only = path.endsWith("/measure")))
+            }
+            "POST /api/vpn/fav" -> if (o.optString("id").isEmpty() || o.opt("on") !is Boolean) error(400, "درخواست خوانا نبود") else unless(box.servers.favourite(o.optString("id"), o.getBoolean("on")))
+            "POST /api/vpn/name" -> {
+                val id = o.optString("id"); val sub = o.optString("sub")
+                if (id.isEmpty() == sub.isEmpty()) error(400, "درخواست خوانا نبود") else unless(box.servers.name(id, sub, o.optString("name").trim().take(200)))
+            }
+            "POST /api/vpn/self" -> if (o.opt("on") !is Boolean) error(400, "درخواست خوانا نبود") else { box.servers.self(o.getBoolean("on")); ok() }
             "POST /api/vpn/add" -> {
                 val text = o.optString("text").trim()
                 if (text.isEmpty() || text.length > 200_000) error(400, "این لینک کانفیگ نیست") else unlessError(box.servers.add(text, me.name))
@@ -273,6 +290,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "GET /api/youtube/channel" -> unlessError(box.youtube.channel(query["id"] ?: ""))
             "GET /api/youtube/picture" -> box.youtube.picture(query["id"] ?: "")?.let { Reply(200, "image/jpeg", it) } ?: error(404, "تصویر ندارد")
             "POST /api/youtube/play" -> unless(box.youtube.play(o.optString("id")))
+            "POST /api/youtube/keep" -> if (o.opt("on") !is Boolean) error(400, "درخواست خوانا نبود") else unless(box.youtube.keep(o.optString("id"), o.getBoolean("on")))
             "POST /api/youtube/channels" -> unlessError(if (o.has("url")) box.youtube.mine(o.optString("url").trim()) else box.youtube.mine(o.optString("id"), o.optString("name").trim().take(100), o.optBoolean("on")))
             "POST /api/youtube/key" -> unless(box.youtube.key(o.optString("key").trim()))
             "POST /api/theme" -> {

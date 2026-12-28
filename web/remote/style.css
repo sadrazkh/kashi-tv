@@ -284,6 +284,29 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #programmes li:first-child { border: 0; }
 #programmes li > b { flex: 0 0 3.2em; color: var(--gold); }
 #programmes li > span { min-width: 0; overflow-wrap: anywhere; }
+/* the same card on the pages of YouTube and of the VPN */
+.page .deck { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 16px; padding: 12px; border: 2px solid var(--line); border-radius: 20px; background: var(--well); }
+.page .deck.on { border-color: var(--gold); }
+.deckHead { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
+.deckHead .words { gap: 0; } .deckHead .words > * { line-height: 1.5; overflow-wrap: anywhere; } .deckHead h2 { font-size: 1.25rem; }
+.deckHead h2 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.deck.loading .words > span { color: var(--gold); animation: breathe 1.2s infinite alternate ease-in-out; }
+.deck .meter.none { visibility: hidden; }
+.face { display: grid; place-items: center; width: 84px; height: 68px; border: 1px solid var(--line); border-radius: 12px; font-size: 2.6rem; line-height: 1; font-weight: 500; color: var(--gold); }
+#app .face svg { width: 42px; height: 42px; }
+.deckKeys, .deckMore { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.deckKeys button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 68px; padding: 0; border-radius: 16px; background: var(--line); font-size: .9rem; font-weight: 800; line-height: 1.5; }
+#app .deckKeys svg { width: 28px; height: 28px; }
+.deck .need { padding: 2px 6px; border: 0; background: none; font-size: .95rem; line-height: 1.5; } #vpnDo { font-size: .8rem; white-space: nowrap; }
+.deckKeys .main { min-height: 68px; background: var(--gold); color: var(--ink); } #vpnSwitch[aria-checked=false] { background: #2f9a72; color: #fff; }
+.deckMore button { min-width: 0; min-height: 48px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 12px; background: none; font-size: .82rem; line-height: 1.35; }
+.deckMore small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .78rem; color: var(--gold); } .deckMore small:empty { display: none; }
+.chips { display: flex; gap: 8px; min-height: 58px; margin: -5px calc(-1 * var(--side)); padding: 5px var(--side); overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chips button { flex: none; max-width: 70vw; min-height: 48px; padding: 0 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: 24px; background: var(--well); font-weight: 800; }
+.chips [aria-pressed=true] { border-color: var(--gold); background: var(--gold); color: var(--ink); }
+.findRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 34%); gap: 10px; } .findRow select { padding: 0 10px; font-size: .95rem; } .findRow .chosen { border-color: var(--gold); }
+.page .star { flex: none; } li > .star { display: grid; place-items: center; width: 48px; min-height: 60px; padding: 0; border-radius: 14px; background: none; color: var(--soft); }
 /* to find one */
 #findForm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 32%); gap: 10px; scroll-margin-top: 10px; }
 #findForm .field { display: grid; grid-template-columns: minmax(0, 1fr) 54px; border: 2px solid var(--line); border-radius: 12px; background: var(--well); }
@@ -329,7 +352,11 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
   #airHead #airLogo { width: 68px; height: 58px; } #airHead .words h2 { font-size: 1.15rem; }
   #airOff img { width: 44px; height: 44px; }
 }
-@media (prefers-reduced-motion: reduce) { #onAir.loading #airSaid { animation: none; } }
+@media (max-height: 745px), (max-width: 360px) {
+  .page .deck { padding: 8px 10px; margin-bottom: 12px; } .page .deck, .deckKeys, .deckMore { gap: 6px; } .deckKeys button, .deckKeys .main { min-height: 58px; gap: 0; font-size: .85rem; line-height: 1.3; } #app .deckKeys svg { width: 25px; height: 25px; }
+  .deckMore button { min-height: 44px; font-size: .78rem; line-height: 1.25; } #vpnDo { font-size: .74rem; } .face { width: 68px; height: 58px; font-size: 2.1rem; } .deckHead h2 { font-size: 1.15rem; }
+}
+@media (prefers-reduced-motion: reduce) { #onAir.loading #airSaid, .deck.loading .words > span { animation: none; } }
 
 /* ---------- YouTube (youtube.js) ---------- */
 #youtube { --side: 18px; }
@@ -337,11 +364,18 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #tubeForm:focus-within { outline: 3px solid var(--cream); outline-offset: 2px; }
 #tubeForm :is(input, button) { min-height: 56px; border: 0; background: none; outline: 0; }
 #tubeForm button { display: grid; place-items: center; padding: 0; border-radius: 18px; } #tubeForm button:focus-visible { outline: 3px solid var(--gold); outline-offset: -5px; }
-#tubeHow { margin: -6px 0 18px; }
+#tubeHow { margin: -6px 0 14px; } #tubeGroups { margin-bottom: 9px; }
+#tubeDeck .deckHead { grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: 12px; min-height: 5.9rem; } #tubeDeck .words b { font-size: 1.1rem; line-height: 1.45; } #tubeDeck .words small, #tubeDeck .words > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.5; }
+#tubeDeck .words > span { color: var(--gold); font-weight: 800; font-size: .92rem; }
+#tubeTime { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 34px; font-variant-numeric: tabular-nums; } #tubeTime.none { visibility: hidden; }
+/* as large with nothing on: the list under it stays where it is under the finger */
+#tubeDeck > div { grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } #tubeDeck.on #tubeOff, #tubeDeck:not(.on) #tubeOn { visibility: hidden; }
+#tubeDeck #tubeOff { align-content: center; justify-items: center; text-align: center; } #tubeOff img { width: 56px; height: 56px; object-fit: contain; } #tubeDeck #tubeOff b { text-align: center; }
+#tubeOff .small { min-height: 50px; padding: 0 22px; background: var(--gold); color: var(--ink); font-size: 1rem; font-weight: 800; }
+#tubeShelfHead { display: flex; align-items: center; gap: 10px; min-height: 30px; } #tubeShelfHead[hidden] { display: none; } #tubeShelfHead h2 { flex: 1; min-width: 0; font-size: 1.05rem; }
+#tubeShelfHead button { flex: none; } .clips li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0; } .clips .star { width: 44px; }
 #youtube .hint:empty { display: none; }
-#tubeFresh.empty .row { display: none; } #tubeBusy { flex: none; color: var(--gold); font-size: .85rem; } #tubeFresh.empty #tubeSaid { font-size: 1.05rem; color: inherit; }
-#tubeMain .all { min-height: 50px; font-weight: 800; }
-#tubeOpen { display: block; margin: 0 auto 22px; }
+#tubeBusy { flex: none; color: var(--gold); font-size: .85rem; }
 #tubeFound, #tubeChannel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 #youtube h2 { overflow-wrap: anywhere; outline: 0; }
 #youtube > div > .small { min-height: 50px; font-size: 1rem; font-weight: 800; } #foundOnTV, #channelHold.add { background: var(--gold); color: var(--ink); }
@@ -436,6 +470,10 @@ nav button { position: relative; }
   #nowTitle { font-size: .8rem; line-height: 1.3; } #nowApp { font-size: .7rem; line-height: 1.3; }
   #sheet { gap: 12px; padding-inline: 13px; }
 }
+/* held sideways: the way to its page stands beside its name, where there is room */
+@media (max-height: 420px) {
+  #sheet { grid-template-columns: minmax(0, 1fr) auto; } #sheet > * { grid-column: 1 / -1; } #sheet > #sheetHead { grid-area: 2 / 1; } #sheet > #sheetWay { grid-area: 2 / 2; align-self: center; margin-inline-start: 12px; padding-inline: 16px; }
+}
 
 /* ---------- what is allowed (access.js) ---------- */
 #accessSaid { margin-bottom: 14px; } #accessSaid:empty { display: none; }
@@ -461,21 +499,25 @@ nav button { position: relative; }
 /* ---------- the VPN ---------- */
 textarea { display: block; min-width: 0; padding-block: 12px; line-height: 1.4; resize: none; field-sizing: content; max-height: 40vh; }
 textarea::placeholder { color: var(--soft); opacity: 1; }
-#vpnFlag { flex: none; font-size: 2.4rem; line-height: 1; } #vpnPage .row .words { flex: 1; }
-#vpnPage h2 { overflow-wrap: anywhere; }
+#vpnPage h2, #vpnPage h3 { overflow-wrap: anywhere; }
 .bad { font-weight: 800; }
 #vpnSaid.works { animation: breathe 1.2s infinite alternate ease-in-out; }
-#serverList { display: grid; gap: 24px; min-width: 0; }
-.servers { display: grid; gap: 8px; min-width: 0; } .servers h3 { margin: 0; font-size: 1rem; text-align: right; overflow-wrap: anywhere; }
-.servers li { flex-wrap: nowrap; gap: 4px; padding: 3px 0; } .servers li:first-child { border: 0; }
-.sub { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 8px; } .sub .words .meter { margin-top: 5px; }
-.servers li > .server { flex: 1 1 0; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; min-height: 58px; padding: 5px 8px; border-radius: 14px; }
-.servers .server[aria-current] { background: var(--well); box-shadow: 0 0 0 2px var(--gold) inset; }
-.server .flag { font-size: 1.6rem; line-height: 1; text-align: center; font-weight: 500; }
-.server .words { gap: 0; } .server .words small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#vpnServers { gap: 12px; }
+#serverHead { display: flex; align-items: center; gap: 8px; min-height: 48px; } #serverHead .words { flex: 1; } #serverHead h3 { margin: 0; font-size: 1.05rem; text-align: right; }
+#serverHead .small { flex: none; min-height: 46px; font-weight: 800; }
+#serversSaid:empty { display: none; }
+#serverList { min-width: 0; min-height: 60px; }
+#serverList li { flex-wrap: nowrap; gap: 2px; padding: 3px 0; } #serverList li:first-child { border: 0; }
+#serverList .server { flex: 1 1 0; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; min-height: 62px; padding: 5px 8px; border-radius: 14px; }
+#serverList .server[aria-current] { background: var(--well); box-shadow: 0 0 0 2px var(--gold) inset; } .server[aria-current] .words small { color: var(--gold); font-weight: 800; opacity: 1; }
+#serverList .flag { flex: none; width: 34px; font-size: 1.6rem; line-height: 1; text-align: center; font-weight: 500; }
+.server .words { gap: 0; } .server .words b { font-size: 1.02rem; } .server .words small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#serverList .edits { gap: 10px; min-height: 68px; padding-inline-start: 8px; } .edits b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#vpnPage .name { flex: 1; min-width: 0; width: 100%; min-height: 50px; }
 .speed { display: grid; justify-items: center; min-width: 62px; font-size: .85rem; line-height: 1.35; } .speed small { font-weight: 500; font-size: .78rem; opacity: .85; }
 .speed::before { content: ""; width: 28px; height: 6px; margin-bottom: 3px; border-radius: 3px; background: #2f9a72; } .speed.fair::before { background: #d99a26; } .speed.slow::before { background: #d9702b; } .speed.dead::before { background: #b8324f; } .speed.dead { font-weight: 500; }
 .gone { flex: none; display: grid; place-items: center; width: 46px; min-height: 46px; padding: 0; border-radius: 12px; background: none; color: var(--soft); } .gone .drawing svg { width: 24px; height: 24px; }
 #serverEye { overflow: hidden; border-radius: 16px; background: #000; } #serverEye video { display: block; width: 100%; max-height: 50vh; object-fit: cover; }
+#ways svg { flex: none; width: 34px; height: 34px; color: var(--gold); } #ways span { min-width: 0; } #ways small { display: block; overflow: hidden; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; font-size: .82rem; line-height: 1.4; opacity: .85; } #ways small:empty { display: none; }
 #homeVpn { padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--well); }
 @media (prefers-reduced-motion: reduce) { #vpnSaid.works { animation: none; } }

@@ -4,10 +4,15 @@
 
 /** An older box does not say it: there its tile only opens the app on the TV. */
 const hasYoutube = () => !!state?.youtube;
+/** From 0.12: what is put by for later. */
+const hasLater = () => state?.youtube > 1;
 /** The apps this page stands for. YouTube Music and the like have the same drawing, and only open. */
 const isTube = (pkg) => /^yt$|youtube|smarttube|teamsmart/i.test(pkg || '') && !/music|kids|unplugged/i.test(pkg);
 /** The one there is on this TV, to be opened as it is. */
 const tubeApp = () => [...state.tiles.map((t) => t.target), ...apps.map((a) => a.pkg)].find(isTube);
+/** Somebody seeking for something: from then on it is said where the results come. */
+let seeking = false;
+const NO_CHANNELS = 'هنوز کانالی اینجا نیست. لینک یک کانال را پایین بگذار تا ویدیوهای تازه‌اش اینجا بیاید.';
 const NO_WAY = 'تلویزیون به یوتیوب نرسید';
 
 /** How long ago, in one word and a number; nothing where it is not known, or not yet. */
@@ -23,7 +28,7 @@ function since(at) {
 /** The last word of GET youtube; null: it was not asked yet. [tubeActs] grows with each change made here: an answer from before it is of no use. */
 let tube = null, tubeAt = 0, tubeActs = 0, tubeWrong = '', tubeTurns = false;
 function sawTubeAll(r) { tube = r; tubeAt = Date.now(); tubeWrong = ''; drawTube(); }
-/** One question at a time; again while the box still reads the channels and somebody looks. */
+/** One question at a time; again while the box still reads the channels and somebody seeking. */
 async function askTube() {
   if (tubeTurns) return;
   tubeTurns = true; let late;
@@ -40,33 +45,39 @@ function loadTube() {
   if (!hasYoutube()) return;
   drawTube(); askTube();
   for (const r of clips()) if (!r.node.querySelector('img')) r.look();       // one that did not come the last time
+  if (nook.startsWith('c:')) readChannel(nook.slice(2));
 }
 /** Each time the box told how it is (refresh() in app.js). */
 function sawTube() {
   // the TV shows it by now
-  if (comes?.there && (Date.now() > comes.there + 8000 || (isTube(on?.pkg) && on.title !== comes.before))) comes = null;
+  if (comes?.there && (Date.now() > comes.there + 8000 || (isTube(on?.pkg) && (on.title === comes.video.title || !comes.before.includes(on.title))))) comes = null;
   if (tab !== 'youtube') return;
   drawTube();
   if (!tubeWrong && (!tube || tube.busy || Date.now() - tubeAt > 3e5)) askTube();
 }
 /** The app goes over to another box. */
 function otherTube() {
-  tube = sought = opened = comes = wanted = null; fresh = []; tubeAt = 0; tubeActs++; tubeWrong = ''; leaveTube();
-  $('tubeFind').value = ''; for (const n of $('youtube').querySelectorAll('ul, .faces')) n.replaceChildren();
+  tube = sought = opened = comes = wanted = null; fresh = row = shelved = []; nook = 'new'; channelsRead.clear(); tubeAt = 0; tubeActs++; tubeWrong = ''; leaveTube();
+  $('tubeFind').value = ''; $('tubeGroups').dataset.is = $('tubeStill').dataset.id = ''; for (const n of $('youtube').querySelectorAll('ul, .faces, .chips')) n.replaceChildren();
   if (tab === 'youtube') drawTube();
 }
 /** Its page is closed: neither a key nor a link is left behind. */
-function leaveTube() { $('tubeKeyIn').value = $('tubeLink').value = ''; sayIn($('tubeKeySaid'), ''); sayIn($('tubeLinkSaid'), ''); $('tubeKey').open = whole.tubeFresh = whole.tubeSeen = false; }
+function leaveTube() { $('tubeKeyIn').value = $('tubeLink').value = ''; sayIn($('tubeKeySaid'), ''); sayIn($('tubeLinkSaid'), ''); $('tubeKey').open = seeking = false; }
 OPENS.youtube = loadTube; LEAVES.youtube = leaveTube;
 
 /* ---------- a video ---------- */
-/** The one that is on its way to the TV: [there]: since when the TV has it, which takes some seconds more to show it. */
+/**
+ * The one that is on its way to the TV. [there]: since when the TV has it, which takes some seconds more to show it.
+ * [before]: what the TV shows until then, also of the ones tapped just before it. The app may call it otherwise than its channel does.
+ */
 let comes = null, wanted = null;
+/** The list the one on the TV was taken out of: the next one and the one before are its neighbours there. */
+let row = [];
 /** The last one tapped is the one that stays, however slow the line is. */
-async function watch(v) {
+async function watch(v, list = row) {
   if (comes?.id === v.id) return;
   navigator.vibrate?.(12);
-  const first = !wanted; wanted = comes = { id: v.id, before: on?.title }; tellClips();
+  const first = !wanted; row = [...list]; wanted = comes = { id: v.id, video: v, before: comes ? [...comes.before, comes.video.title] : [on?.title] }; tellClips(); drawDeck();
   if (!first) return;
   while (wanted) {
     const mine = wanted, done = await act('youtube/play', { id: mine.id });
@@ -74,19 +85,69 @@ async function watch(v) {
     wanted = null; tubeActs++;
     if (done) mine.there = Date.now(); else if (comes === mine) comes = null;
   }
-  tellClips(); refresh(); if (tab === 'youtube') askTube();
+  tellClips(); drawDeck(); refresh(); if (tab === 'youtube') askTube();
 }
+/** The list on the page that a row of it is in. */
+const listOf = (node) => (node.closest('#tubeFound') ? sought.videos : node.closest('#tubeChannel') ? opened.videos : shelved) || [];
+
+/* ---------- what is on ---------- */
+const told = () => [row, tube?.fresh, tube?.kept, tube?.seen, shelved, sought?.videos, opened?.videos].flatMap((l) => l || []);
+/** The one on the TV, where it is one that was told of here: its picture and its channel are known then. */
+const onVideo = () => (comes ? comes.video : isTube(on?.pkg) && on.title ? told().find((v) => v.title === on.title) || null : null);
+function drawDeck() {
+  const v = onVideo(), here = !comes && isTube(on?.pkg), can = (what) => here && on.can.includes(what), shown = !!comes || here;
+  $('tubeDeck').classList.toggle('on', shown); $('tubeDeck').classList.toggle('loading', !!comes); $('tubeOpen').hidden = !tubeApp(); $('tubeStar').hidden = !hasLater();
+  if (!shown) return;
+  nameNow($('tubeTitle'), v?.title || on.title || on.app); sayIn($('tubeBy'), v?.by || on?.by || '');
+  sayIn($('tubeNow'), comes || on.state === 'loading' ? 'دارد روی تلویزیون می‌آید…' : on.state === 'paused' ? 'نگه داشته شده' : v?.live ? 'زنده، روی تلویزیون' : 'روی تلویزیون');
+  const still = $('tubeStill'), id = v?.id || '-';
+  if (still.dataset.id !== id) { still.dataset.id = id; const pic = el('i', {}, drawing('video')); still.replaceChildren(pic); if (v) { logos.push({ node: pic, path: pictureOf(v) }); nextLogo(); } }
+  $('tubeTime').classList.toggle('none', !can('seek') || !on.length); if (can('seek')) rails.tube();
+  const b = $('tubeToggle'); if (here) drawToggle(b); else if (!b.dataset.what) { b.dataset.what = 'pause'; b.replaceChildren(drawing('pause'), 'نگه‌دار'); }
+  b.disabled = !can('toggle'); $('tubeBack').disabled = $('tubeFwd').disabled = !can('seek') && !can('by'); $('tubeAnew').disabled = !can('seek');
+  $('tubePrev').disabled = !neighbour(-1) && !can('prev'); $('tubeNext').disabled = !neighbour(1) && !can('next');
+  $('tubeWho').disabled = !v?.channel; $('tubeStar').disabled = !v; $('tubeStar').setAttribute('aria-pressed', String(!!v && isKept(v.id)));
+}
+/** What stands beside the one that is on: in the list it was taken out of, else in the one on the page. */
+function neighbour(n) {
+  const v = onVideo(); if (!v) return null;
+  const list = [row, shelved].find((l) => l.some((x) => x.id === v.id)) || [];
+  return list[list.findIndex((x) => x.id === v.id) + n] || null;
+}
+const beside4 = (n, what) => () => { const v = neighbour(n); if (v) watch(v, row.some((x) => x.id === v.id) ? row : shelved); else if (!comes) skip(what); };
+$('tubePrev').onclick = beside4(-1, 'prev');
+$('tubeNext').onclick = beside4(1, 'next');
+$('tubeToggle').onclick = toggleNow;
+$('tubeBack').onclick = () => nowBy(-10000);
+$('tubeFwd').onclick = () => nowBy(10000);
+$('tubeAnew').onclick = () => steer({ do: 'seek', to: 0 }, { at: 0 });
+$('tubeStar').onclick = () => { const v = onVideo(); if (v) putBy(v, !isKept(v.id)); };
+$('tubeWho').onclick = () => { const v = onVideo(); if (!v?.channel) return; if (isMine(v.channel)) { pickNook('c:' + v.channel); $('tubeGroups').scrollIntoView({ block: 'start' }); } else openChannel({ id: v.channel, name: v.by }); };
+
+/* ---------- put by for later ---------- */
+const isKept = (id) => !!tube?.kept?.some((v) => v.id === id);
+async function putBy(v, on) {
+  if (!tube?.kept) return;
+  navigator.vibrate?.(12);
+  const first = on && !tube.kept.length, set = (is) => { tube.kept = [...(is ? [{ ...v }] : []), ...tube.kept.filter((x) => x.id !== v.id)]; drawTube(); };
+  set(on);
+  try { await changeTube('youtube/keep', { id: v.id, on }); if (first) toast('به «بعداً» رفت، بالای فهرست'); } catch (e) { toast(why(e)); if (tube) set(!on); }
+}
+
 const clips = () => [...$('youtube').querySelectorAll('ul')].flatMap((l) => [...(l.rows?.values() || [])]);
 function tellClips() { for (const r of clips()) r.tell(); }
 
+const pictureOf = (v) => 'youtube/picture?id=' + encodeURIComponent(v.id);
 /** One video. Its row stays as it is, with its picture, while the words on it change. */
 function clip(v) {
-  const pic = el('i', {}, drawing('video')), long = el('em'), said = el('small', { className: 'when' }), by = named('small', v.by), path = 'youtube/picture?id=' + encodeURIComponent(v.id);
-  const top = el('button', { className: 'clip', onclick: () => watch(v) }, el('span', { className: 'still' }, pic, long), el('span', { className: 'words' }, named('b', v.title), by, said)), node = el('li', {}, top);
+  const pic = el('i', {}, drawing('video')), long = el('em'), said = el('small', { className: 'when' }), by = named('small', v.by), path = pictureOf(v);
+  const top = el('button', { className: 'clip', onclick: () => watch(v, listOf(node)) }, el('span', { className: 'still' }, pic, long), el('span', { className: 'words' }, named('b', v.title), by, said)), node = el('li', {}, top);
   node.dataset.id = v.id;
+  const star = hasLater() && el('button', { className: 'star', ariaLabel: 'برای بعد: ' + v.title, onclick: () => putBy(v, !isKept(v.id)) }, drawing('star')); if (star) node.append(star);
   const tell = () => {
     const its = comes?.id === v.id, here = !its && isTube(on?.pkg) && on.title === v.title;
     top.classList.toggle('coming', its); if (its || here) top.setAttribute('aria-current', 'true'); else top.removeAttribute('aria-current');
+    star?.setAttribute?.('aria-pressed', String(isKept(v.id)));
     sayIn(long, v.live ? 'زنده' : v.length ? timeIn(v.length) : ''); long.classList.toggle('live', !!v.live);
     sayIn(by, v.by); sayIn(said, its ? 'دارد روی تلویزیون می‌آید…' : here ? 'روی تلویزیون' : v.live ? 'همین حالا زنده است' : since(v.at));
   };
@@ -108,37 +169,46 @@ function drawWaiting(list) {
 }
 
 /* ---------- the page ---------- */
-/** How much of a long list is seen before all of it is asked for. */
-const whole = { tubeFresh: false, tubeSeen: false }, SOME = { tubeFresh: 6, tubeSeen: 3 };
-let fresh = [];
-function drawPart(id, videos) {
-  const some = whole[id] || videos.length <= SOME[id] + 1 ? videos : videos.slice(0, SOME[id]), more = $(id).querySelector('.all');
-  drawClips($(id).querySelector('ul'), some);
-  more.hidden = some.length === videos.length; sayIn(more, `${number(videos.length - some.length)} تای دیگر`);
+/** The part of it that is seen: 'new', 'kept', 'seen', or 'c:…', one of the channels. [shelved]: its videos. [fresh]: what is new, as it is on the page. */
+let nook = 'new', shelved = [], fresh = [];
+/** What each of the channels has, as it was asked for: { videos, busy, wrong }. */
+const channelsRead = new Map();
+const nooks = () => [['new', 'تازه‌ها'], ...(tube.kept?.length ? [['kept', 'بعداً']] : []), ...(tube.seen.length ? [['seen', 'دیده‌ها']] : []), ...tube.channels.map((c) => ['c:' + c.id, c.name])];
+function pickNook(id) { nook = id; drawTube('smooth'); if (id.startsWith('c:')) readChannel(id.slice(2)); }
+async function readChannel(id) {
+  const had = channelsRead.get(id); if (had?.busy) return;
+  const mine = { videos: had?.videos, busy: true }; channelsRead.set(id, mine); drawTube();
+  try { mine.videos = (await ask('youtube/channel?id=' + encodeURIComponent(id), null, 25)).videos; } catch (e) { mine.wrong = why(e); }
+  mine.busy = false; if (channelsRead.get(id) === mine && tab === 'youtube') drawTube();
 }
-for (const id of Object.keys(whole)) $(id).querySelector('.all').onclick = () => { whole[id] = true; const n = SOME[id]; drawTube(); $(id).querySelectorAll('.clip')[n]?.focus({ preventScroll: true }); };
 
-function drawTube() {
-  drawPane();
-  const t = tube, may = settings(), some = !!t?.channels.length;
-  const waits = !tubeWrong && (!t || (t.busy && !t.fresh.length));
-  $('tubeHow').hidden = !t || t.key; sayIn($('tubeHow'), 'نتیجه‌ها روی خود تلویزیون می‌آید.' + (may ? ' اگر ته این صفحه کلید جست‌وجو بگذاری، همین‌جا می‌آید.' : ''));
-  sayIn($('tubeSaid'), tubeWrong || (!t ? 'دارد از تلویزیون می‌پرسد…' : !some ? (may ? 'هنوز کانالی اینجا نیست. لینک یک کانال را پایین بگذار تا ویدیوهای تازه‌اش اینجا بیاید.' : 'بالا بنویس چه می‌خواهی ببینی.')
-    : t.busy ? (t.fresh.length ? '' : 'دارد تازه‌ها را می‌گیرد…') : t.failed ? NO_WAY + (t.fresh.length ? '؛ این‌ها مال قبل است.' : '. اینترنت و فیلترشکنش را نگاه کن.') : t.fresh.length ? '' : 'این کانال‌ها هنوز ویدیویی ندارند.'));
-  sayIn($('tubeBusy'), t?.busy && t.fresh.length ? 'تازه می‌شود…' : '');      // beside the heading: nothing moves under the finger
-  $('tubeAgain').hidden = !tubeWrong && !(t?.failed && some && !t.busy);
-  $('tubeFresh').classList.toggle('empty', !some && !waits);
+function drawTube(behavior) {
+  drawPane(); drawDeck();
+  const t = tube, may = settings(), some = !!t?.channels.length, list = $('tubeShelf').querySelector('ul');
+  if (t && !nooks().some(([id]) => id === nook)) nook = 'new';
+  const all = t ? nooks() : [], line = $('tubeGroups'), is = JSON.stringify(all), c = nook.startsWith('c:') ? t.channels.find((x) => 'c:' + x.id === nook) : null;
+  line.hidden = all.length < 2;
+  if (line.dataset.is !== is) { line.dataset.is = is; line.replaceChildren(...all.map(([id, name]) => { const b = named('button', name, { onclick: () => pickNook(id) }); b.dataset.part = id; return b; })); behavior ??= 'auto'; }
+  for (const b of line.children) b.setAttribute('aria-pressed', String(b.dataset.part === nook));
+  if (behavior) alongTo(line, behavior);
+
+  $('tubeHow').hidden = !t || t.key || !seeking; sayIn($('tubeHow'), 'نتیجه‌ها روی خود تلویزیون می‌آید.' + (may ? ' اگر ته این صفحه کلید جست‌وجو بگذاری، همین‌جا می‌آید.' : ''));
   if (!t?.busy || !fresh.length) fresh = t?.fresh || [];                      // while they are read the list stays as it is under the finger
-  if (waits && (!t || some)) { drawWaiting($('tubeFresh').querySelector('ul')); $('tubeFresh').querySelector('.all').hidden = true; }
-  else drawPart('tubeFresh', fresh);
-  $('tubeSeen').hidden = !t?.seen.length; drawPart('tubeSeen', t?.seen || []);
-  $('tubeMine').hidden = !t || (!some && !may); $('tubeAdd').hidden = $('tubeKey').hidden = !t || !may;
-  drawFaces($('tubeFaces'), t?.channels || []);
-  $('tubeOpen').hidden = !tubeApp();
+  const read = c && channelsRead.get(c.id), old = nook === 'new', busy = c ? !read || read.busy : old && !!t?.busy;
+  shelved = c ? read?.videos || fresh.filter((v) => v.channel === c.id) : nook === 'kept' ? t.kept : nook === 'seen' ? t.seen : fresh;
+  const waits = !tubeWrong && !shelved.length && (!t || busy);
+  sayIn($('tubeShelfName'), c?.name || (shelved.length ? number(shelved.length) + ' ویدیو' : '')); sayIn($('tubeBusy'), busy && shelved.length ? 'تازه می‌شود…' : '');      // beside the heading: nothing moves under the finger
+  $('tubeDrop').hidden = !c || !may; $('tubeShelfHead').hidden = !$('tubeShelfName').textContent;
+  sayIn($('tubeSaid'), tubeWrong || (!t ? 'دارد از تلویزیون می‌پرسد…' : c ? (busy ? (shelved.length ? '' : 'دارد ویدیوهایش را می‌گیرد…') : read.wrong || (shelved.length ? '' : 'این کانال ویدیویی ندارد.'))
+    : !old ? '' : !some ? (may ? NO_CHANNELS : 'بالا بنویس چه می‌خواهی ببینی.')
+    : t.busy ? (t.fresh.length ? '' : 'دارد تازه‌ها را می‌گیرد…') : t.failed ? NO_WAY + (t.fresh.length ? '؛ این‌ها مال قبل است.' : '. اینترنت و فیلترشکنش را نگاه کن.') : t.fresh.length ? '' : 'کانال‌هایت چیز تازه‌ای نگذاشته‌اند.'));
+  $('tubeAgain').hidden = !tubeWrong && !(c ? read?.wrong : old && t?.failed && some && !t.busy);
+  if (waits && (!t || some)) drawWaiting(list); else drawClips(list, shelved);
+  $('tubeMine').hidden = $('tubeKey').hidden = !t || !may;
   $('tubeKeyWipe').hidden = !t?.key; sayIn($('tubeKeyNow'), t?.key ? 'گذاشته شده' : 'هنوز نیست');
   tellClips(); if (opened) drawChannelHead();
 }
-$('tubeAgain').onclick = () => { tubeWrong = ''; drawTube(); askTube(); };
+$('tubeAgain').onclick = () => { if (nook.startsWith('c:') && !tubeWrong) return readChannel(nook.slice(2)); tubeWrong = ''; drawTube(); askTube(); };
 $('tubeOpen').onclick = () => tell('open', { pkg: tubeApp() }, 'روی تلویزیون باز شد');
 
 /** Channels in one line, each by its first letters. */
@@ -159,6 +229,7 @@ function drawPane() {
   const deeper = PANES.indexOf(next) > PANES.indexOf(pane);
   left[pane] = { at: $('youtube').scrollTop, by: document.activeElement }; pane = next;
   for (const p of PANES) $(p).hidden = p !== next;
+  $('tubeDeck').hidden = next !== 'tubeMain';
   if (next === 'tubeMain') $('tubeFind').value = '';                         // those words were of what is left now
   $('youtube').scrollTop = deeper ? 0 : left[next]?.at || 0;
   (deeper ? $(next).querySelector('h2') : left[next]?.by)?.focus({ preventScroll: true });
@@ -181,6 +252,7 @@ async function find4(q) {
   try { Object.assign(mine, await ask('youtube/search?q=' + encodeURIComponent(q), null, 30)); } catch (e) { mine.wrong = why(e); mine.tv = e.tv; }
   mine.busy = false; if (sought === mine) drawFound();
 }
+$('tubeFind').onfocus = () => { seeking = true; drawTube(); };
 $('tubeForm').onsubmit = (e) => { e.preventDefault(); const q = $('tubeFind').value.trim(); if (q) seek(q).then((done) => { if (done) $('tubeFind').blur(); }); };
 function drawFound() {
   const { q, busy, wrong, tv, videos = [], channels = [] } = sought, list = $('tubeFound').querySelector('ul');
@@ -218,19 +290,20 @@ async function changeTube(path, body, seconds) {
   tubeActs++;
   try { return await ask(path, body, seconds); } finally { tubeActs++; }
 }
-$('channelHold').onclick = async () => {
-  const { id, name } = opened, on = !isMine(id), b = $('channelHold');
+async function holdChannel(id, name, on, b) {
   if (!on && !confirm(`«${name}» از کانال‌های من برود؟`)) return;
   b.disabled = true;
   try {
     const c = await changeTube('youtube/channels', { id, name, on }, 25);
-    tube.channels = tube.channels.filter((x) => x.id !== id).concat(on ? c : []); if (!on) tube.fresh = tube.fresh.filter((v) => v.channel !== id);
+    tube.channels = tube.channels.filter((x) => x.id !== id).concat(on ? c : []); if (!on) { tube.fresh = tube.fresh.filter((v) => v.channel !== id); channelsRead.delete(id); }
     for (const x of sought?.channels || []) if (x.id === id) x.mine = on;
     if (sought?.channels) drawFaces($('foundFaces'), sought.channels);
     toast(on ? 'به کانال‌های من اضافه شد' : 'برداشته شد');
   } catch (e) { toast(why(e)); }
   b.disabled = false; drawTube(); askTube();
-};
+}
+$('channelHold').onclick = () => holdChannel(opened.id, opened.name, !isMine(opened.id), $('channelHold'));
+$('tubeDrop').onclick = () => { const c = tube.channels.find((x) => 'c:' + x.id === nook); if (c) holdChannel(c.id, c.name, false, $('tubeDrop')); };
 /** One field, one button, and what came of it in the line under them. */
 function small(form, input, said, send) {
   $(form).onsubmit = async (e) => {

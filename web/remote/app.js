@@ -377,9 +377,10 @@ function drawTiles() {
 function drawWays() {
   const live = !hasLive() || state.tiles.some((t) => t.target === LIVE), films = !hasFilms() || (state.tiles.some((t) => t.kind === 'films') && !onItsWay());
   const tube = !hasYoutube() || state.tiles.some((t) => isTube(t.target));
-  $('liveWay').hidden = live; $('filmsWay').hidden = films; $('tubeWay').hidden = tube; $('ways').hidden = live && films && tube;
+  $('liveWay').hidden = live; $('filmsWay').hidden = films; $('tubeWay').hidden = tube; $('vpnWay').hidden = !settings() || !hasServers(); $('ways').hidden = live && films && tube && $('vpnWay').hidden;
 }
 $('tubeWay').onclick = () => go('youtube');
+$('vpnWay').onclick = () => go('vpnPage');
 $('liveWay').onclick = () => go('channels');
 $('filmsWay').onclick = () => go('films');
 
@@ -880,6 +881,7 @@ $('remove').onclick = () => { if (confirm('کاشی از باکس حذف شود�
 /** The settings are everybody's; who has no use for them hides them on the phone in the hand. */
 const settings = () => !!state?.owner && !localStorage.getItem('kashi-plain');
 function drawTabs() {
+  if (state) drawWays();
   $('moreTab').hidden = !settings(); $('showMore').hidden = !state?.owner || settings();
   if (!may(tab)) go('home');
 }

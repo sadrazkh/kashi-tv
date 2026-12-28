@@ -93,3 +93,37 @@ class VpnTrialTest {
         assertEquals("", Discreet.text("")); assertEquals("وصل نشد", Discreet.text("وصل نشد"))
     }
 }
+
+class OwnTest {
+    private var disk: String? = null
+    private fun own() = Own(disk) { disk = it }
+
+    @Test fun whatTheFamilySaysOfItsServersStays() {
+        own().run { star("a", true); star("b", true); star("a", false); name("a", "خانه"); last = "b"; self = true }
+        val o = own(); assertEquals(setOf("b"), o.stars()); assertTrue(o.isStar("b")); assertEquals("خانه", o.name("a")); assertEquals("b", o.last); assertTrue(o.self)
+        o.name("a", ""); assertNull(own().name("a"))
+    }
+
+    @Test fun whatIsGoneIsForgotten() {
+        own().run { star("a", true); star("b", true); name("b", "ب"); name("sub", "اشتراک") }
+        own().only(setOf("a", "sub")); val o = own(); assertEquals(setOf("a"), o.stars()); assertNull(o.name("b")); assertEquals("اشتراک", o.name("sub"))
+        val before = disk; own().only(setOf("a", "sub")); assertTrue("nothing to write", before === disk)
+    }
+
+    @Test fun aBrokenNoteIsAnEmptyOne() { disk = "{oh"; assertTrue(own().stars().isEmpty()); assertFalse(own().self) }
+}
+
+class RestlessTest {
+    private val r = Restless(); private var now = 0L
+    private fun wait(works: Boolean): Int { var n = 0; while (true) { now += 30_000; n++; if (r.next(works, now)) return n } }
+
+    @Test fun oneBadMinuteIsNoReason() {
+        assertFalse(r.next(false, 1)); assertFalse(r.next(false, 2)); assertFalse(r.next(true, 3))
+        assertFalse(r.next(false, 4)); assertFalse(r.next(false, 5)); assertTrue(r.next(false, 6))
+    }
+
+    @Test fun whereNothingIsFoundItLooksMoreAndMoreSeldom() {
+        assertEquals(listOf(3, 10, 20, 40, 60, 60), List(6) { wait(false) }); assertEquals(6, r.tries)
+        r.next(true, now); assertEquals(0, r.tries); assertEquals(3, wait(false))
+    }
+}

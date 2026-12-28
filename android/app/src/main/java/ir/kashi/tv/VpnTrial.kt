@@ -1,6 +1,8 @@
 package ir.kashi.tv
 
 import com.irnetfree.vpn.core.ServerLabel
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * A server that was just chosen, on trial: whoever chose it may be in another country, so one that nothing goes
@@ -51,6 +53,53 @@ class Trials(kept: String?, private val keep: (String?) -> Unit) {
             stalled && theirs == false -> false
             else -> own
         }
+    }
+}
+
+/**
+ * What the family says of its servers: the favourites, names of its own, the one that worked before this one, and whether
+ * the box looks for another by itself. A refresh gives a subscription's servers their old names back, but not other
+ * ids, so all of this stands beside IRNetFree's list and not in it. On the main thread alone, as that list.
+ */
+class Own(kept: String?, private val keep: (String) -> Unit) {
+    private val o = runCatching { JSONObject(kept ?: "{}") }.getOrDefault(JSONObject())
+    private val stars = LinkedHashSet(o.optJSONArray("stars")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty())
+    private val names = HashMap<String, String>().apply { o.optJSONObject("names")?.let { n -> for (k in n.keys()) put(k, n.optString(k)) } }
+    var last: String = o.optString("last"); set(v) { if (v != field) { field = v; write() } }
+    var self: Boolean = o.optBoolean("self"); set(v) { if (v != field) { field = v; write() } }
+
+    fun isStar(id: String) = id in stars
+    fun stars(): Set<String> = stars.toSet()
+    fun star(id: String, on: Boolean) { if (if (on) stars.add(id) else stars.remove(id)) write() }
+    fun name(id: String): String? = names[id]
+    fun name(id: String, name: String) { if (name.isEmpty()) names.remove(id) else names[id] = name; write() }
+    /** Those that are gone are forgotten. */
+    fun only(ids: Set<String>) { if (stars.retainAll(ids) or names.keys.retainAll(ids)) write() }
+
+    private fun write() = keep(JSONObject().put("stars", JSONArray(stars.toList())).put("names", JSONObject(names.toMap())).put("last", last).put("self", self).toString())
+}
+
+/**
+ * When a box that nobody sits beside looks for another server by itself: not for one bad minute, and where nothing was
+ * found (the line itself may be cut) less and less often.
+ */
+class Restless {
+    private var bad = 0; private var from = 0L
+    /** How often it has looked since something last went through. */
+    var tries = 0; private set
+
+    /** [works]: something goes through now. True: it is time to look. */
+    fun next(works: Boolean, now: Long): Boolean {
+        if (works) { bad = 0; tries = 0; from = 0; return false }
+        if (++bad < PATIENCE || now < from) return false
+        from = now + minOf(FIRST_MS shl minOf(tries, 3), MOST_MS); tries++; bad = 0
+        return true
+    }
+
+    companion object {
+        const val PATIENCE = 3
+        const val FIRST_MS = 5 * 60_000L
+        const val MOST_MS = 30 * 60_000L
     }
 }
 

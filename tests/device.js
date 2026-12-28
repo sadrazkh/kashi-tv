@@ -199,8 +199,10 @@ async function touch(node) {
  * whether anything goes through ([REAL]) is carried on to where it really is, and a subscription to this machine's own site.
  */
 const reached = [], REAL = 'cp.cloudflare.com';
-const socks = () => net.createServer((c) => {
-  c.on('error', () => {});
+/** The ports of those that work no more. */
+const broken = new Set();
+const socks = (port) => net.createServer((c) => {
+  c.on('error', () => {}); if (broken.has(port)) return c.destroy();
   c.once('data', () => {
     c.write(Buffer.from([5, 0]));
     c.once('data', (d) => {
@@ -218,7 +220,7 @@ const socks = () => net.createServer((c) => {
 
 (async () => {
   console.log(`Android ${sh('getprop ro.build.version.release')} (${sdk}), ${sh('getprop ro.product.cpu.abi')}`);
-  for (const port of [11080, 11081]) socks().listen(port, '0.0.0.0');
+  for (const port of [11080, 11081]) socks(port).listen(port, '0.0.0.0');
   net.createServer((c) => c.on('error', () => {})).listen(11082, '0.0.0.0');        // a server that is there and carries nothing
   adb('logcat', '-b', 'all', '-c');
   adb('install', '-r', '-g', apk);
@@ -376,7 +378,8 @@ const socks = () => net.createServer((c) => {
   if (standin && hears) {
     sh(`am force-stop ${SELF}`); await ask('open', { pkg: SELF });
     const told = (is, seconds = 6) => until(async () => { const w = await nowOn(); return w && is(w) && w; }, seconds), hit = async (what, more) => (await ask('now', { do: what, pkg: SELF, ...more })).status, more = async () => JSON.stringify(await nowOn()) + top();
-    const n1 = await told((w) => w.pkg === SELF, 15); await sleep(2000); const n2 = await nowOn();
+    // Android 9 may begin an app anew within its first seconds: the film is measured once it plays, and again if it began meanwhile
+    let n1, n2; for (let i = 0; i < 3 && !(n2?.at > n1?.at); i++) { const first = await told((w) => w.pkg === SELF, 15); n1 = await told((w) => w.pkg === SELF && w.state === 'playing', 15) || first; if (i || first?.state !== 'playing') note(`the film began anew: ${JSON.stringify(first)} ${n2?.at}`); await sleep(2000); n2 = await nowOn(); }
     check('what another app plays is told', n1 && [n1.from, n1.app, n1.title, n1.by, n1.state, n1.length, n1.can.join()].join('|') === 'app|Stand-in|Film 1|Somebody|playing|3600000|toggle,seek,next', JSON.stringify(n1) + await more());
     check('and how it goes on', n1?.at >= 600000 && n2?.at - n1.at > 1500 && n2.at - n1.at < 8000, `${n1?.at} ${n2?.at}`);
     const s1 = [await hit('pause')], n3 = await told((w) => w.state === 'paused'); s1.push(await hit('pause')); await sleep(1000); const n4 = await nowOn();
@@ -663,14 +666,15 @@ const socks = () => net.createServer((c) => {
 
   // ---- YouTube: what this box says by itself; whether YouTube answers a build machine is no matter of ours
   const yt = await ask('youtube'), persian = (r) => r.status >= 400 && /[آ-ی]{2}/.test(r.error || '');
-  check('YouTube\'s page has its answer, with no key and no channel', yt.status === 200 && (await state()).youtube === 1 && yt.key === false && ['channels', 'fresh', 'seen'].every((k) => Array.isArray(yt[k]) && !yt[k].length) && yt.busy === false && yt.failed === false, JSON.stringify(yt));
+  check('YouTube\'s page has its answer, with no key and no channel', yt.status === 200 && (await state()).youtube === 2 && yt.key === false && ['channels', 'fresh', 'seen', 'kept'].every((k) => Array.isArray(yt[k]) && !yt[k].length) && yt.busy === false && yt.failed === false, JSON.stringify(yt));
   const search0 = await ask('youtube/search?q=' + encodeURIComponent('باران')); check('a search without a key is sent to the TV', search0.status === 409 && search0.tv === true && persian(search0), JSON.stringify(search0));
   const keys0 = [await ask('youtube/key', { key: 'short' }), await ask('youtube/key', { key: 'a-key-that-nobody-ever-made' }, BOX, token, 40)]; note('a made-up key: ' + keys0[1].error);
   check('a wrong key is not kept, and it is said why', keys0.every(persian) && (await ask('youtube')).key === false, JSON.stringify(keys0));
-  const odd = [await ask('youtube/play', { id: '../../etc/x' }), await ask('youtube/play', { id: '' }), await ask('youtube/channels', { id: 'UC/../x', name: 'x', on: true }), await ask('youtube/channel?id=x')], odd1 = await ask('youtube/picture?id=..%2F..%2Fshared_prefs');
+  const odd = [await ask('youtube/play', { id: '../../etc/x' }), await ask('youtube/play', { id: '' }), await ask('youtube/channels', { id: 'UC/../x', name: 'x', on: true }), await ask('youtube/channel?id=x'), await ask('youtube/keep', { id: 'never-heard', on: true })], odd1 = await ask('youtube/picture?id=..%2F..%2Fshared_prefs');
   check('what is no video and no channel is refused', odd.every(persian) && odd1.status === 404, JSON.stringify([odd, odd1]));
   const told0 = () => quiet(() => sh('logcat -d | grep "START u0" | grep "dat=https://www.youtube.com"')).trim(), play0 = await ask('youtube/play', { id: 'kashi-tests' }), seen0 = (await ask('youtube')).seen.map((v) => v.id).join();
-  if (play0.status === 200) { check('a video is opened on the TV by its address, and is the last one seen', await until(told0, 10) && seen0 === 'kashi-tests', `${told0()} ${seen0} ${top()}`); note('it is shown by ' + top()); await sleep(2000); shot('youtube'); await ask('key', { key: 'home' }); await until(() => top().endsWith('.HomeActivity'), 15); }
+  if (play0.status === 200) { check('a video is opened on the TV by its address, and is the last one seen', await until(told0, 10) && seen0 === 'kashi-tests', `${told0()} ${seen0} ${top()}`); note('it is shown by ' + top()); await sleep(2000);
+    check('and can be put by for later', (await ask('youtube/keep', { id: 'kashi-tests', on: true })).status === 200 && (await ask('youtube')).kept[0]?.id === 'kashi-tests' && (await ask('youtube/keep', { id: 'kashi-tests', on: false })).status === 200 && !(await ask('youtube')).kept.length); shot('youtube'); await ask('key', { key: 'home' }); await until(() => top().endsWith('.HomeActivity'), 15); }
   else { check('with no app for it that is said, and it was not seen', persian(play0) && !seen0, JSON.stringify(play0) + seen0); note('no app here opens YouTube: ' + play0.error); }
 
   // ---- the live TV: a part of Kashi, in a process of its own
@@ -794,6 +798,8 @@ const socks = () => net.createServer((c) => {
     const list = (await vpn('servers')).servers || [], [first, second, dead] = list;
     if (check('one without a name is not called by its address', list.length === 3 && second.name === 'دومی' && dead.name === 'سرور ۳', JSON.stringify(list))) {
     check('what is there already is not added again', (await vpn('add', { text: 'socks://10.0.2.2:11081#دومی' })).added === 0); check('and none of them took the place of the one in use', (await vpn()).chosen?.id === first.id, await now());
+    const starred = [await vpn('fav', { id: second.id, on: true }), await vpn('name', { id: dead.id, name: 'خراب' }), await vpn('name', { id: second.id, name: 'socks://10.0.2.2:11081' })], after = (await vpn('servers')).servers;
+    check('one gets a star, and one a name of the family\'s own, which is no address', starred.map((r) => r.status).join() === '200,200,409' && after.map((x) => x.fav).join() === 'false,true,false' && after[2].name === 'خراب' && after[1].name === 'دومی', JSON.stringify(starred) + JSON.stringify(after));
     const sub = await vpn('add', { text: 'http://10.0.2.2:8795/sub?key=secret#خانه' }), own = await until(async () => { const l = await vpn('servers'); return !(await vpn()).busy && l.subs[0]?.count === 2 && l; }, 30);
     check('a subscription brings its servers', sub.sub && own && own.subs[0].name === 'خانه' && own.subs[0].used === 3 && own.subs[0].total === 1000 && own.subs[0].until === 19e11 && own.servers.filter((x) => x.sub === sub.sub).length === 2, JSON.stringify(sub) + await now());
     check('and goes with them', (await vpn('remove', { sub: sub.sub })).status === 200 && (await vpn('servers')).servers.length === 3, await now());
@@ -808,12 +814,22 @@ const socks = () => net.createServer((c) => {
       check('and the phones\' lines are still there', String(await lines()) === '200,true', String(await lines()));
       const other = best?.chosen.id === first.id ? second : first, went = await vpn('choose', { id: other.id }), there = await until(async () => { const v = await vpn(); return !v.trying && v.chosen?.id === other.id && v.state === 'connected' && v; }, 40);
       check('another one is taken', went.status === 200 && there?.works === true && there.up > 0, JSON.stringify(went) + await now());
+      check('and the one before it is remembered', !best || there?.last?.id === best.chosen.id, JSON.stringify(there?.last));
+      const only = await vpn('measure', { of: [other.id, dead.id] }), of2 = (await vpn()).finding, over = await until(async () => { const v = await vpn(); return !v.finding && v; }, 60);
+      check('some of them are measured, and nothing is changed by it', only.status === 200 && of2?.of === 2 && of2.only && over?.chosen.id === other.id && !over.trying && over.said, JSON.stringify([only, of2, over]));
       check('the one in use is not taken away', (await vpn('remove', { id: other.id })).status === 409);
       const t1 = Date.now(), tried = await vpn('choose', { id: dead.id }), v1 = await vpn(); check('a dead one is tried', tried.status === 200 && v1.trying?.id === dead.id && v1.trying.left > 20, JSON.stringify([tried, v1]));
       const back = await until(async () => { const v = await vpn(); return !v.trying && v.chosen?.id === other.id && v.state === 'connected' && v; }, 55), took = Date.now() - t1;
       check('and the box is back on the one before by itself', back && took < 50000 && /جواب نداد/.test(back.said), `${took} ms ` + await now()); note(`back in ${took} ms: ${back?.said}`);
       check('something goes through it again', await until(async () => (await vpn()).works === true, 25), await now());
       check('the phones\' lines outlived all of it', String(await lines()) === '200,true', String(await lines()));
+      if (sdk === 34) {                                                              // two minutes and more: on one of them alone
+        const t2 = Date.now(); check('the box may look for another one by itself', (await vpn('self', { on: true })).status === 200 && (await vpn()).self === true);
+        broken.add(other.id === first.id ? 11080 : 11081);
+        const moved = await until(async () => { const v = await vpn(); return v.chosen?.id !== other.id && !v.trying && !v.finding && v.state === 'connected' && v; }, 260);
+        check('and does where the one in use dies, with nobody there', moved?.chosen.id === best.chosen.id, await now()); note(`it went on to another server after ${Math.round((Date.now() - t2) / 1000)} seconds`);
+        broken.clear(); await vpn('self', { on: false }); await vpn('choose', { id: other.id }); check('and back at a word', await until(async () => { const v = await vpn(); return v.chosen?.id === other.id && !v.trying && v.works === true; }, 45), await now());
+      }
       onTrial = { dead: dead.id, good: other.id };
     }
     }

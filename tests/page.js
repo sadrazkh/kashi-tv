@@ -2,11 +2,13 @@
 // The phone's page in a real Chrome, with the simulator as the box and the real relay between them:
 //   node tests/page.js              the checks
 //   node tests/page.js --pictures   and the README's pictures, taken again
+// PART: only this part of them (1 to 5), after the pairing, with ports of its own: they can run beside each other. Without it all, one after the other.
 const { spawn } = require('child_process'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
 const { browser, check, done, sleep, until } = require('./chrome.js');
 const { createRelay } = require('../relay/server.js'), { qr } = require('./qr.js');
 const root = path.join(__dirname, '..'), images = process.argv.includes('--pictures') ? path.join(root, 'docs', 'images') : null;
-const PORT = 8791, DEBUG = 9391, RELAY = 8792, KEY = 'a-key-for-this-test', HERE = '192.168.1.5-' + 'ab'.repeat(32), SITE = 'https://example.org/kashi-tv/';
+const PART = Number(process.env.PART || 0), runs = (n) => !PART || PART === n;
+const PORT = PART ? 8860 + PART * 2 : 8791, DEBUG = 9391 + PART * 10, RELAY = PORT + 1, KEY = 'a-key-for-this-test', HERE = '192.168.1.5-' + 'ab'.repeat(32), SITE = 'https://example.org/kashi-tv/';
 const BOX = `http://localhost:${PORT}`;
 
 const post = (p, o, t) => fetch(BOX + p, { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {}, body: JSON.stringify(o) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
@@ -66,8 +68,13 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   const S = await page(390, 844, 2, true, BOX + '/', `Object.defineProperty(navigator, 'standalone', { value: false })`);
   check('Safari carries the key in the address', (await S.js('location.hash')) === '#k=' + token);
   await S.js('forget()'); check('a refused phone drops it', (await S.js('location.hash')) === ''); await S.close();
-  await I.js(`localStorage.setItem('token', '${token}'); location.reload()`); await sleep(800);
+  await I.js(`localStorage.setItem('token', '${token}'); setTimeout(() => location.reload())`); await sleep(800);
 
+  const LONG = { pkg: 'yt', title: 'طرز تهیه‌ی قورمه‌سبزی خوش‌رنگ و جاافتاده به روش مادربزرگ، قسمت دوازدهم', by: 'آشپزخانه‌ی ایرانی', state: 'playing', at: 754e3, length: 1834e3, can: ['toggle', 'seek', 'next', 'prev'] };
+  const clock = (id) => I.js(`document.getElementById('${id}').textContent`);
+  const set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) }), toast = (text) => I.sees(`document.getElementById('toast').textContent.includes('${text}')`);
+
+  if (runs(1)) {
   // ---- the settings
   await I.js(`go('more')`); await I.shot('phone-settings.png'); await I.js(`go('phonesPage')`);
   check('the phones are listed', await I.sees(`document.querySelectorAll('#devices li').length === 3`));
@@ -85,7 +92,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await I.js(`go('more')`);
   // hidden by whom they are too much for, on that phone only
   await I.press('#hideMore'); check('the settings can be hidden on this phone', await I.sees(`document.getElementById('moreTab').hidden && document.getElementById('more').hidden && !document.getElementById('home').hidden`));
-  await I.js(`location.reload()`); await sleep(500); check('and stay so', await I.sees(`document.querySelectorAll('.tile').length === 4 && document.getElementById('moreTab').hidden && !document.getElementById('showMore').hidden`));
+  await I.js(`setTimeout(() => location.reload())`); await sleep(500); check('and stay so', await I.sees(`document.querySelectorAll('.tile').length === 4 && document.getElementById('moreTab').hidden && !document.getElementById('showMore').hidden`));
   await I.js(`document.getElementById('showMore').scrollIntoView()`); await I.shot('show-settings.png', process.env.SHOTS);
   check('a small button at the very end brings them back', await I.js(`document.getElementById('home').lastElementChild.id === 'showMore'`)); await I.press('#showMore');
   check('at once', await I.sees(`!document.getElementById('moreTab').hidden && !document.getElementById('more').hidden && document.getElementById('showMore').hidden`)); await I.js(`go('phonesPage')`); await I.sees(`document.querySelectorAll('#devices li').length === 3`);
@@ -94,7 +101,6 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('an old entry goes, the phone in the hand cannot', await I.sees(`document.querySelectorAll('#devices li').length === 2 && document.querySelectorAll('#devices button').length === 1`));
 
   // ---- a sentence on the TV: now, or at its hour
-  const set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) }), toast = (text) => I.sees(`document.getElementById('toast').textContent.includes('${text}')`);
   const line = (text) => I.js(`[...document.querySelectorAll('#reminders li')].find((l) => l.textContent.includes('${text}'))?.textContent`), under = (text, n) => I.js(`[...document.querySelectorAll('#reminders li')].find((l) => l.textContent.includes('${text}')).querySelectorAll('button')[${n}].click()`);
   await I.js(`go('sayPage')`); await I.press('#sayNow'); check('nothing written is said', await toast('اول بنویس') && !(await tv()).message);
   await I.fill({ say: 'ناهار حاضر است' }); await I.press('#sayNow');
@@ -120,7 +126,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await under('دکتر', 1); check('one is taken off, and that of another phone stays', await I.sees(`!document.getElementById('reminders').textContent.includes('دکتر') && document.getElementById('reminders').textContent.includes('قطره‌ی چشم')`));
 
   // ---- the TV's clock
-  const clock = (id) => I.js(`document.getElementById('${id}').textContent`), zone = await I.js('ZONE'); await set({ zone });
+  const zone = await I.js('ZONE'); await set({ zone });
   check('it says it is on a cable', (await clock('wifiNow')) === 'با کابل'); check('the networks are not looked for before one asks', await I.js(`wifi === null`));
   await I.js(`go('netPage'); document.getElementById('clock').scrollIntoView(); refresh()`); check('the TV\'s clock is told', await I.sees(`document.getElementById('clockSaid').textContent === 'درست است.'`));
   await I.shot('settings-clock.png', process.env.SHOTS);
@@ -165,13 +171,13 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await I.press('#wifiThere'); check('and opens its own page of it', await until(async () => (await tv()).showing === 'تنظیمات وای‌فای'));
   await again({ setup: true, can: 'list', ssid: '' }); await post('/api/key', { key: 'home' }, token);
 
-  // ---- all of the settings on small phones
+  // ---- all of the settings on small phones; the parts of a list are in a line that is moved by itself
   await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`); await set({ sees: false, usb: false, dev: false });
   for (const [w, h] of [[320, 568], [375, 549]]) {
     await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150); const out = [];
     for (const p of ['more', ...await I.js(`[...document.querySelectorAll('#more [data-page]')].map((b) => b.dataset.page)`)]) {
       await I.js(`go('more'); go('${p}')`); await (p === 'accessPage' ? I.sees(`!$('steps').hidden`) : p === 'netPage' ? I.sees(`document.querySelector('.net')`) : sleep(120)); if (p === 'netPage') await net('Mehman');
-      out.push(...await I.js(`[...document.querySelectorAll('#top *, #${p} *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth || (e.matches('button, select, summary, input:not([type=checkbox], [type=radio])') && r.height < 42)); }).map((e) => '${p} ' + e.tagName + '#' + (e.id || e.textContent.trim().slice(0, 30))).concat($('${p}').scrollWidth > innerWidth ? '${p} too wide' : [])`)); await I.js(`$('toast').hidden = true`); await I.shot(`settings-${w}-${p}.png`, process.env.SHOTS);
+      out.push(...await I.js(`[...document.querySelectorAll('#top *, #${p} *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && ((!e.parentNode.closest('.chips') && (r.left < 0 || r.right > innerWidth)) || (e.matches('button, select, summary, input:not([type=checkbox], [type=radio])') && r.height < 42)); }).map((e) => '${p} ' + e.tagName + '#' + (e.id || e.textContent.trim().slice(0, 30))).concat($('${p}').scrollWidth > innerWidth ? '${p} too wide' : [])`)); await I.js(`$('toast').hidden = true`); await I.shot(`settings-${w}-${p}.png`, process.env.SHOTS);
     }
     check(`the settings fit a ${w}×${h} phone, with large targets`, !out.length, out.join('; '));
   }
@@ -196,7 +202,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await I.js(`go('keys')`);
   check('the TV shows on the phone', await I.sees(`!document.getElementById('live').hidden && document.getElementById('live').dataset.drawn > 0 && document.getElementById('live').width > 900`));
   await I.js(`document.getElementById('toast').hidden = true`); await I.shot('phone-live.png');
-  const LONG = { pkg: 'yt', title: 'طرز تهیه‌ی قورمه‌سبزی خوش‌رنگ و جاافتاده به روش مادربزرگ، قسمت دوازدهم', by: 'آشپزخانه‌ی ایرانی', state: 'playing', at: 754e3, length: 1834e3, can: ['toggle', 'seek', 'next', 'prev'] }, tall = [];
+  const tall = [];
   // everything one steers with is there at once: on a small iPhone in its browser, an older one's app, and any of them turned sideways
   for (const [w, h] of [[375, 548], [320, 568], [375, 667], [390, 664], [844, 390], [667, 331]]) {
     await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150);
@@ -294,6 +300,9 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await named('https://example.com/x'); check('any other code leaves the arrows where they are', (await card()).arrows && (await card()).away === 'نمی‌خواهم'); await I.shot('qr-other.png', process.env.SHOTS);
   await I.js(`localStorage.setItem('kashi-plain', '1')`); check('and is not shown where the settings are hidden', await named('https://example.com/y') === null && await named('https://www.youtube.com/x') !== null && await named(ACT) === 'ورود به یوتیوب با این گوشی');
   await I.js(`localStorage.removeItem('kashi-plain'); drawQr(null)`); await set({ still: null });
+  }
+
+  if (runs(2)) {
   // ---- films and files
   {
     const film = async (name) => (await tv()).films.find((f) => f.title.includes(name)), change = (title, o) => set({ film: { title, set: o } });
@@ -351,7 +360,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     const two = make('Jodaei.2011.mkv', 9e6); await I.js(`go('films')`); await I.files('#filmFiles', [two.path]); await I.press('#newGo'); await I.sees(`jobs[0]?.got > 0`); await I.press('#sendStop');
     check('it can be held', await I.sees(`$('sending').hidden && ${row('Jodaei')}?.textContent.includes('نیمه‌کاره مانده')`), await text(row('Jodaei'))); const some1 = (await film('Jodaei')).got; await sleep(600); check('and nothing more goes', (await film('Jodaei')).got === some1 && some1 < 9e6, some1); await I.shot('films-half.png', process.env.SHOTS);
     await slow(0); await button('Jodaei', 'ادامه‌ی فرستادن'); check('and goes on from there', await whole('Jodaei', two) && Number(/at=(\d+)/.exec(await I.js('pieces[0]'))[1]) >= some1, await I.js('pieces[0]'));
-    const three = make('Barf.2006.mkv', 9e6); await slow(300); await I.files('#filmFiles', [three.path]); await I.press('#newGo'); await I.sees(`jobs[0]?.got > 0`); await I.js(`location.reload()`); await sleep(500); await I.sees(`state?.films`); await I.js(`window.confirm = (q) => { window.asked = q; return true; }; go('films')`); await change('Barf', { last: 0 });
+    const three = make('Barf.2006.mkv', 9e6); await slow(300); await I.files('#filmFiles', [three.path]); await I.press('#newGo'); await I.sees(`jobs[0]?.got > 0`); await I.js(`setTimeout(() => location.reload())`); await sleep(500); await I.sees(`state?.films`); await I.js(`window.confirm = (q) => { window.asked = q; return true; }; go('films')`); await change('Barf', { last: 0 });
     check('one left half way says so in a page that knows nothing of it', await I.sees(`${row('Barf')}?.textContent.includes('نیمه‌کاره مانده: ')`)); await slow(0); await button('Barf', 'ادامه‌ی فرستادن'); check('the same file is asked for', await toast('همان فایل')); const left = (await film('Barf')).got;
     await I.files('#filmFiles', [three.path]); check('and it goes on from there, asking nothing again', left > 0 && await whole('Barf', three) && await I.js('pieces[0]').then((p) => p.endsWith('at=' + left)), left);
     const alone = make('Barf-fa.srt', 3e4); await I.files('#filmFiles', [alone.path]); check('a subtitle alone is asked its film', await I.sees(`${shown('newSubRow')} && $('newKeep').hidden && [...$('newSub').options].some((o) => o.textContent === 'Barf (2006)')`)); await I.js(`$('newSub').value = [...$('newSub').options].find((o) => o.textContent === 'Barf (2006)').value`); await I.press('#newGo'); check('and goes to it', await until(async () => (await film('Barf')).subs === 1));
@@ -396,6 +405,9 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await I.js(`window.confirm = () => true`); await I.press('#remove'); check('and with one the TV asks too', await until(async () => (await tv()).showing === 'حذف کاشی؟'));
   await post('/api/key', { key: 'home' }, token);
 
+  }
+
+  if (runs(3)) {
   // ---- the live TV: a page of its own
   {
     const L = await page(390, 844, 2, true, `${BOX}/#k=${token}`, `localStorage.setItem('token', '${token}')`), live = async () => (await tv()).live, on = (o) => post('/api/live/do', o, token);
@@ -478,13 +490,16 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     check('every button has a name', await L.js(`[...document.querySelectorAll('#channels :is(button, input, select)')].every((b) => b.getAttribute('aria-label') || b.textContent.trim())`));
 
     // what is kept, the TV's home, and an older box
-    await L.js(`pickGroup('news')`); await L.js(`location.reload()`); await sleep(900); await L.js(`go('channels')`); check('the group is kept on the phone', await L.sees(`listed?.in === 'news'`));
+    await L.js(`pickGroup('news')`); await L.js(`setTimeout(() => location.reload())`); await sleep(900); await L.js(`go('channels')`); check('the group is kept on the phone', await L.sees(`listed?.in === 'news'`));
     await post('/api/key', { key: 'home' }, token); check('with the TV at home it says that nothing is on', await L.sees(`$('airIdle').textContent.includes('پخش نمی‌شود') && !$('airOpen').hidden`)); await L.press('#airOpen'); check('and opens it again', await until(async () => (await tv()).showing === 'کاشی لایو'));
     await set({ noLive: true }); check('a box without it takes the page away', await L.sees(`$('liveWay').hidden && tab === 'home'`, 12)); await post('/api/key', { key: 'home' }, token);
     await L.press('#allApps button:nth-child(' + ((await tv()).apps.findIndex((a) => a.pkg === 'ir.kashi.live') + 1) + ')'); check('there its button opens it on the TV, as before', await until(async () => (await tv()).showing === 'کاشی لایو') && await L.js(`tab === 'home'`));
     await set({ noLive: false, live: { favs: [], seen: [], at: null, runs: false } }); await post('/api/key', { key: 'home' }, token); await L.js(`localStorage.removeItem('kashi-group')`); await L.close();
   }
 
+  }
+
+  if (runs(4)) {
   // ---- three buttons, the pages behind them, and the phone's own back
   {
     const N = await page(390, 844, 2, true, `${BOX}/#k=${token}`, `localStorage.setItem('token', '${token}'); Object.defineProperty(navigator, 'standalone', { value: false })`);
@@ -495,7 +510,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     await N.press('#topBack'); check('that way leads to where one came from, on the row that was pressed', await at('more') && await N.js(`document.activeElement.dataset.page === 'vpnPage' && $('top').hidden`), await where());
     await N.press('[data-page=themePage]'); await at('themePage', 'more'); await phoneBack(); check('so does the phone\'s own back', await at('more'), await where()); await phoneBack(); check('and again', await at('home') && await marked() === 'home', await where());
     await N.js('history.forward()'); check('its forward goes there again', await at('more'), await where()); await N.js('history.forward()'); check('all the way', await at('themePage', 'more'), await where());
-    await N.press('[data-tab=keys]'); check('another button leaves no page behind it', await at('keys'), await where()); await N.press('[data-tab=home]'); await N.press('#filmsWay'); await at('films'); await N.js(`location.reload()`); await sleep(500);
+    await N.press('[data-tab=keys]'); check('another button leaves no page behind it', await at('keys'), await where()); await N.press('[data-tab=home]'); await N.press('#filmsWay'); await at('films'); await N.js(`setTimeout(() => location.reload())`); await sleep(500);
     check('opened anew it begins at home, with the key in the address', await N.sees('state') && await at('home'), await where());
     await N.js(`go('more'); go('vpnPage'); go('home'); go('films'); back(); go('keys'); go('home')`); check('pressed faster than the phone follows, it still ends right', await at('home'), await where());
     const entries = async () => (await N.cdp('Page.getNavigationHistory')).result; check('and from home the next back leaves', await until(async () => { const { currentIndex, entries: e } = await entries(); return e[currentIndex - 1]?.url === 'about:blank'; }), JSON.stringify((await entries()).currentIndex));
@@ -526,7 +541,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
 
     // large
     await play(YT); await N.sees(`on?.title`); await N.js(`go('keys'); $('nowOpen').focus(); $('nowOpen').click()`);
-    check('its title opens it large, with back on the side where its time begins', await N.sees(`!$('large').hidden && $('sheetTitle').textContent === 'قورمه‌سبزی' && $('sheetApp').textContent === 'YouTube' && $('sheetBy').textContent === 'آشپزخانه' && $('sheetWay').hidden && $('sheetBlind').hidden && $('sheetBack').getBoundingClientRect().left < $('sheetOn').getBoundingClientRect().left && $('sheetPrev').getBoundingClientRect().left < $('sheetNext').getBoundingClientRect().left`) && await N.sees(`$('sheetIcon').naturalWidth > 0`));
+    check('its title opens it large, with back on the side where its time begins', await N.sees(`!$('large').hidden && $('sheetTitle').textContent === 'قورمه‌سبزی' && $('sheetApp').textContent === 'YouTube' && $('sheetBy').textContent === 'آشپزخانه' && !$('sheetWay').hidden && $('sheetWay').textContent === 'ویدیوهای دیگر' && $('sheetBlind').hidden && $('sheetBack').getBoundingClientRect().left < $('sheetOn').getBoundingClientRect().left && $('sheetPrev').getBoundingClientRect().left < $('sheetNext').getBoundingClientRect().left`) && await N.sees(`$('sheetIcon').naturalWidth > 0`));
     check('as a dialog with its name, and what is under it out of reach', await N.js(`$('sheet').getAttribute('role') === 'dialog' && $('sheet').getAttribute('aria-modal') === 'true' && $($('sheet').getAttribute('aria-labelledby')).textContent === 'قورمه‌سبزی' && $('sheet').contains(document.activeElement) && [...$('app').children].every((n) => n.id === 'large' || n.inert) && [...$('sheet').querySelectorAll('button, input')].every((b) => b.getAttribute('aria-label') || b.textContent.trim())`));
     const tabbed = []; for (let i = 0; i < 14; i++) { for (const type of ['keyDown', 'keyUp']) await N.cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }); tabbed.push(await N.js(`document.activeElement === document.body || $('sheet').contains(document.activeElement) ? document.activeElement.id : 'OUT ' + document.activeElement.id`)); }
     check('the keyboard stays in it, and comes to every button', !tabbed.join().includes('OUT') && ['sheetShut', 'sheetSlide', 'sheetPrev', 'sheetBack', 'sheetToggle', 'sheetOn', 'sheetNext', 'sheetMute'].every((x) => tabbed.includes(x)), tabbed.join());
@@ -575,6 +590,14 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     await play(null); await N.close();
   }
 
+  }
+
+  if (runs(5)) {
+  // what the first part leaves behind: two phones, and a photo of the family
+  if (PART === 5) {
+    const { devices } = await get('/api/devices', token), last = devices.find((d) => !d.me && d.name === 'صدرا') || devices.find((d) => !d.me); await post('/api/devices/remove', { id: last.id }, token);
+    await I.js(`(async () => { const c = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }), b = await new Promise((r) => c.toBlob(r, 'image/jpeg')); await fetch('api/photo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg' }, body: b }); })()`);
+  }
   // ---- what is allowed
   {
     const N = await page(390, 844, 2, true, `${BOX}/#k=${token}`, `localStorage.setItem('token', '${token}')`), row = (name) => `[...document.querySelectorAll('#accessList li')].find((l) => l.textContent.includes('${name}'))`, steps = () => N.js(`[...$('steps').children].map((l) => l.className).join()`);
@@ -682,5 +705,6 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await T.js(`send({ focus: 4 })`); const six = await until(async () => (await tv()).code);
   check('the TV\'s six figures do not pair from outside', (await fetch(at2 + 'api/pair', { method: 'POST', body: JSON.stringify({ code: six, name: 'x' }) })).status === 403); await post('/api/key', { key: 'back' }, token);
   await I.press('#awayOff'); check('the relay is left', await I.sees(`!state.away.url && !document.getElementById('awayForm').hidden`));
+  }
 })().catch((e) => check('the run finished', false, e.stack))
-  .finally(() => done('Page', () => { kids.forEach((k) => k.kill()); chrome?.close(); relay?.closeAllConnections(); relay?.close(); fs.rmSync(picked, { recursive: true, force: true }); }));
+  .finally(() => done('Page' + (PART ? ` ${PART}` : ''), () => { kids.forEach((k) => k.kill()); chrome?.close(); relay?.closeAllConnections(); relay?.close(); fs.rmSync(picked, { recursive: true, force: true }); }));

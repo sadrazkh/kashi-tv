@@ -5,8 +5,8 @@ const chrome = [process.env.CHROME, '/usr/bin/google-chrome', 'C:/Program Files/
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(f, seconds = 8) { for (let i = 0; i < seconds * 10; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(100); } return null; }
-let failed = 0; const told = [];
-const check = (what, ok, more = '') => { told.push(`${ok ? 'pass' : 'FAIL'}  ${what}  ${String(more).slice(0, 700)}`.trim()); console.log(told.at(-1)); if (!ok) failed++; };
+let failed = 0, over = false; const told = [];
+const check = (what, ok, more = '') => { if (over) return; told.push(`${ok ? 'pass' : 'FAIL'}  ${what}  ${String(more).slice(0, 700)}`.trim()); console.log(told.at(-1)); if (!ok) failed++; };
 
 /** Starts it. [pictures]: the folder of shot(). The answer opens tabs. */
 async function browser(debug, pictures, ...flags) {
@@ -26,7 +26,8 @@ async function browser(debug, pictures, ...flags) {
       if (d.method === 'Page.javascriptDialogOpening') cdp('Page.handleJavaScriptDialog', { accept: true });
       if (d.method === 'Runtime.exceptionThrown') check('no error in the page', false, JSON.stringify(d.params.exceptionDetails).slice(0, 500));
     };
-    const cdp = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+    // an answer that is lost with its page, which is just being loaded anew, must not keep the whole run waiting
+    const cdp = (method, params = {}) => new Promise((r, no) => { const mine = ++id, late = setTimeout(() => { wait.delete(mine); no(new Error(`Chrome did not answer in 90 s: ${method} ${JSON.stringify(params).slice(0, 200)}`)); }, 9e4); wait.set(mine, (d) => { clearTimeout(late); r(d); }); ws.send(JSON.stringify({ id: mine, method, params })); });
     const js = async (e) => {
       const r = await cdp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true });
       if (r.result.exceptionDetails) throw new Error(e.slice(0, 80) + ': ' + JSON.stringify(r.result.exceptionDetails).slice(0, 500));
@@ -50,14 +51,15 @@ async function browser(debug, pictures, ...flags) {
   return { page, profile, name: 'Chrome ' + String(version?.Browser).replace(/\D*(\d+).*/, '$1'), close() { child.kill(); } };
 }
 
-/** Another test that runs beside this one: its Chrome still needs its folder. */
+/** Another test that runs beside this one: it and its Chrome still need their folders, each of which has the number of its process in its name. */
 const runs = (pid) => { try { return !!pid && Number(pid) !== process.pid && process.kill(Number(pid), 0); } catch { return false; } };
 /** Says how it went and ends. A run's log needs a sign-in to read; its annotations do not, but only ten of a step are kept. */
 function done(title, end) {
   const lines = failed ? told.filter((l) => l.startsWith('FAIL')) : [`${told.length} checks passed`];
   if (process.env.GITHUB_ACTIONS) console.log(`::${failed ? 'error' : 'notice'} title=${title}::${(process.env.TELL ? told : lines).join('\n').replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
+  over = true;                                           // a page that asks its box once more while both are closed is no failure
   end(); console.log(failed ? `${failed} failed` : 'all passed');
   // Chrome is still letting go of its folder
-  setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-/.test(d) && !runs(/^kashi-chrome-(\d+)-/.exec(d)?.[1]) && Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* the next run's */ } process.exit(failed ? 1 : 0); }, 700);
+  setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-\d+-/.test(d) && !runs(d.split('-')[2]) && Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* the next run's */ } process.exit(failed ? 1 : 0); }, 700);
 }
 module.exports = { browser, check, done, sleep, until };

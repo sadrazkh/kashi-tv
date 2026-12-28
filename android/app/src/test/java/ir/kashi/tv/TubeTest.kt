@@ -126,7 +126,7 @@ class TubeBoxTest {
 
     @Test fun withoutAnythingItIsEmptyAndAsksNothing() {
         val o = box().all()
-        assertEquals("[false,[],[],[],false,false]", JSONArray(listOf("key", "channels", "fresh", "seen", "busy", "failed").map { o.get(it) }).toString()); assertTrue(asked.isEmpty())
+        assertEquals("[false,[],[],[],[],false,false]", JSONArray(listOf("key", "channels", "fresh", "seen", "kept", "busy", "failed").map { o.get(it) }).toString()); assertTrue(asked.isEmpty())
     }
 
     @Test fun theChannelsAreReadAndStayOverARestart() {
@@ -191,6 +191,14 @@ class TubeBoxTest {
         val again = box().all().getJSONArray("seen"); assertEquals(listOf("پنج", "یک ویدیو"), again.objects().map { it.getString("title") })
         for (n in 10..40) b.play(id(n)); assertEquals(20, b.all().getJSONArray("seen").length()); assertEquals(id(40), b.all().ids("seen")[0])
         assertNull(box().play(id(5))); assertEquals("پنج", box().all().getJSONArray("seen").getJSONObject(0).getString("title"))      // told of before the restart
+    }
+
+    @Test fun whatIsPutByForLaterStays() {
+        say("channel_id=$A", feed(A, "گوگوش", 5 to "پنج", 6 to "شش")); val b = box()
+        assertEquals("one that was never told of", TubeTalk.NO_VIDEO, b.keep(id(5), true)); b.channel(A)
+        assertNull(b.keep(id(5), true)); assertNull(b.keep(id(6), true)); assertNull(b.keep(id(5), true))
+        assertEquals(listOf(id(5), id(6)), box().all().ids("kept")); assertEquals("", opened)
+        assertNull(b.keep(id(5), false)); assertNull(b.keep(id(9), false)); assertEquals(listOf("شش"), box().all().getJSONArray("kept").objects().map { it.getString("title") })
     }
 
     @Test fun aChannelIsAddedByItsLink() {

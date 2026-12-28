@@ -7,6 +7,8 @@ const tells = () => !!state && 'now' in state;
 /** The last word of state.now, and when it came. [settled]: from then on another app has had the time to do what it was told. */
 let on = null, onAt = 0, settled = 0, muted = false, drawnIcon = null;
 const PAGE_OF = { film: 'films', live: 'channels' };
+/** The page here that has all about what is on. */
+const pageOf = (n) => PAGE_OF[n?.from] || (n && isTube(n.pkg) && hasYoutube() ? 'youtube' : null);
 const drawnAs = (n) => (n.state === 'paused' ? 'play' : 'pause');
 /** Where it is by now: told every few seconds, and going on in between. */
 const nowAt = () => Math.min(on.length || Infinity, on.at + (on.state === 'playing' ? Date.now() - onAt : 0));
@@ -48,6 +50,7 @@ function drawNow() {
   if (on) { nameNow($('nowTitle'), on.title || on.app); sayIn($('nowApp'), on.state === 'loading' ? 'دارد باز می‌شود…' : on.title ? on.app : 'روی تلویزیون'); }
   if (steers) drawToggle($('nowToggle'));
   if (!$('large').hidden) drawSheet();
+  if (tab === 'youtube') drawDeck();
 }
 
 /* ---------- the sheet ---------- */
@@ -66,8 +69,8 @@ function drawSheet() {
   $('sheetKeys').dir = on?.from === 'live' ? 'rtl' : 'ltr';
   $('sheetPrev').hidden = !can('prev'); $('sheetNext').hidden = !can('next');
   $('sheetMute').setAttribute('aria-pressed', String(muted));
-  $('sheetWay').hidden = !PAGE_OF[on?.from] || !may(PAGE_OF[on.from]);
-  sayIn($('sheetWay'), on?.from === 'film' ? 'زیرنویس، صدا و فیلم‌های دیگر' : 'همه‌ی شبکه‌ها');
+  $('sheetWay').hidden = !pageOf(on) || !may(pageOf(on));
+  sayIn($('sheetWay'), on?.from === 'film' ? 'زیرنویس، صدا و فیلم‌های دیگر' : on?.from === 'live' ? 'همه‌ی شبکه‌ها' : 'ویدیوهای دیگر');
   // the state says how many are missing, not which: only what the page of them was told, if that still holds, knows better than "perhaps"
   const lacks = allowed?.list.filter((x) => !x.ok);
   $('sheetBlind').hidden = !!on || !may('accessPage') || !state.access || (lacks?.length === state.access && !lacks.some((x) => x.id === 'now'));
@@ -77,17 +80,19 @@ function drawIcon() {
   const { pkg = '', from } = on || {}, i = $('sheetIcon'), ours = { film: 'symbol-7.png', live: 'symbol-8.png' }[from];
   drawnIcon = pkg; i.hidden = !ours; if (ours) i.src = ours; else if (pkg) icon(pkg).then((src) => { if (src && drawnIcon === pkg) { i.src = src; i.hidden = false; } });
 }
-function drawTime() {
-  if ($('sheetLine').hidden || slidingNow) return;
-  $('sheetSlide').max = on.length; $('sheetSlide').value = nowAt(); slidNow(nowAt());
+function drawTime() { if (!$('sheetLine').hidden) rails.sheet(); }
+/** A line of time that can be dragged: here, and on the card of YouTube's page. */
+function rail(slide, start, end) {
+  const slid = (at) => {
+    sayIn($(start), timeIn(at)); sayIn($(end), timeIn(on.length));
+    $(slide).style.setProperty('--at', at / on.length * 100 + '%'); $(slide).setAttribute('aria-valuetext', timeIn(at));
+  };
+  $(slide).oninput = () => { if (on) { slidingNow = true; slid(Number($(slide).value)); } };
+  $(slide).onchange = () => { slidingNow = false; const to = Math.round(Number($(slide).value)); if (on) steer({ do: 'seek', to }, { at: to }); };
+  return () => { if (slidingNow || !on?.length) return; $(slide).max = on.length; $(slide).value = nowAt(); slid(nowAt()); };
 }
-function slidNow(at) {
-  sayIn($('sheetAt'), timeIn(at)); sayIn($('sheetLeft'), timeIn(on.length));
-  $('sheetSlide').style.setProperty('--at', at / on.length * 100 + '%'); $('sheetSlide').setAttribute('aria-valuetext', timeIn(at));
-}
-setInterval(() => { if (on && !$('large').hidden && !document.hidden) drawTime(); }, 1000);
-$('sheetSlide').oninput = () => { if (on) { slidingNow = true; slidNow(Number($('sheetSlide').value)); } };
-$('sheetSlide').onchange = () => { slidingNow = false; const to = Math.round(Number($('sheetSlide').value)); if (on) steer({ do: 'seek', to }, { at: to }); };
+const rails = { sheet: rail('sheetSlide', 'sheetAt', 'sheetLeft'), tube: rail('tubeSlide', 'tubeAt', 'tubeLong') };
+setInterval(() => { if (!on || document.hidden) return; if (!$('large').hidden) drawTime(); if (tab === 'youtube') rails.tube(); }, 1000);
 
 /** One of what lies over a page (OVER in app.js): what is under it can be neither pressed nor reached with the keyboard. */
 OVER.now = (open) => {
@@ -101,7 +106,7 @@ $('nowOpen').onclick = $('loud').onclick = () => go('now');
 $('sheetShut').onclick = shutSheet;
 $('large').onclick = (e) => { if (e.target === $('large')) shutSheet(); };
 $('large').onkeydown = (e) => { if (e.key === 'Escape') shutSheet(); };
-$('sheetWay').onclick = () => { const page = PAGE_OF[on?.from]; if (page) { go(page); $(page).scrollTo({ top: 0 }); } };
+$('sheetWay').onclick = () => { const page = pageOf(on); if (page) { go(page); $(page).scrollTo({ top: 0 }); } };
 $('sheetAccess').onclick = () => go('accessPage');
 /** A drag down puts it away; it follows the finger. The slider's own drag is not one, nor is that of a sheet that is scrolled. */
 let pulled = null;

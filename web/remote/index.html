@@ -57,6 +57,7 @@
       <button id="liveWay"><img src="symbol-8.png" alt="">زنده</button>
       <button id="filmsWay"><img src="symbol-7.png" alt=""><span id="filmsLabel">فیلم</span></button>
       <button id="tubeWay" hidden><img src="symbol-0.png" alt="">یوتیوب</button>
+      <button id="vpnWay" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.500 7.800-8 9-4.500-1.200-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5"/></svg><span>فیلترشکن<small id="vpnWayText"></small></span></button>
     </div>
     <form id="ytForm" class="line">
       <input id="yt" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search">
@@ -149,35 +150,50 @@
   </main>
 
   <main id="youtube" class="screen page" hidden>
+    <section id="tubeDeck" class="deck" aria-label="الان روی تلویزیون">
+      <div id="tubeOff">
+        <img src="symbol-0.png" alt="">
+        <p class="words"><b>الان ویدیویی پخش نمی‌شود</b><small>هر کدام را بزنی، روی تلویزیون می‌آید.</small></p>
+        <button id="tubeOpen" class="small" hidden>باز کردن خود یوتیوب</button>
+      </div>
+      <div id="tubeOn">
+        <div class="deckHead"><span id="tubeStill" class="still"></span><div class="words"><b id="tubeTitle"></b><small id="tubeBy"></small><span id="tubeNow" role="status"></span></div></div>
+        <div id="tubeTime" dir="ltr"><span id="tubeAt"></span><input id="tubeSlide" class="slide" type="range" min="0" step="1000" aria-label="کجای ویدیو"><span id="tubeLong"></span></div>
+        <div class="deckKeys">
+          <button id="tubePrev" aria-label="ویدیوی قبلی فهرست"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.500l7.500 7.500L9 19.500" stroke-width="3"/></svg>قبلی</button>
+          <button id="tubeToggle" class="main"></button>
+          <button id="tubeNext" aria-label="ویدیوی بعدی فهرست"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.500L7.500 12l7.500 7.500" stroke-width="3"/></svg>بعدی</button>
+          <button id="tubeStar" class="star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.200l2.700 5.500 6.100.900-4.400 4.300 1 6L12 17.100l-5.400 2.800 1-6-4.400-4.300 6.100-.900z"/></svg>بعداً</button>
+        </div>
+        <div class="deckMore">
+          <button id="tubeBack" aria-label="ده ثانیه عقب">۱۰ ثانیه عقب</button>
+          <button id="tubeFwd" aria-label="ده ثانیه جلو">۱۰ ثانیه جلو</button>
+          <button id="tubeAnew">از اول</button>
+          <button id="tubeWho">کانالش</button>
+        </div>
+      </div>
+    </section>
     <form id="tubeForm" role="search">
       <input id="tubeFind" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search" autocomplete="off" maxlength="100">
       <button aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17l5 5M18.500 10.500a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/></svg></button>
     </form>
     <div id="tubeMain">
       <p id="tubeHow" class="hint" hidden></p>
-      <section id="tubeFresh">
-        <div class="row"><h2>تازه‌های کانال‌های من</h2><small id="tubeBusy" role="status"></small></div>
+      <div id="tubeGroups" class="chips" role="group" aria-label="دسته‌ی ویدیوها" hidden></div>
+      <section id="tubeShelf">
+        <div id="tubeShelfHead" hidden><h2 id="tubeShelfName"></h2><small id="tubeBusy" role="status"></small><button id="tubeDrop" class="small" hidden>برداشتن کانال</button></div>
         <p id="tubeSaid" class="hint" role="status"></p>
         <button id="tubeAgain" class="small" hidden>دوباره</button>
         <ul class="clips"></ul>
-        <button class="small all" hidden></button>
-      </section>
-      <section id="tubeSeen" hidden>
-        <h2>تازه دیده‌ها</h2>
-        <ul class="clips"></ul>
-        <button class="small all" hidden></button>
       </section>
       <section id="tubeMine" hidden>
-        <h2>کانال‌های من</h2>
-        <div id="tubeFaces" class="faces"></div>
-        <form id="tubeAdd" class="line" hidden>
+        <form id="tubeAdd" class="line">
           <label for="tubeLink">کانال تازه</label>
           <input id="tubeLink" dir="auto" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="لینک یا @نام کانال">
           <button>اضافه کن</button>
           <p id="tubeLinkSaid" class="hint" role="status"></p>
         </form>
       </section>
-      <button id="tubeOpen" class="quiet" hidden>باز کردن خود یوتیوب روی تلویزیون</button>
       <details id="tubeKey" hidden>
         <summary>کلید جست‌وجو<span id="tubeKeyNow" class="now"></span></summary>
         <p class="hint">با این کلید، نتیجه‌ی جست‌وجو همین‌جا روی گوشی می‌آید و طول ویدیوها هم معلوم می‌شود. یک بار در کنسول گوگل ساخته می‌شود و رایگان است. <a href="https://github.com/sadrazkh/kashi-tv#youtube-key" target="_blank" rel="noopener noreferrer">چطور بسازمش؟</a></p>
@@ -343,19 +359,42 @@
   </main>
 
   <main id="vpnPage" class="screen page" hidden>
-    <section>
-      <div class="row"><span id="vpnFlag" aria-hidden="true" hidden></span><div class="words"><h2 id="vpnWhere">فیلترشکن</h2><span id="vpnText"></span></div><button id="vpnSwitch" class="switch" role="switch" aria-label="فیلترشکن"></button></div>
+    <section id="vpnDeck" class="deck" aria-label="فیلترشکن">
+      <div class="deckHead">
+        <span id="vpnFlag" class="face" aria-hidden="true"></span>
+        <div class="words"><h2 id="vpnWhere">فیلترشکن</h2><span id="vpnText"></span><small id="vpnOut"></small></div>
+      </div>
+      <i id="vpnMeter" class="meter none"><i></i></i>
+      <div class="deckKeys">
+        <button id="vpnPrev" aria-label="سرور قبلی فهرست"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.500l7.500 7.500L9 19.500" stroke-width="3"/></svg>قبلی</button>
+        <button id="vpnSwitch" class="main" role="switch" aria-label="فیلترشکن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.500 6.500a8 8 0 1 0 11 0" stroke-width="2.800"/></svg><span id="vpnDo"></span></button>
+        <button id="vpnNext" aria-label="سرور بعدی فهرست"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.500L7.500 12l7.500 7.500" stroke-width="3"/></svg>بعدی</button>
+        <button id="vpnFav" class="star"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.200l2.700 5.500 6.100.900-4.400 4.300 1 6L12 17.100l-5.400 2.800 1-6-4.400-4.300 6.100-.900z"/></svg>علاقه‌ها</button>
+      </div>
+      <div class="deckMore">
+        <button id="vpnLast">قبل از این<small id="vpnLastName"></small></button>
+        <button id="vpnFast">سریع‌ترین<small id="vpnFastOf"></small></button>
+        <button id="vpnMeasure">سرعت‌ها</button>
+        <button id="vpnMore">اضافه کن</button>
+      </div>
       <p id="vpnSaid" class="need" role="status" hidden></p>
-      <i id="vpnMeter" class="meter" hidden><i></i></i>
-      <button id="vpnFast" class="main" hidden>سریع‌ترین را پیدا کن</button>
     </section>
     <section id="vpnServers" hidden>
-      <h2>سرورها</h2>
-      <input id="serverFind" type="search" aria-label="اسم سرور یا کشور" placeholder="اسم سرور یا کشور" enterkeyhint="search" autocomplete="off" hidden>
+      <div id="serverForm" class="findRow" hidden>
+        <input id="serverFind" type="search" aria-label="اسم سرور یا کشور" placeholder="اسم سرور" enterkeyhint="search" autocomplete="off">
+        <select id="serverLand" aria-label="سرورهای یک کشور"></select>
+      </div>
+      <div id="serverGroups" class="chips" role="group" aria-label="دسته‌ی سرورها"></div>
+      <div id="serverHead">
+        <div class="words"><h3 id="serverTitle"></h3><small id="serverLeft"></small><i id="serverMeter" class="meter" hidden><i></i></i></div>
+        <button id="serverFresh" class="small" hidden>تازه کن</button>
+        <button id="serverEdit" class="small" aria-pressed="false">ویرایش</button>
+        <button id="serverDrop" class="gone" hidden></button>
+      </div>
       <p id="serversSaid" class="hint" role="status"></p>
-      <div id="serverList"></div>
+      <ul id="serverList" aria-label="سرورها"></ul>
     </section>
-    <section>
+    <section id="vpnAdd">
       <form id="importForm" class="line">
         <label for="config">اضافه کردن کانفیگ یا لینک اشتراک</label>
         <textarea id="config" dir="ltr" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="vless://…  https://…"></textarea>
@@ -364,6 +403,9 @@
       <button id="serverScan" class="small" aria-expanded="false" hidden>خواندن QR با دوربین</button>
       <div id="serverEye" hidden><video playsinline muted></video></div>
       <p id="importHint" class="hint" hidden>سؤالی روی تلویزیون نمی‌آید، فقط خبرش. سروری که وصل است عوض نمی‌شود.</p>
+    </section>
+    <section id="vpnSelf" hidden>
+      <div class="row"><div class="words"><b>خودش سرور عوض کند</b><small>اگر سروری که وصل است از کار افتاد، بعد از دو دقیقه سراغ یکی دیگر می‌رود؛ اول علاقه‌ها.</small></div><button id="vpnSelfSwitch" class="switch" role="switch" aria-label="خودش سرور عوض کند"></button></div>
     </section>
     <section id="vpnPast" hidden>
       <h2>بدون فیلترشکن</h2>
