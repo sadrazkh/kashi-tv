@@ -60,8 +60,11 @@ object LiveWay {
         val state = VpnState.state.value
         if (state == ConnState.DISCONNECTED) return null
         val s = Kashi.onMain { Store.get(ctx).settings }
-        return if (Bypass.has(s.perAppMode, s.perApps, PKG)) null else now(state, door()) { stands(ctx) }
+        return if (Bypass.has(s.perAppMode, s.perApps, PKG)) null else own(ctx)
     }
+
+    /** The same for what this process asks for itself; it is no app one would send around the VPN. */
+    fun own(ctx: Context): String? = now(VpnState.state.value, door()) { stands(ctx) }
 
     /**
      * What the live TV is told. [door] is shut while the VPN puts itself right, and that begins before its [state] says

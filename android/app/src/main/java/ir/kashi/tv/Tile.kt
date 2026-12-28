@@ -12,7 +12,7 @@ data class Tile(val kind: String, val label: String, val target: String, val col
         kind == PHOTOS -> 3
         kind == FILMS -> 7
         kind == LINK -> 5
-        Regex("youtube|smarttube", RegexOption.IGNORE_CASE).containsMatchIn(target) -> 0
+        Regex("youtube|smarttube|teamsmart", RegexOption.IGNORE_CASE).containsMatchIn(target) -> 0
         "filimo" in target.lowercase() -> 1
         "telewebion" in target.lowercase() -> 2
         target == LiveWay.PKG -> 8

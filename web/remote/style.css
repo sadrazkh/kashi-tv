@@ -331,12 +331,51 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 }
 @media (prefers-reduced-motion: reduce) { #onAir.loading #airSaid { animation: none; } }
 
+/* ---------- YouTube (youtube.js) ---------- */
+#youtube { --side: 18px; }
+#tubeForm { display: grid; grid-template-columns: minmax(0, 1fr) 58px; margin-bottom: 18px; border: 2px solid var(--line); border-radius: 20px; background: var(--well); }
+#tubeForm:focus-within { outline: 3px solid var(--cream); outline-offset: 2px; }
+#tubeForm :is(input, button) { min-height: 56px; border: 0; background: none; outline: 0; }
+#tubeForm button { display: grid; place-items: center; padding: 0; border-radius: 18px; } #tubeForm button:focus-visible { outline: 3px solid var(--gold); outline-offset: -5px; }
+#tubeHow { margin: -6px 0 18px; }
+#youtube .hint:empty { display: none; }
+#tubeFresh.empty .row { display: none; } #tubeBusy { flex: none; color: var(--gold); font-size: .85rem; } #tubeFresh.empty #tubeSaid { font-size: 1.05rem; color: inherit; }
+#tubeMain .all { min-height: 50px; font-weight: 800; }
+#tubeOpen { display: block; margin: 0 auto 22px; }
+#tubeFound, #tubeChannel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+#youtube h2 { overflow-wrap: anywhere; outline: 0; }
+#youtube > div > .small { min-height: 50px; font-size: 1rem; font-weight: 800; } #foundOnTV, #channelHold.add { background: var(--gold); color: var(--ink); }
+#youtube .line .hint { grid-column: 1 / -1; } #tubeLink:placeholder-shown { direction: rtl; }
+/* one video */
+.clips { min-width: 0; margin: 0 -6px; }
+.clips li { padding: 3px 0; border: 0; }
+.clips .clip { display: grid; grid-template-columns: minmax(0, 43%) minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px; border-radius: 18px; color: inherit; }
+.clips .clip[aria-current] { background: var(--well); box-shadow: 0 0 0 2px var(--gold) inset; }
+.clip .words b { font-size: 1.05rem; -webkit-line-clamp: 3; }
+.clip .words small:not(.when) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; }
+.clip .words .when { color: inherit; opacity: .85; } .clip[aria-current] .words .when { color: var(--gold); opacity: 1; font-weight: 800; }
+.clip.coming .when { animation: breathe 1.2s infinite alternate ease-in-out; }
+.still em { position: absolute; bottom: 5px; left: 5px; padding: 0 7px; border-radius: 7px; background: #000c; color: #fff; font-size: .8rem; font-style: normal; font-weight: 800; line-height: 1.6; }
+.still em:empty { display: none; } .still .live { background: var(--red); }
+.wait :is(.still, b, small) { border: 0; background: var(--line); animation: breathe 1s infinite alternate ease-in-out; }
+.wait .words b { height: 1.3em; border-radius: 7px; } .wait .words small:empty { display: block; width: 60%; height: 1em; border-radius: 6px; }
+/* the channels, in one line */
+.faces { display: flex; gap: 6px; margin: 0 calc(-1 * var(--side)); padding: 5px calc(var(--side) - 6px); overflow-x: auto; scrollbar-width: none; }
+.faces::-webkit-scrollbar { display: none; } .faces:empty { display: none; }
+.faces button { flex: none; display: grid; justify-items: center; align-content: start; gap: 5px; width: 96px; padding: 6px 3px; border-radius: 16px; background: none; font-size: .9rem; font-weight: 800; line-height: 1.35; }
+.faces .logo, #channelHead .logo { width: 66px; height: 66px; border-radius: 50%; }
+.faces span:not(.logo) { max-width: 100%; overflow: hidden; overflow-wrap: anywhere; text-align: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.faces small { color: var(--gold); font-size: .78rem; }
+#channelHead { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
+@media (max-height: 745px), (max-width: 360px) { #youtube { --side: 13px; padding-top: 12px; } #tubeForm { margin-bottom: 14px; } .clips .clip { gap: 10px; } .clip .words b { font-size: 1rem; } }
+@media (prefers-reduced-motion: reduce) { .clip.coming .when, .wait :is(.still, b, small) { animation: none; } }
+
 /* ---------- the pages behind another ---------- */
 #top { flex: none; display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 5px 12px; border-bottom: 1px solid var(--line); }
 #topBack { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 14px 0 18px; border-radius: 14px; background: var(--line); font-weight: 800; }
 #topName { min-width: 0; overflow: hidden; font-size: 1.2rem; white-space: nowrap; text-overflow: ellipsis; outline: 0; }
-#ways { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
-#ways button { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 66px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--well); font-size: 1.1rem; font-weight: 800; }
+#ways { display: flex; flex-wrap: wrap; gap: 12px; }
+#ways button { flex: 1 1 128px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 66px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--well); font-size: 1.1rem; font-weight: 800; }
 #ways img { width: 38px; height: 38px; object-fit: contain; }
 .rows { display: grid; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--well); overflow: hidden; }
 .rows button { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 68px; padding: 8px 16px; background: none; text-align: start; }

@@ -211,12 +211,12 @@ jobs:
         run: node --test tests/parts.js
       - name: The relay
         run: node --test relay/test.js
-      # each has a box and a browser of its own, so they run beside each other
+      # all at once, each with a box and a Chrome of its own; one that fails does not keep the others from telling
       - name: The page
         run: |
-          node tests/page-vpn.js > "$RUNNER_TEMP/vpn.txt" 2>&1 & vpn=$!
-          code=0; node tests/page.js || code=1
-          wait $vpn || code=1; cat "$RUNNER_TEMP/vpn.txt"; exit $code
+          for t in youtube vpn; do { node "tests/page-$t.js" > "$RUNNER_TEMP/$t.txt" 2>&1; echo $? > "$RUNNER_TEMP/$t.code"; } & done
+          code=0; node tests/page.js || code=1; wait
+          for t in youtube vpn; do cat "$RUNNER_TEMP/$t.txt"; [ "$(cat "$RUNNER_TEMP/$t.code")" = 0 ] || code=1; done; exit "$code"
       - name: Pack the relay
         run: |
           mkdir -p pack/kashi-relay out

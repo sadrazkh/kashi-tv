@@ -274,23 +274,23 @@ function strip(c, list) {
   return { channel: c, node, tell: tellHow };
 }
 
-/** Until its picture is here, and where there is none: its first letters, on a colour of its own. */
-function logo(c) {
+/** Until its picture is here, and where there is none ([path]: null): its first letters, on a colour of its own. */
+function logo(c, path = 'live/logo?id=' + encodeURIComponent(c.id)) {
   const parts = c.name.split(/\s+/).filter((x) => x && !/^شبکه/.test(x)), first = (x) => [...x][0].toUpperCase();
   const letters = !parts.length ? first(c.name) : parts.length > 1 ? parts.slice(0, 2).map(first).join(/^[a-z]/i.test(parts[0]) ? '' : ' ') : parts[0].length < 4 ? parts[0] : first(parts[0]);
   const node = el('span', { className: 'logo', textContent: letters, ariaHidden: 'true' });
   node.style.setProperty('--hue', [...c.id].reduce((n, x) => (n * 31 + x.charCodeAt(0)) % 360, 7));
-  whenSeen(node, () => { logos.push({ node, path: 'live/logo?id=' + encodeURIComponent(c.id) }); nextLogo(); });
+  if (path) whenSeen(node, () => { logos.push({ node, path }); nextLogo(); });
   return node;
 }
 /** Three at a time, the last seen first, and none that is gone from the page: a finger runs past a hundred of them, and the keys go the same way. */
 const logos = []; let fetching = 0;
 function nextLogo() {
   while (fetching < 3 && logos.length) {
-    const { node, path } = logos.pop();
+    const { node, path, none } = logos.pop();
     if (!node.isConnected) continue;
     fetching++;
-    picture(path).then((src) => { if (src) node.replaceChildren(el('img', { src, alt: '' })); }).finally(() => { fetching--; nextLogo(); });
+    picture(path).then((src) => { if (src) node.replaceChildren(el('img', { src, alt: '' })); else none?.(); }).finally(() => { fetching--; nextLogo(); });
   }
 }
 

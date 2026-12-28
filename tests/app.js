@@ -99,7 +99,7 @@ function serve() {
   await pair(P, { phoneName: 'مامان‌بزرگ' });
   check('it is paired, and the remote shows', await P.sees(`${HOME} && !state.vpn.error && document.getElementById('which').textContent === 'متصل به تلویزیون'`), await tells());
   const first = await P.js(`way.token`);
-  await P.press('.tile'); check('a tile opens its app', await until(async () => (await A.tv()).showing === 'YouTube'));
+  await P.press('#tiles .tile:nth-child(2)'); check('a tile opens its app', await until(async () => (await A.tv()).showing === 'فیلیمو'));
   await P.js(`go('keys')`); check('the TV shows on it', await P.sees(`!document.getElementById('live').hidden`)); await P.shot('app-live.png');
   await P.js(`go('home')`); await P.press('[data-key=home]');
 

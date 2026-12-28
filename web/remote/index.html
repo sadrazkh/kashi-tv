@@ -56,6 +56,7 @@
     <div id="ways" hidden>
       <button id="liveWay"><img src="symbol-8.png" alt="">زنده</button>
       <button id="filmsWay"><img src="symbol-7.png" alt=""><span id="filmsLabel">فیلم</span></button>
+      <button id="tubeWay" hidden><img src="symbol-0.png" alt="">یوتیوب</button>
     </div>
     <form id="ytForm" class="line">
       <input id="yt" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search">
@@ -148,6 +149,62 @@
   </main>
 
   <main id="youtube" class="screen page" hidden>
+    <form id="tubeForm" role="search">
+      <input id="tubeFind" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search" autocomplete="off" maxlength="100">
+      <button aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17l5 5M18.500 10.500a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/></svg></button>
+    </form>
+    <div id="tubeMain">
+      <p id="tubeHow" class="hint" hidden></p>
+      <section id="tubeFresh">
+        <div class="row"><h2>تازه‌های کانال‌های من</h2><small id="tubeBusy" role="status"></small></div>
+        <p id="tubeSaid" class="hint" role="status"></p>
+        <button id="tubeAgain" class="small" hidden>دوباره</button>
+        <ul class="clips"></ul>
+        <button class="small all" hidden></button>
+      </section>
+      <section id="tubeSeen" hidden>
+        <h2>تازه دیده‌ها</h2>
+        <ul class="clips"></ul>
+        <button class="small all" hidden></button>
+      </section>
+      <section id="tubeMine" hidden>
+        <h2>کانال‌های من</h2>
+        <div id="tubeFaces" class="faces"></div>
+        <form id="tubeAdd" class="line" hidden>
+          <label for="tubeLink">کانال تازه</label>
+          <input id="tubeLink" dir="auto" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="لینک یا @نام کانال">
+          <button>اضافه کن</button>
+          <p id="tubeLinkSaid" class="hint" role="status"></p>
+        </form>
+      </section>
+      <button id="tubeOpen" class="quiet" hidden>باز کردن خود یوتیوب روی تلویزیون</button>
+      <details id="tubeKey" hidden>
+        <summary>کلید جست‌وجو<span id="tubeKeyNow" class="now"></span></summary>
+        <p class="hint">با این کلید، نتیجه‌ی جست‌وجو همین‌جا روی گوشی می‌آید و طول ویدیوها هم معلوم می‌شود. یک بار در کنسول گوگل ساخته می‌شود و رایگان است. <a href="https://github.com/sadrazkh/kashi-tv#youtube-key" target="_blank" rel="noopener noreferrer">چطور بسازمش؟</a></p>
+        <form id="tubeKeyForm" class="line">
+          <label for="tubeKeyIn">کلید را اینجا بگذار</label>
+          <input id="tubeKeyIn" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+          <button>نگه‌دار</button>
+          <p id="tubeKeySaid" class="hint" role="status"></p>
+        </form>
+        <button id="tubeKeyWipe" class="small" hidden>پاک کردن</button>
+      </details>
+    </div>
+    <div id="tubeFound" hidden>
+      <h2 tabindex="-1">نتیجه‌ی «<span id="tubeWords"></span>»</h2>
+      <p id="foundSaid" class="hint" role="status"></p>
+      <button id="foundAgain" class="small" hidden>دوباره</button>
+      <button id="foundOnTV" class="small go" hidden>روی خود تلویزیون پیدا کن</button>
+      <div id="foundFaces" class="faces"></div>
+      <ul class="clips"></ul>
+    </div>
+    <div id="tubeChannel" hidden>
+      <div id="channelHead"><span id="channelFace"></span><h2 id="channelName" tabindex="-1"></h2></div>
+      <button id="channelHold" class="small" hidden></button>
+      <p id="channelSaid" class="hint" role="status"></p>
+      <button id="channelAgain" class="small" hidden>دوباره</button>
+      <ul class="clips"></ul>
+    </div>
   </main>
 
   <main id="films" class="screen" hidden>

@@ -25,7 +25,7 @@ async function ask(path, body, seconds = way.away ? 20 : 6, read = (r) => r.json
     });
   } finally { clearTimeout(timer); }
   if (res.status === 401) { if (asked === token) forget(); throw new Refused('این گوشی باید دوباره وصل شود'); }
-  if (!res.ok) throw new Refused((await res.json()).error);
+  if (!res.ok) { const o = await res.json(); throw Object.assign(new Refused(o.error), { tv: !!o.tv }); }      // [tv]: the TV itself can still do it (youtube.js)
   return read(res);
 }
 
@@ -100,7 +100,7 @@ function form(id, input, send) {
     if (v && await send(v)) { $(input).value = ''; $(input).blur(); }
   };
 }
-form('ytForm', 'yt', (v) => tell('link', { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(v) }, 'روی تلویزیون باز شد'));
+form('ytForm', 'yt', (v) => seek(v));
 form('linkForm', 'link', (v) => tell('link', { url: v }, 'روی تلویزیون باز شد'));
 form('importForm', 'config', (v) => (hasServers() ? addServers(v) : tell('vpn/import', { text: v }, 'روی تلویزیون تأییدش کن')));
 
@@ -345,15 +345,15 @@ function symbol(t) {
   if (t.kind === 'photos') return 3;
   if (t.kind === 'link') return 5;
   if (t.kind === 'films') return 7;
-  if (/^yt$|youtube|smarttube/i.test(t.target)) return 0;
+  if (/^yt$|youtube|smarttube|teamsmart/i.test(t.target)) return 0;
   if (/filimo/i.test(t.target)) return 1;
   if (/telewebion/i.test(t.target)) return 2;
   if (t.target === 'ir.kashi.live') return 8;
   return 6;
 }
 
-/** The live TV has a page of its own here (live.js), where the box knows of it. */
-const openApp = (pkg) => (pkg === LIVE && hasLive() ? openLive() : tell('open', { pkg }));
+/** The live TV and YouTube have a page of their own here (live.js, youtube.js), where the box knows of it. */
+const openApp = (pkg) => (pkg === LIVE && hasLive() ? openLive() : isTube(pkg) && hasYoutube() ? go('youtube') : tell('open', { pkg }));
 
 let drawnTiles = '';
 function drawTiles() {
@@ -376,8 +376,10 @@ function drawTiles() {
 /** What has a page here and no tile on the TV has a way of its own. */
 function drawWays() {
   const live = !hasLive() || state.tiles.some((t) => t.target === LIVE), films = !hasFilms() || (state.tiles.some((t) => t.kind === 'films') && !onItsWay());
-  $('liveWay').hidden = live; $('filmsWay').hidden = films; $('ways').hidden = live && films;
+  const tube = !hasYoutube() || state.tiles.some((t) => isTube(t.target));
+  $('liveWay').hidden = live; $('filmsWay').hidden = films; $('tubeWay').hidden = tube; $('ways').hidden = live && films && tube;
 }
+$('tubeWay').onclick = () => go('youtube');
 $('liveWay').onclick = () => go('channels');
 $('filmsWay').onclick = () => go('films');
 
@@ -959,7 +961,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
@@ -980,6 +982,7 @@ async function refresh() {
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
+    sawTube();
     // who sent one waits for its «دیدم»
     if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();
