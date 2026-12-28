@@ -128,9 +128,12 @@ private const val PAGE = 60
     val mine = remember(changed, beat, places) { cinema.films.list().map { card(it, cinema, parts.clock.ms()) } }
     val may by produceState(true, at.place, beat) { value = at.place.isEmpty() || withContext(Dispatchers.IO) { cinema.places.allow() } }
     var again by remember { mutableIntStateOf(0) }
-    val there by produceState<List<Card>?>(null, at.place, at.path, may, again, places) {
+    // nothing until it is read: the cards of the folder before would take the focus for this one's, and with them it would be gone.
+    // Without it Android spends the next OKs on finding a new one, and a slow flash is read after that
+    val there by key(at.place, at.path, again) { produceState<List<Card>?>(null, may, places) {
         value = if (at.place.isEmpty() || !may) null else withContext(Dispatchers.IO) { cardsOf(cinema, at.place, at.path) }
-    }
+    } }
+    val slow by produceState(false, at.place, at.path) { value = false; delay(400); value = true }
     val cards = if (at.place.isEmpty()) mine else there
     val open = cards?.firstOrNull { it.key == at.item }
     LaunchedEffect(at.item, cards) { if (at.item.isNotEmpty() && cards != null && open == null) cinema.screen.value = at.copy(item = "", sure = false) }
@@ -159,7 +162,7 @@ private const val PAGE = 60
                     Say("برای دیدن فایل‌ها، کاشی یک اجازه می‌خواهد.", 22)
                     BigButton("اجازه بده", size = 22) { act { parts.box.setup("files") } }
                 }
-                cards == null -> Say("کمی صبر کن…", 22)
+                cards == null -> if (slow) Say("کمی صبر کن…", 22)
                 cards.isEmpty() -> Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Drawing(if (at.place.isEmpty()) Draw.FILM else Draw.FOLDER, 74, LocalLook.current.header.copy(alpha = .45f))
                     Say(if (at.place.isEmpty()) "هنوز فیلمی نیست" else "این‌جا چیزی نیست", 28, bold = true)
@@ -185,7 +188,8 @@ private const val PAGE = 60
             if (cards != null && cards.size > most) BigButton("بیشتر", first = false, size = 22) { most += PAGE }
         }
         LaunchedEffect(at.place, at.path, cards == null, cards?.isEmpty()) {
-            val to = if (cards.isNullOrEmpty()) tab else first
+            if (cards == null) return@LaunchedEffect                 // an OK too early must not lead out of here
+            val to = if (cards.isEmpty()) tab else first
             repeat(10) { withFrameNanos { }; if (runCatching { to.requestFocus() }.isSuccess) return@LaunchedEffect }
         }
     }

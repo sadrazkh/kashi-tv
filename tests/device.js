@@ -718,7 +718,8 @@ const socks = net.createServer((c) => {
 
   // ---- a power cut, on a box whose own launcher is the home screen; only the key service may open Kashi
   check('a phone can switch themes', (await ask('theme', { theme: 8 })).status === 200);
-  const restart = async () => { quiet(() => sh('appops write-settings')); adb('reboot'); await sleep(5000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240); forward(); };
+  // Android keeps a changed setting in memory for up to two seconds, and this restart is as sudden as a power cut
+  const restart = async () => { quiet(() => sh('appops write-settings')); await sleep(2500); adb('reboot'); await sleep(5000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240); forward(); };
   const launcher = about.homes.find((h) => h.above).pkg, itsHome = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').match(new RegExp(launcher.replace(/\./g, '\\.') + '/[\\w.$]+'))?.[0];
   note(`the box's own: ${itsHome} ${quiet(() => sh('cmd package set-home-activity ' + itsHome))}`); if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
   await restart();
