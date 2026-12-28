@@ -81,7 +81,9 @@ const keyService = async (on) => {
 };
 /** Where the focus is, by the app's own list of its views: reading the screen would push the key service aside. */
 function focused(pkg) {
-  const own = quiet(() => sh('dumpsys activity top')).split(/^\s*ACTIVITY /m).find((x) => x.startsWith(pkg)) || '';
+  // only what is in front is asked: "top" asks the apps behind it too, and one that Android 14 has frozen answers nothing for five seconds
+  const front = quiet(top); if (!front.startsWith(pkg)) return null;
+  const own = quiet(() => sh(`dumpsys activity '${front}'`)).split(/^\s*ACTIVITY /m).find((x) => x.startsWith(pkg)) || '';
   const m = own.match(/([\w.$]+)\{\w+ [A-Z.]+ .F\S* (-?\d+,-?\d+--?\d+,-?\d+)/);
   return m && `${m[1].split('.').pop()} ${m[2]}`;
 }

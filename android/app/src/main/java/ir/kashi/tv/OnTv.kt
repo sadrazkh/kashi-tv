@@ -151,7 +151,7 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         val cinema = parts.cinema; val p = cinema.player
         val s = p.show.value ?: return null; val n = p.now.value
         val next = (follows?.takeIf { it.first === s } ?: (s to (cinema.next() != null)).also { follows = it }).second
-        return On("film", ctx.packageName, s.title, "", if (n.waiting) Heard.LOADING else if (n.paused || n.ended || n.broken) Heard.PAUSED else Heard.PLAYING, n.at, n.length,
+        return On("film", ctx.packageName, s.title, "", if (n.paused || n.ended || n.broken) Heard.PAUSED else if (n.waiting) Heard.LOADING else Heard.PLAYING, n.at, n.length,
             listOfNotNull("toggle".takeIf { !n.broken }, "seek".takeIf { n.length > 0 }, "next".takeIf { next })) { what, ms ->
             when (what) {
                 "toggle" -> { Kashi.onMain { p.toggle() }; null }
