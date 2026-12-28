@@ -40,10 +40,17 @@ internal class Lists(private val app: Context) {
         }
         if (ids == null && scope != MINE && words.isNotBlank()) {
             val asked = ProgrammeQuery.parse(words)
-            if (asked.liveOnly || asked.period != null) {
+            // «پایتخت»: no channel is called that, so those that will show it
+            val title = isTitle(asked, words)
+            if (title) {
+                val called = db.search(words, scope, n, from)
+                // the end of a list of channels is not the beginning of one of programmes
+                if (called.isNotEmpty() || from > 0 && db.search(words, scope, 1, 0).isNotEmpty()) return called
+            }
+            if (asked.liveOnly || asked.period != null || title) {
                 val old = if (from == 0 && !again) null else hits(scope, words)
                 val all = (old ?: Hits(words, scope, onAir(asked, scope)).also { hits = it }).all
-                if (all.isNotEmpty() || asked.period != null || asked.category != null || asked.terms.isEmpty()) return all.drop(from).take(n)
+                if (title || all.isNotEmpty() || asked.period != null || asked.category != null || asked.terms.isEmpty()) return all.drop(from).take(n)
             }
         }
         return when {
@@ -118,6 +125,9 @@ internal class Lists(private val app: Context) {
         )
 
         fun isMine(id: String) = id.startsWith("m3u:")
+
+        /** Words with no time in them, long enough to be the name of a programme. */
+        fun isTitle(asked: ProgrammeQuery, words: String) = !asked.liveOnly && asked.period == null && SearchKey.normalize(words).length >= 3 && asked.terms.isNotEmpty()
 
         /** The TV's search field takes so many letters and leaves out what is around them. */
         fun words(q: String) = q.trim().take(96).trim()

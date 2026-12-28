@@ -67,9 +67,15 @@ class InsideTest {
         assertEquals("بی بی سی", Lists.words("  بی بی سی \n")); assertEquals(96, Lists.words("x".repeat(200)).length); assertEquals(95, Lists.words("x".repeat(95) + " yy").length)
     }
 
+    @Test fun theNameOfAProgrammeIsLookedForToo() {
+        fun title(words: String) = Lists.isTitle(ProgrammeQuery.parse(words), words)
+        assertTrue(title("پایتخت")); assertTrue(title("بی بی سی")); assertTrue(title("فوتبال"))
+        for (w in listOf("فوتبال الان", "فیلم امشب", "ab", "فارسی", " ")) assertTrue(w, !title(w))
+    }
+
     @Test fun whatIsOnInTheContractsWords() {
         assertEquals(listOf("playing", "paused", "stopped", "loading", "loading"), listOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_PAUSED, PlaybackState.STATE_ERROR, PlaybackState.STATE_BUFFERING, null).map(Phone::state))
     }
 
-    private companion object { const val ROWS = "0f07d8bad9aa9048" }
+    private companion object { const val ROWS = "3f9465a2775b76c1" }
 }
