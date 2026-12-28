@@ -23,6 +23,7 @@ const box = {
   update: { latest: '', ask: false, own: 'no' }, newsAt: 0,   // [newsAt]: which of the TV's two buttons has the focus
   start: '',                                               // what is missing for Kashi to be there after a start: home, over
   old: false,                                              // a box from before 0.3: no clock, no Wi-Fi, an owner, the picture in JSON
+  noLive: false,                                           // a box whose live TV has no page on the phones yet
   deaf: false,                                             // nothing can be shown over what the TV plays
   flash: true, may: true,                                  // a flash drive is in; Kashi may look into it and into the box
   cut: 0,                                                  // how many of the next pieces of a film are lost on their way
@@ -198,6 +199,139 @@ function films(what, q, o, body) {
   return null;
 }
 
+/* ---------- the live TV ---------- */
+const LIVE = 'کاشی لایو', KINDS_OF_TV = [['', 'همهٔ شبکه‌ها'], ['favorites', 'علاقه‌مندی‌ها'], ['mine', 'فهرست من'], ['recent', 'تازه دیده‌اید'], ['fas', 'فارسی'], ['eng', 'انگلیسی'], ['tur', 'ترکی'], ['aze', 'آذری'], ['documentary', 'مستند'], ['football', 'فوتبال'], ['iran_movies', 'فیلم ایرانی'], ['iran_series', 'سریال ایرانی'], ['ara', 'عربی'], ['news', 'خبری'], ['sports', 'ورزشی'], ['movies', 'فیلم'], ['series', 'سریال'], ['music', 'موسیقی'], ['kids', 'کودک'], ['education', 'آموزشی']];
+/** id | name | country | what it is. One of them plays nothing, as some do. */
+const CHANNELS = `IranInternational.uk|ایران اینترنشنال|GB|fas news
+BBCPersian.uk|بی‌بی‌سی فارسی|GB|fas news
+IRIB3.ir|شبکه سه|IR|fas sports football
+MBCPersia.ae|ام‌بی‌سی پرشیا|AE|fas movies series
+IRIB1.ir|شبکه یک|IR|fas
+IRIB2.ir|شبکه دو|IR|fas
+VarzeshTV.ir|شبکه ورزش|IR|fas sports football
+IRIB4.ir|شبکه چهار|IR|fas documentary
+IRINN.ir|شبکه خبر|IR|fas news
+iFilmPersian.ir|آی‌فیلم|IR|fas iran_movies iran_series series
+NamayeshTV.ir|شبکه نمایش|IR|fas iran_movies movies
+Tamasha.ir|شبکه تماشا|IR|fas iran_series series
+IRIBMostanad.ir|شبکه مستند|IR|fas documentary
+Nasim.ir|شبکه نسیم|IR|fas
+Pooya.ir|شبکه پویا|IR|fas kids
+Omid.ir|شبکه امید|IR|fas kids
+Salamat.ir|شبکه سلامت|IR|fas education
+Ofogh.ir|شبکه افق|IR|fas
+Quran.ir|شبکه قرآن|IR|fas
+Amoozesh.ir|شبکه آموزش|IR|fas education
+SahandTV.ir|سهند|IR|aze
+SabalanTV.ir|سبلان|IR|aze
+Esfahan.ir|اصفهان|IR|fas
+Fars.ir|فارس|IR|fas
+KhorasanRazavi.ir|خراسان رضوی|IR|fas
+Baran.ir|باران|IR|fas
+Tabarestan.ir|تبرستان|IR|fas
+ManotoTV.uk|من‌وتو|GB|fas
+VOAPersian.us|صدای آمریکا|US|fas news
+PersianaIranian.fr|پرشیانا ایرانیان|FR|fas iran_movies iran_series
+PMC.ae|پی‌ام‌سی|AE|fas music
+AfghanistanInternational.uk|افغانستان اینترنشنال|GB|fas news
+ToloNews.af|طلوع نیوز|AF|fas news
+ToloTV.af|طلوع|AF|fas series
+RTA.af|رادیو تلویزیون ملی افغانستان، بخش فارسی دری|AF|fas
+AfraFilm.ir|افرا فیلم|IR|fas iran_movies
+CafeFilm.ir|کافه فیلم|IR|fas iran_movies
+Tajikistan.tj|تلویزیون تاجیکستان|TJ|fas
+AlJazeera.qa|الجزیره|QA|ara news
+AlJazeeraEnglish.qa|Al Jazeera English|QA|eng news
+AlArabiya.ae|العربیه|AE|ara news
+France24.fr|France 24 English|FR|eng news
+DWEnglish.de|DW English|DE|eng news documentary
+SkyNews.uk|Sky News|GB|eng news
+ABCNewsLive.us|ABC News Live|US|eng news
+Bloomberg.us|Bloomberg TV|US|eng news
+NASATV.us|NASA TV|US|eng education
+RedBullTV.at|Red Bull TV|AT|eng sports
+FIFAPlus.uk|FIFA+|GB|eng sports football
+RealMadridTVEnglish.es|Real Madrid TV|ES|eng sports football
+NHKWorld.jp|NHK World Japan|JP|eng documentary
+Arirang.kr|Arirang TV|KR|eng
+CGTN.cn|CGTN|CN|eng news
+TRTWorld.tr|TRT World|TR|eng news
+TRT1.tr|TRT 1|TR|tur series
+TRTSpor.tr|TRT Spor|TR|tur sports football
+ASpor.tr|A Spor|TR|tur sports football
+ShowTV.tr|Show TV|TR|tur series
+TRTCocuk.tr|TRT Çocuk|TR|tur kids
+CBCSport.az|سی‌بی‌سی اسپورت|AZ|aze sports football
+Rai1.it|Rai 1|IT|ita
+Silent.tv|شبکه‌ی خاموش|IR|fas`.split('\n').map((l, i) => { const [id, name, country, is] = l.split('|'); return { id, name, country, is: is.split(' '), i }; });
+const SHOWS = ['اخبار ساعت', 'پدرسالار، قسمت ۱۲', 'حیات وحش البرز', 'گفت‌وگوی شبانه', 'آشپزی در خانه', 'فوتبال: استقلال و پرسپولیس', 'موسیقی ایرانی', 'کلاه‌قرمزی'], SCREENS = { recordings: 'ضبط‌ها', guide: 'جدول پخش', settings: 'تنظیمات کاشی لایو', record: 'ضبط کنم؟' };
+/** [runs]: its process is there. [order]: the list the next one is taken from. [asked]: how often it was asked what is on. */
+const telly = { runs: false, at: null, order: [], since: 0, before: null, paused: false, source: 1, recording: false, favs: [], seen: [], asked: 0, slow: 1000 };
+const inFront = () => (box.showing || '').startsWith(LIVE);
+/** Every third channel has no guide. */
+function programmes(c, n) {
+  if (c.i % 3 === 2) return [];
+  const long = [45, 30, 90, 60][c.i % 4] * 6e4, first = Math.floor(now() / long);
+  return Array.from({ length: n }, (_, k) => ({ title: SHOWS[(first + k + c.i) % SHOWS.length], start: (first + k) * long, end: (first + k + 1) * long }));
+}
+const told = (c) => { const [on = null, next = null] = programmes(c, 2); return { id: c.id, name: c.name, country: c.country, fav: telly.favs.includes(c.id), now: on, next }; };
+const plain = (s) => s.toLowerCase().replace(/[\u200c\s]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک');
+/** Those of a group and of these words, in the TV's order; null: there is no such group. */
+function channelsOf(at, q) {
+  if (typeof at !== 'string' || typeof q !== 'string' || !(at.startsWith('country:') || KINDS_OF_TV.some(([id]) => id === at))) return null;
+  const pick = (ids) => ids.map((id) => CHANNELS.find((c) => c.id === id));
+  const all = at === 'favorites' ? pick(telly.favs) : at === 'recent' ? pick(telly.seen) : at.startsWith('country:') ? CHANNELS.filter((c) => c.country === at.slice(8)) : CHANNELS.filter((c) => !at || c.is.includes(at));
+  return all.filter((c) => plain(c.name + c.id + (programmes(c, 1)[0]?.title || '')).includes(plain(q)));
+}
+function onAir() {
+  if (inFront()) telly.runs = true; else telly.at = null;               // whoever leaves it leaves the channel
+  if (!telly.runs) return { open: false, state: 'stopped', channel: null };
+  const c = CHANNELS.find((x) => x.id === telly.at), there = Date.now() - telly.since > telly.slow, dead = c?.id === 'Silent.tv';
+  const state = !c ? 'stopped' : !there ? 'loading' : dead ? 'stopped' : telly.paused ? 'paused' : 'playing';
+  return { open: inFront(), state, said: !c ? '' : !there ? 'در حال اتصال…' : dead ? 'پخش نشد. منبع دیگری را امتحان کنید.' : '', channel: c ? told(c) : null, sources: c ? c.i % 4 + 1 : 0, source: c ? telly.source : 0, recording: !!c && telly.recording };
+}
+function tuneTo(id) {
+  Object.assign(telly, { runs: true, before: telly.at && telly.at !== id ? telly.at : telly.before, at: id, since: Date.now(), paused: false, source: 1, recording: false, seen: [id, ...telly.seen.filter((x) => x !== id)] });
+  box.message = null; box.showing = `${LIVE}: ${CHANNELS.find((c) => c.id === id).name}`;
+}
+async function television(what, q, o) {
+  const c = CHANNELS.find((x) => x.id === (o.id ?? q.get('id'))), gone = () => refuse(404, 'این شبکه پیدا نشد'), bad = () => refuse(400, 'درخواست خوانا نبود');
+  if (what === 'GET /api/live/now') { telly.asked++; return { status: 200, out: onAir() }; }
+  onAir(); telly.runs = true;
+  switch (what) {
+    case 'GET /api/live/groups': return { status: 200, out: { groups: KINDS_OF_TV.map(([id, label]) => ({ id, label })), countries: [...new Set(CHANNELS.map((x) => x.country))] } };
+    case 'GET /api/live/channels': {
+      const from = q.get('from') || '0', all = channelsOf(q.get('in') || '', q.get('q') || '');
+      return !all || !/^\d+$/.test(from) ? bad() : { status: 200, out: { channels: all.slice(+from, +from + 30).map(told), more: all.length > +from + 30 } };
+    }
+    case 'GET /api/live/logo': return !c || c.i % 4 === 3 ? refuse(404, 'نشان ندارد') : { status: 200, type: 'image/svg+xml', raw: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect x="6" y="14" width="108" height="52" rx="${c.i % 3 * 13}" fill="hsl(${c.i * 47 % 360} 70% 42%)"/><circle cx="${30 + c.i % 3 * 30}" cy="40" r="15" fill="#fff" fill-opacity=".85"/></svg>`) };
+    case 'GET /api/live/programmes': return c ? { status: 200, out: { programmes: programmes(c, 9) } } : gone();
+    case 'POST /api/live/play': {
+      const order = channelsOf(o.in, o.q)?.map((x) => x.id);
+      if (!order) return bad();
+      if (!c) return gone();
+      if (!order.includes(c.id)) return refuse(400, 'این شبکه در آن فهرست نیست');
+      tuneTo(c.id); telly.order = order; await later(telly.slow + 50);
+      return c.id === 'Silent.tv' && telly.at === c.id ? refuse(409, 'این شبکه الان پخش نمی‌شود') : OK;
+    }
+    case 'POST /api/live/do': {
+      if (['recordings', 'guide', 'settings'].includes(o.what)) { box.showing = `${LIVE}، ${SCREENS[o.what]}`; telly.at = null; return OK; }
+      if (!['next', 'prev', 'last', 'toggle', 'source', 'record', 'stop'].includes(o.what)) return bad();
+      if (!telly.at) return refuse(409, 'شبکه‌ای پخش نمی‌شود');
+      const { order } = telly, by = (n) => order[(order.indexOf(telly.at) + n + order.length) % order.length];
+      if (o.what === 'next') tuneTo(by(1)); else if (o.what === 'prev') tuneTo(by(-1));
+      else if (o.what === 'last') { if (!telly.before) return refuse(409, 'هنوز شبکه‌ی دیگری ندیده‌ای'); tuneTo(telly.before); }
+      else if (o.what === 'toggle') telly.paused = !telly.paused;
+      else if (o.what === 'source') { telly.source = telly.source % onAir().sources + 1; telly.since = Date.now(); }
+      else if (o.what === 'record') box.showing = `${LIVE}، ${SCREENS.record}`;       // it only asks; the answer is given on the TV
+      else { telly.at = null; box.showing = LIVE; }
+      return OK;
+    }
+    case 'POST /api/live/fav': if (typeof o.on !== 'boolean') return bad(); if (!c) return gone(); telly.favs = telly.favs.filter((x) => x !== c.id).concat(o.on ? c.id : []); return OK;
+  }
+  return null;
+}
+
 const goodLink = (u) => /^https?:\/\/[^\s/]+\S*$/i.test(u || '');
 const goodStep = (s) => ['vpn', 'photos'].includes(s.kind) || (s.kind === 'link' ? goodLink(s.value) : ['app', 'message'].includes(s.kind) && !!s.value);
 function step(s, from) {
@@ -266,7 +400,7 @@ async function api(method, url, token, o, body) {
   const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'update/later', 'about', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (box.old && !me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home') }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE || '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
+    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home'), ...(box.noLive ? {} : { live: 1 }) }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE || '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
     case 'GET /api/icon': { const i = icon(url.searchParams.get('pkg')); return i ? { status: 200, type: 'image/svg+xml', raw: i } : refuse(404, 'آیکون پیدا نشد'); }
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
@@ -328,6 +462,7 @@ async function api(method, url, token, o, body) {
     }
   }
   if (!box.old && /^\/api\/(films|files|player)(\/|$)/.test(url.pathname)) { live(); return films(what, url.searchParams, o, body) || refuse(404, 'پیدا نشد'); }
+  if (!box.old && !box.noLive && url.pathname.startsWith('/api/live/')) return await television(what, url.searchParams, o) || refuse(404, 'پیدا نشد');
   if (!box.old) switch (what) {
     case 'POST /api/invite': { const code = crypto.randomBytes(16).toString('hex'); box.invites.push({ code, until: Date.now() + 864e5 }); return { status: 200, out: { code } }; }
     case 'POST /api/reminders/now': { const r = box.reminders.find((x) => x.id === o.id); return !r ? refuse(404, 'این یادآور دیگر نیست') : remind(r) ? OK : refuse(409, UNSEEN); }
@@ -442,10 +577,10 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/sim/icon') return send(200, 'image/svg+xml', icon(url.searchParams.get('pkg')) || '');
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys']) if (k in o) box[k] = o[k]; if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys', 'noLive']) if (k in o) box[k] = o[k]; Object.assign(telly, o.live); if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
         if (o.clock) box.slow += Date.parse(wall().slice(0, 11) + o.clock + 'Z') - Date.parse(wall() + 'Z'); }                    // «07:45»: what it shows from now on
       const { code, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, version } = box;
-      return send(200, 'application/json', JSON.stringify({ version, news: asksNews() && { ...box.update, at: box.newsAt }, code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing }));
+      return send(200, 'application/json', JSON.stringify({ version, news: asksNews() && { ...box.update, at: box.newsAt }, code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing, live: { ...telly, ...onAir() } }));
     }
     if (url.pathname.startsWith('/api/')) {
       // a line that breaks: once before the piece was taken, once when only the answer was still missing

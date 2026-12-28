@@ -352,13 +352,16 @@ function symbol(t) {
   return 6;
 }
 
+/** The live TV has a page of its own here (live.js), where the box knows of it. */
+const openApp = (pkg) => (pkg === LIVE && hasLive() ? openLive() : tell('open', { pkg }));
+
 let drawnTiles = '';
 function drawTiles() {
   const now = JSON.stringify(state.tiles);
   if (now === drawnTiles) return;
   drawnTiles = now;
   $('tiles').replaceChildren(...state.tiles.map((t) => {
-    const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : t.kind === 'films' ? go('films') : tell('open', { pkg: t.target })) }, el('span', { textContent: t.label }));
+    const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : t.kind === 'films' ? go('films') : openApp(t.target)) }, el('span', { textContent: t.label }));
     b.dataset.color = t.color;
     const id = symbol(t);
     const img = el('img', { src: 'symbol-' + id + '.png', alt: '' });
@@ -380,7 +383,7 @@ async function loadApps() {
   if (before) for (const k of [...pictures.keys()]) if (k.startsWith('icon')) pictures.delete(k);
   $('all').hidden = !apps.length;
   $('allApps').replaceChildren(...apps.map((a) => {
-    const img = el('img', { src: 'symbol-6.png', alt: '' }), b = el('button', { onclick: () => tell('open', { pkg: a.pkg }) }, img, el('span', { textContent: a.label }));
+    const img = el('img', { src: 'symbol-6.png', alt: '' }), b = el('button', { onclick: () => openApp(a.pkg) }, img, el('span', { textContent: a.label }));
     whenSeen(b, () => icon(a.pkg).then((src) => { if (src) { img.className = 'installed'; img.src = src; } }));
     return b;
   }));
@@ -876,17 +879,18 @@ $('showMore').onclick = () => { localStorage.removeItem('kashi-plain'); drawTabs
 
 let tab = 'home';
 /** The long pages need the room of the masthead. */
-const plain = () => tab === 'more' || tab === 'films';
+const plain = () => ['channels', 'films', 'more'].includes(tab);
 function go(name) {
-  if ((name === 'more' && !settings()) || (name === 'films' && !hasFilms())) return;
+  if ((name === 'more' && !settings()) || (name === 'films' && !hasFilms()) || (name === 'channels' && !hasLive())) return;
   if (name !== 'keys') { writing(false); grow(false); }
   if (name !== 'more') for (const i of $('nets').querySelectorAll('input')) i.value = '';     // a password is not left behind
   tab = name;
   $('masthead').hidden = !state || plain() || misses >= 2;
-  for (const t of ['home', 'keys', 'films', 'more']) $(t).hidden = t !== name;
+  for (const t of ['home', 'keys', 'channels', 'films', 'more']) $(t).hidden = t !== name;
   for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === name);
   if (name === 'more') loadMore();
   if (name === 'films') loadFilms();
+  if (name === 'channels') loadLive();
   showLive();
   if (name === 'keys') look();
 }
@@ -900,7 +904,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); $('filmsTab').hidden = !hasFilms();
+  otherFilms(); $('filmsTab').hidden = !hasFilms(); otherLive();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets']) $(id).replaceChildren();
@@ -920,7 +924,7 @@ async function refresh() {
     if (newer()) readClock(sent);
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTiles(); drawMore(); loadApps();
-    drawTabs(); sawFilms();
+    drawTabs(); sawFilms(); sawLive();
     // who sent one waits for its «دیدم»
     if (tab === 'more' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();
@@ -955,7 +959,7 @@ if (scanned.length === 6) {
   history.replaceState(null, '', location.pathname);
   // the QR of a box this phone is already paired with just opens it
 }
-// once films.js is there too; the app begins in shell.js
+// once films.js and live.js are there too; the app begins in shell.js
 if (!APP) document.addEventListener('DOMContentLoaded', () => { show(); if (!token && scanned) $('phoneName').focus(); });
 setInterval(refresh, 2500);
 document.addEventListener('visibilitychange', refresh);
