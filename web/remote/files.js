@@ -7,7 +7,7 @@ Object.assign(ICONS, {
   more: '<path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3.500"/>', phone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 7.500v8M8.500 12.500 12 16l3.500-3.500"/>', pen: '<path d="M4 20l1-4.500L16.500 4 20 7.500 8.500 19zM14 6.500 17.500 10"/>',
   move: '<path d="M3 7a2 2 0 0 1 2-2h4l2.500 3H19a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM15.500 13.500h-7M11 11l-2.500 2.500L11 16"/>', copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/>', back: '<path d="M15 14l5-5-5-5M20 9H10a5.500 5.500 0 0 0 0 11h3"/>'
 });
-/** What a phone can hold at once on its way into its own files; what the relay itself is to carry; and how many are marked at a time. */
+/** What a phone can hold at once on its way into its own files; what the relay itself is to carry; and how many are chosen at a time. */
 const LARGEST = 200e6, BY_RELAY = 20e6, AT_ONCE = 200, SOME_FILES = 100;
 const SHOWS = { video: ['پخش روی تلویزیون', 'روی تلویزیون پخش می‌شود'], sound: ['پخش روی تلویزیون', 'روی تلویزیون پخش می‌شود'], picture: ['نشان دادن روی تلویزیون', 'روی تلویزیون است'], app: ['نصب روی تلویزیون', 'اگر تلویزیون پرسید، «نصب» را بزن'] };
 
@@ -49,7 +49,7 @@ OPENS.filesPage = () => { const was = seenAt; stepped(); if (was === seenAt) loa
 LEAVES.filesPage = () => { carried = null; scrolls.clear(); wasIn.clear(); queueMicrotask(stepped); };
 
 /* ---------- what the box says ---------- */
-/** [holds]: { may, places }. [binned]: what is in the bin. [content]: the open folder. [found]: what a search came to. Null: not wasIn yet. */
+/** [holds]: { may, places }. [binned]: what is in the bin. [content]: the open folder. [found]: what a search came to. Null: not known yet. */
 let holds = null, binned = null, content = null, found = null, filesWrong = '', filesN = null, filesBusy = false, filesAnew = false;
 /** One question at a time, for what is on the page by then. */
 async function loadFiles() {
@@ -236,7 +236,7 @@ $('seek').onsubmit = (e) => {
 $('seekGo').onclick = () => { if (seeks) back(); else if ($('seekFor').value.trim()) $('seek').requestSubmit(); else $('seekFor').focus(); };
 
 /* ---------- several at once, and where to ---------- */
-/** Those marked, by their path. [carried]: what looks for its new place: { place, paths, name, copy }. [going]: on their way to the bin. [awaited]: the move this phone began. */
+/** Those chosen, by their path. [carried]: what looks for its new place: { place, paths, name, copy }. [going]: on their way to the bin. [awaited]: the move this phone began. */
 const marked = new Map(), going = new Set(); let carried = null, awaited = null;
 $('filesPick').onclick = () => { menuOf = null; foldIn(false); go('filesPicked'); };
 function pick(x) { if (marked.has(x.path)) marked.delete(x.path); else if (marked.size < AT_ONCE) marked.set(x.path, x); else toast(`تا ${number(AT_ONCE)} تا با هم می‌شود`); drawFiles(); }
@@ -259,7 +259,7 @@ async function putHere() {
   awaited = c; if (state !== was) sawFiles();             // a small one is done by now
   if (state.files?.job) $('filesWork').scrollIntoView({ block: 'nearest' });
 }
-/** Under the page while something is marked, or looks for its place. */
+/** Under the page while something is chosen, or looks for its place. */
 function drawBar() {
   const b = $('filesBar'), is = carried ? JSON.stringify([carried, deep, mayWrite(), inBin]) : picking ? JSON.stringify([...marked.keys(), mayWrite()]) : '';
   b.hidden = !is; $('filesPage').classList.toggle('barred', !!is);
@@ -301,7 +301,7 @@ function work(...keys) {
   r.node.append(r.title, r.bar, r.said, r.more, el('div', {}, ...keys)); $('filesWork').append(r.node); return r;
 }
 const knob = (textContent, onclick, className = 'small') => el('button', { textContent, onclick, className });
-/** «۴۲٪ از ۳ گیگابایت، حدود ۵ دقیقه مانده»; the time once it is wasIn how fast it goes. */
+/** «۴۲٪ از ۳ گیگابایت، حدود ۵ دقیقه مانده»; the time once it is known how fast it goes. */
 function howFar(w, done, total) {
   const t = Date.now();
   if (w.of !== total || done < w.done || !w.at) Object.assign(w, { of: total, rate: 0 }); else if (done > w.done && t > w.at) { const now = (done - w.done) / (t - w.at); w.rate = w.rate ? w.rate * .7 + now * .3 : now; }
@@ -321,10 +321,10 @@ function drawJob(j) {
 
 /** The phone would sleep in the middle of it; a page on plain http is not given this. */
 let fileLock = null;
-const carries = () => sends.length > 0 || !!brought;
-const stayUp = () => navigator.wakeLock?.request('screen').then((l) => { fileLock?.release(); if (carries()) fileLock = l; else l.release(); }).catch(() => {});
-const letSleep = () => { if (!carries()) { fileLock?.release().catch(() => {}); fileLock = null; } };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && carries()) stayUp(); });
+const travels = () => sends.length > 0 || (!!brought && !brought.blob), carries = () => travels() || !!brought;
+const stayUp = () => navigator.wakeLock?.request('screen').then((l) => { fileLock?.release(); if (travels()) fileLock = l; else l.release(); }).catch(() => {});
+const letSleep = () => { if (!travels()) { fileLock?.release().catch(() => {}); fileLock = null; } };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && travels()) stayUp(); });
 window.addEventListener('beforeunload', (e) => { if (carries()) e.preventDefault(); });
 const STAY = 'تا تمام شدنش این صفحه را باز نگه دار و گوشی را قفل نکن.';
 
