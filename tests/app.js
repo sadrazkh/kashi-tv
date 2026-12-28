@@ -33,12 +33,18 @@ class Tv {
       r.setHeader('Access-Control-Allow-Origin', '*'); r.setHeader('Access-Control-Allow-Headers', '*');
       if (q.method === 'OPTIONS') return r.end();
       const body = []; for await (const c of q) body.push(c);
-      const a = await fetch(`http://127.0.0.1:${this.sim}${q.url}`, { method: q.method, headers: { Authorization: q.headers.authorization || '' }, body: q.method === 'POST' ? Buffer.concat(body) : undefined });
+      const a = await fetch(`http://127.0.0.1:${this.sim}${q.url}`, { method: q.method, headers: { Authorization: q.headers.authorization || '' }, body: q.method === 'POST' ? Buffer.concat(body) : undefined }).catch(() => null);
+      if (!a) return r.destroy();                            // it starts anew
       r.writeHead(a.status, { 'Content-Type': a.headers.get('content-type') }); r.end(Buffer.from(await a.arrayBuffer()));
     }).listen(this.stand); return; }
     this.child = spawn(link, ['-listen', ':' + this.udp, '-http', `http://127.0.0.1:${this.sim}`, '-key', this.pem], { stdio: ['pipe', 'pipe', 'inherit'] });
     this.child.stdin.write(home + '\n'); this.print = JSON.parse(await new Promise((r) => this.child.stdout.once('data', r))).print;
   }
+  /**
+   * The same machine with another certificate: a new box, or the one before again. [o]: what else is new on it, by the time that anybody reaches it.
+   * No line outlives that: the phones have the time to see that theirs is gone, also where a stand-in for it would go on to the new one.
+   */
+  async as({ pem, print }, o) { await this.stop(); if (o) await this.tv(o); if (chrome) await sleep(4000); Object.assign(this, { pem, print }); await this.start(); }
   async stop() { if (link) { this.child.stdin.end(); await new Promise((r) => this.child.once('exit', r)); } else { this.server.closeAllConnections(); await new Promise((r) => this.server.close(r)); } }
 }
 // one machine is both boxes: the aunt's has an address of its own only in the test, see lines()
@@ -46,15 +52,15 @@ const A = new Tv(0, home), B = new Tv(1, '10.11.12.13'), OTHERS = '192.0.2.66';
 
 /** Ahead of the app: the page keeps its lines for the test, and the second box is found where it really is. */
 const lines = () => `window.pcs = []; { const R = RTCPeerConnection; window.RTCPeerConnection = class extends R { constructor(...a) { super(...a); pcs.push(this); }
-  setRemoteDescription(d) { if (window.abroad) d = { ...d, sdp: d.sdp.replace(/ \\S+ (\\d+ typ host)/g, ' ${OTHERS} $1') }; return super.setRemoteDescription({ ...d, sdp: d.sdp.replaceAll('${B.at} 8766', '${home} ${B.udp}').replaceAll('kashi-${B.print.slice(0, 8)}.local 8766', 'kashi-${B.print.slice(0, 8)}.local ${B.udp}') }); } }; }`;
+  setRemoteDescription(d) { if (window.abroad) d = { ...d, sdp: d.sdp.replace(/ \\S+ (\\d+ typ host)/g, ' ${OTHERS} $1') }; return super.setRemoteDescription({ ...d, sdp: d.sdp.replaceAll('${B.at} 8766', '${home} ${B.udp}').replace(/(kashi-(?:${B.print.slice(0, 8)}|${B.other.print.slice(0, 8)})\\.local) 8766/g, '$1 ${B.udp}') }); } }; }`;
 /** As line.js: found by an address of the box, or by its name alone; another box at the address is seen by its certificate. */
 const STANDIN = () => `class Line {
   static async open({ hosts, print }, seconds, signal) {
     if (!hosts) throw new Error('not introduced');
-    const { at, stand } = ${JSON.stringify(Object.fromEntries([A, B].map((b) => [b.print, { at: b.at, stand: b.stand }])))}[print], l = new Line();
+    const { at, stand } = ${JSON.stringify(Object.fromEntries([A, B, { ...B, ...B.other }].map((b) => [b.print, { at: b.at, stand: b.stand }])))}[print], l = new Line();
     if (hosts[0] === '${OTHERS}') throw new Error('another box');
     await new Promise((yes, no) => { signal.addEventListener('abort', () => no(new Error('closed'))); setTimeout(yes, window.late || 0); if (hosts.length > 1 && !hosts.includes(at)) { setTimeout(no, seconds * 1000, new Error('no answer')); yes = () => {}; } });
-    l.base = 'http://localhost:' + stand + '/'; await fetch(l.base + 'api/state'); l.up = true; pcs.push(l); return l;
+    l.base = 'http://localhost:' + stand + '/'; await fetch(l.base + 'api/state'); if ((await (await fetch(l.base + 'sim/tv')).json()).print !== print) throw new Error('another box'); l.up = true; pcs.push(l); return l;
   }
   get connectionState() { return this.up ? 'connected' : 'closed'; }
   closed = new Promise((_, no) => { this.no = no; }); constructor() { this.closed.catch(() => {}); }
@@ -72,6 +78,7 @@ function serve() {
 
 (async () => {
   await Promise.all([A.plug(), B.plug()]);
+  B.other = { pem: path.join(dir, 'other.pem'), print: 'ef'.repeat(32) }; if (link) { const { pem, print } = B; await B.as(B.other); B.other.print = B.print; await B.as({ pem, print }); }
   fs.writeFileSync(path.join(dir, 'none.js'), ''); site(path.join(dir, 'site'), jsqr || path.join(dir, 'none.js'), '0.8.2');
   if (!link) fs.writeFileSync(path.join(dir, 'site', 'line.js'), STANDIN());
   const f = path.join(dir, 'site', 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", link ? `connect-src 'self' http://${home}:${RELAY}` : 'connect-src *'));
@@ -255,6 +262,35 @@ function serve() {
   check('always that of the open TV', await S.sees(`${on(B)} && location.hash === '#k=' + way.token + '-${B.at}-${B.print}'`, 15) && await S.js(`openTv('${A.print}'); location.hash === '${ICON}'`));
   const S2 = await phone('safari'); await S2.js(`way.remove('${A.print}')`); check('a TV taken off in another tab is gone here too', await S.sees(`${on(B)} && way.tvs.length === 1`, 15)); await S2.close();
   await S.js(`forget()`); check('and none without a key', await S.sees(`${LOST} && document.getElementById('pair').hidden && location.hash === ''`)); await S.close();
+
+  // ---- the second box is another one now, and becomes the one before by its backup: no phone of that one has to scan
+  const X = await phone('twice'), G = await phone('hers'), one = { pem: B.pem, print: B.print }; VERSION[B.other.print] = VERSION[B.print]; const tile = JSON.stringify((await B.tv()).tiles);
+  await take(X, await A.square()); await pair(X, { phoneName: 'صدرا' }); await X.sees(on(A), 15);
+  await take(X, await B.square()); await pair(X, { phoneName: 'صدرا', tvName: 'خانه' }); await X.sees(on(B), 15); await take(G, await B.square()); await pair(G, { phoneName: 'مامان' }); await G.sees(on(B), 15);
+  const hersKey = await G.js(`way.token`), xKey = await X.js(`way.token`); await B.ask('away', { url: `http://${home}:${RELAY}`, key: KEY }, xKey); const known = await X.sees(`way.box.away.includes('/b/') && way.box.away`, 12);
+  /** Makes one on the phone's page, and leaves it in a file: [the file, its code]. */
+  const backup = async (name) => {
+    await X.js(`trail = ['home']; turn(); go('more'); go('backupPage')`); await X.sees(`seenBackup`); await X.press('#backupMake'); await X.sees(`newOne`, 25);
+    const [bytes, code] = await X.js(`newOne.file.arrayBuffer().then((b) => [btoa(String.fromCharCode(...new Uint8Array(b))), newOne.code])`), f = path.join(dir, name); fs.writeFileSync(f, Buffer.from(bytes, 'base64')); await X.js(`newOne = null; go('home')`); return [f, code];
+  };
+  const restore = async ([f, code], before = '') => {
+    await X.js(`trail = ['home']; turn(); go('more'); go('backupPage')`); await X.files('#backupFiles', [f]); await X.sees(`oldOne`); await X.js(`$('backupTyped').value = '${code}'; $('backupForm').requestSubmit(); ${before}`); await X.sees(`oldOne?.what`, 20); await X.press('#backupYes');
+  };
+  const old = await backup('one.kashi'); check('a backup goes over the line', fs.statSync(old[0]).size > 1000);
+  await B.ask('away', { url: '' }, xKey); await B.as(B.other, { print: B.other.print, secret: 'a new box', phones: [], theme: 2 });
+  check('a new box in its place is not the one before', await X.sees(LOST, 25) && await G.sees(LOST, 25));
+  await take(X, await B.square()); await pair(X, { phoneName: 'صدرا' }); check('it is scanned as another TV', await X.sees(`${on(B)} && way.tvs.length === 3 && way.box.name !== 'خانه'`, 15), await X.js(`way.tvs.map((b) => b.name).join()`)); const young = await X.js(`way.token`), newer = await backup('new.kashi');
+  await restore(old); check('while it starts anew the page says so, and not that the TV is gone', await X.sees(`turning && way.box.print === '${one.print}' && $('lost').hidden && !$('backupPage').hidden`, 10)); await X.cdp('Page.bringToFront'); await X.shot('app-backup.png');
+  await until(async () => (await B.tv()).backup.gone, 15); await B.as(one);
+  check('the phone goes over to it with no scan', await X.sees(`${on(B).replace(HOME, `!$('app').hidden && $('pair').hidden`)} && drawnStep === 'back' && way.token === '${young}'`, 40), await X.js(`JSON.stringify([way.box?.print?.slice(0, 4), way.line?.up, misses, drawnStep])`)); await X.shot('app-backup-back.png');
+  check('two entries for one TV are one again, by its old name and in its old place', await X.js(`JSON.stringify(way.tvs.map((b) => [b.name, b.print, 'next' in b]))`) === JSON.stringify([[await X.js(`way.tvs[0].name`), A.print, false], ['خانه', one.print, false]]), await X.js(`way.tvs.map((b) => b.name).join()`));
+  check('its name at the relay is the one before, too', await X.sees(`way.box.away === '${known}'`, 12) && await until(() => fetch(`${known}api/state`).then((r) => r.status === 401), 12), await X.js(`way.box.away === '${known}'`));
+  check('and the other phone is back by itself', await G.sees(`${on(B)} && way.token === '${hersKey}' && $('lost').hidden`, 40) && JSON.stringify((await B.tv()).tiles) === tile, await G.js(`JSON.stringify([way.box?.print?.slice(0, 4), way.line?.up, misses, $('app').hidden, $('pair').hidden, $('lost').hidden, state?.version])`)); await G.close();
+
+  // ---- the page is closed before the answer comes: the phone looks for it as both
+  await restore(newer, `{ const go = way.request.bind(way); way.request = async (p, o) => { const r = await go(p, o); if (p === 'backup/restore') { location.reload(); await new Promise(() => {}); } return r; }; }`);
+  await until(async () => (await B.tv()).backup.gone, 15); await B.as(B.other);
+  check('a phone that missed the answer finds it all the same', await X.sees(`${on(B)} && way.tvs.length === 2 && way.box.name === 'خانه' && !way.box.next`, 60), await X.js(`JSON.stringify([way.box?.print?.slice(0, 4), way.box?.next?.print?.slice(0, 4), way.line?.up, misses])`)); await X.close();
 
   // ---- the box's own page leads a phone that was paired there to the app
   const O = await chrome.page(390, 844, 2, true, `http://localhost:${A.sim}/#k=${token}`);
