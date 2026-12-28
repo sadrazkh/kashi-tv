@@ -117,8 +117,8 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
 
     // ---- whether something goes through, and where it comes out
 
-    /** What was found here about the connection [session], good until IRNetFree has a newer word ([health]). */
-    private class Found(val session: Long, val health: VpnState.Health?, val ok: Boolean, val at: Long)
+    /** What was found here about the connection [session], good until IRNetFree has a newer word ([health]). [where]: where it comes out was asked, too. */
+    private class Found(val session: Long, val health: VpnState.Health?, val ok: Boolean, val at: Long, val where: Boolean)
     private var found: Found? = null
     private var looking = false
 
@@ -131,12 +131,12 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     private fun look() {
         val session = VpnState.exit.value.session; val last = found
         if (VpnState.state.value != ConnState.CONNECTED || trying || looking) return
-        if (last != null && last.session == session && now - last.at < (if (last.ok) 60_000 else 15_000)) return
+        if (last != null && last.session == session && last.health === VpnState.health.value && last.where && now - last.at < (if (last.ok) 60_000 else 15_000)) return
         looking = true
         scope.launch {
             try {
                 val ok = carries(8_000) || carries(8_000)
-                Kashi.onMain { if (session == VpnState.exit.value.session) found = Found(session, VpnState.health.value, ok, now) }
+                Kashi.onMain { if (session == VpnState.exit.value.session) found = Found(session, VpnState.health.value, ok, now, true) }
                 if (!ok || VpnState.exit.value.info != null) return@launch
                 VpnState.setExit(session, Diagnostics.ipInfo(LocalProxyAuth.activePort ?: return@launch) { session == VpnState.exit.value.session })
             } finally { Kashi.onMain { looking = false } }
@@ -177,6 +177,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
                 Trials.Step.LEFT -> {}
                 Trials.Step.PROVED -> {
                     if ((marks[t.id] ?: 0L) < 0L) marks.remove(t.id)
+                    found = Found(session, VpnState.health.value, true, now, false)
                     say(if (t.found) "${name(t.id)} از همه سریع‌تر بود. به آن وصل شدم." else "به ${name(t.id)} وصل شدم.")
                 }
                 else -> {
@@ -287,10 +288,10 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
         say(""); fetch(sub); null
     }
 
-    private fun fetch(sub: String) { if (busy.add(sub)) scope.launch { bring(sub)?.let { Kashi.onMain { say(it) } } } }
+    private fun fetch(sub: String) { if (busy.add(sub)) scope.launch { bring(sub, true) } }
 
-    /** Asks the panel for its servers and puts them in place of those it had (as AppWork.refreshNow). What there is to say of it; null: it is gone. */
-    private suspend fun bring(id: String): String? = try {
+    /** Asks the panel for its servers and puts them in place of those it had (as AppWork.refreshNow). [told]: somebody waits to hear of it. */
+    private suspend fun bring(id: String, told: Boolean) = try {
         val sub = Kashi.onMain { store.subs.firstOrNull { it.id == id } }; var why = ""
         val got = sub?.let { try { XrayTester.coreLock.withLock { SubFetch.fetch(ctx, store, it.url, Subscriptions.userAgentOf(it.userAgent)).result } } catch (e: CancellationException) { throw e } catch (e: Exception) { why = e.message ?: "failed"; null } }
         val at = System.currentTimeMillis(); val had = Kashi.onMain { store.servers.toList() }
@@ -311,8 +312,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
         }
         // the servers first: a box that stops between the two must not have "refreshed" beside the old list
         if (changed) write()
-        Kashi.onMain { store.saveSubs() }
-        news
+        Kashi.onMain { store.saveSubs(); if (told && news != null) say(news) }
     } finally { Kashi.onMain { busy.remove(id); changes++ } }
 
     /** IRNetFree refreshes its subscriptions only while its own screen is open, which it hardly ever is on this TV. Asked every few minutes. */
@@ -321,7 +321,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
         val (all, every) = Kashi.onMain { store.settings.let { s -> (if (s.autoUpdateSubs) store.subs.toList() else emptyList()) to maxOf(s.autoUpdateInterval * 60_000L, FRESH_MS) } }
         for (s in all) if (SubRefresh.due(s, System.currentTimeMillis(), every)) {
             if (!Kashi.onMain { !trying && finding == null && busy.add(s.id) }) return
-            bring(s.id)
+            bring(s.id, false)
         }
     }
 

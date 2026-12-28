@@ -103,6 +103,7 @@ const FILM = fs.readFileSync(path.join(__dirname, 'film.mkv')), SITE = 8795, sit
 http.createServer((q, res) => {
   site.asked.push(`${q.url} ${q.headers.range || ''}`);
   if (q.url === '/page.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<a href="/The.Link.2021.1080p.mkv">1080p</a> <a href="/about">x</a>'); }
+  if (q.url.startsWith('/sub?')) { res.writeHead(200, { 'Subscription-Userinfo': 'upload=1; download=2; total=1000; expire=1900000000' }); return res.end('socks://10.0.2.2:11081#از اشتراک\nsocks://10.0.2.2:11083'); }
   if (!q.url.endsWith('.mkv')) { res.writeHead(404); return res.end(); }
   const from = Number((q.headers.range || '').match(/bytes=(\d+)-/)?.[1] || 0), body = FILM.subarray(from);
   res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Content-Range': `bytes ${from}-${FILM.length - 1}/${FILM.length}`, ETag: '"film"' });
@@ -193,9 +194,12 @@ async function touch(node) {
   return ask('tap', { x: (x1 + x2) / 2 / w, y: (y1 + y2) / 2 / h });
 }
 
-/** The VPN's far end: SOCKS5 without a password; every address answers "hello from <host>". */
-const reached = [];
-const socks = net.createServer((c) => {
+/**
+ * The VPN's far end: SOCKS5 without a password; every address answers "hello from <host>". Only what the VPN asks to see
+ * whether anything goes through ([REAL]) is carried on to where it really is, and a subscription to this machine's own site.
+ */
+const reached = [], REAL = 'cp.cloudflare.com';
+const socks = () => net.createServer((c) => {
   c.on('error', () => {});
   c.once('data', () => {
     c.write(Buffer.from([5, 0]));
@@ -203,14 +207,19 @@ const socks = net.createServer((c) => {
       const host = d[3] === 1 ? [...d.subarray(4, 8)].join('.') : d[3] === 3 ? d.subarray(5, 5 + d[4]).toString() : 'v6';
       c.write(Buffer.from([5, d[1] === 1 ? 0 : 7, 0, 1, 0, 0, 0, 0, 0, 0]));
       reached.push(host);
-      c.on('data', () => { const b = 'hello from ' + host; c.end(`HTTP/1.1 200 OK\r\nContent-Length: ${b.length}\r\nConnection: close\r\n\r\n${b}`); });
+      c.once('data', (first) => {
+        const to = host === REAL || first.includes(REAL) ? [443, REAL] : first.includes('GET /sub?') ? [SITE, '127.0.0.1'] : null, b = 'hello from ' + host;
+        if (!to) return c.end(`HTTP/1.1 200 OK\r\nContent-Length: ${b.length}\r\nConnection: close\r\n\r\n${b}`);
+        const on = net.connect(...to); on.on('error', () => c.destroy()); c.on('close', () => on.destroy()); on.write(first); on.pipe(c); c.pipe(on);
+      });
     });
   });
 });
 
 (async () => {
   console.log(`Android ${sh('getprop ro.build.version.release')} (${sdk}), ${sh('getprop ro.product.cpu.abi')}`);
-  socks.listen(11080, '0.0.0.0');
+  for (const port of [11080, 11081]) socks().listen(port, '0.0.0.0');
+  net.createServer((c) => c.on('error', () => {})).listen(11082, '0.0.0.0');        // a server that is there and carries nothing
   adb('logcat', '-b', 'all', '-c');
   adb('install', '-r', '-g', apk);
   quiet(() => sh(`pm revoke ${PKG} android.permission.WRITE_SECURE_SETTINGS`));      // -g gives this one, too, and no box does
@@ -714,6 +723,7 @@ const socks = net.createServer((c) => {
   }
 
   // ---- the VPN
+  let onTrial = null;                                                                // a server that carries nothing, and the one in use
   check('no config yet is said', (await ask('vpn', { on: true })).status === 409);
   check('a config is taken', (await ask('vpn/import', { text: 'socks://10.0.2.2:11080#آزمایش' })).status === 200);
   await sleep(2500); shot('import');
@@ -761,6 +771,40 @@ const socks = net.createServer((c) => {
       const ms = await openLine(print); check('and a new one opens beside the VPN', typeof ms === 'number', ms);
     }
     check('so does a phone in another city', (await ask('state', null, outside)).status === 200);
+
+    // ---- its servers: added, measured and changed by a phone, with nobody at the TV
+    const told = [], vpn = async (what = '', body) => { const a = await ask('vpn' + (what && '/' + what), body); told.push(a); return a; }, now = async () => JSON.stringify([await vpn(), await vpn('servers')]);
+    const lines = async () => [await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' } })).status`), byLine ? await onPhone(`return line.up && !!(await ask('state')).vpn`) : true];
+    const added = await vpn('add', { text: 'socks://10.0.2.2:11081#دومی\nsocks://10.0.2.2:11082' }); shot('server-added');
+    const asked = (await screen()).text; check('a phone adds servers, and nothing is asked on the TV', added.status === 200 && added.added === 2 && !/افزودن|Add/.test(asked) && atHome(), JSON.stringify(added) + asked);
+    const list = (await vpn('servers')).servers || [], [first, second, dead] = list;
+    if (check('one without a name is not called by its address', list.length === 3 && second.name === 'دومی' && dead.name === 'سرور ۳', JSON.stringify(list))) {
+    check('what is there already is not added again', (await vpn('add', { text: 'socks://10.0.2.2:11081#دومی' })).added === 0); check('and none of them took the place of the one in use', (await vpn()).chosen?.id === first.id, await now());
+    const sub = await vpn('add', { text: 'http://10.0.2.2:8795/sub?key=secret#خانه' }), own = await until(async () => { const l = await vpn('servers'); return !(await vpn()).busy && l.subs[0]?.count === 2 && l; }, 30);
+    check('a subscription brings its servers', sub.sub && own && own.subs[0].name === 'خانه' && own.subs[0].used === 3 && own.subs[0].total === 1000 && own.subs[0].until === 19e11 && own.servers.filter((x) => x.sub === sub.sub).length === 2, JSON.stringify(sub) + await now());
+    check('and goes with them', (await vpn('remove', { sub: sub.sub })).status === 200 && (await vpn('servers')).servers.length === 3, await now());
+    // whether anything goes through is asked of a real address: without it no server could be told from a dead one here
+    const real = await fetch(`https://${REAL}/generate_204`, { signal: AbortSignal.timeout(10000) }).then((r) => r.status === 204, () => false);
+    if (!real) note(`${REAL} cannot be reached from this machine: a trial and a measuring are NOT checked`);
+    else {
+      check('it says that something goes through', await until(async () => (await vpn()).works === true, 40), await now());
+      const t0 = Date.now(), going = await vpn('fastest', {}); check('the measuring is told as it goes', going.status === 200 && (await vpn()).finding?.of === 3, await now());
+      const best = await until(async () => { const v = await vpn(); return !v.finding && !v.trying && v.state === 'connected' && v; }, 100), ms = Object.fromEntries(((await vpn('servers')).servers || []).map((x) => [x.id, x.ms]));
+      check('it finds one that is alive', best && [first.id, second.id].includes(best.chosen.id) && ms[first.id] >= 0 && ms[second.id] >= 0 && ms[dead.id] === -1, JSON.stringify(ms) + await now()); note(`the fastest was found in ${Date.now() - t0} ms: ${best?.said}`);
+      check('and the phones\' lines are still there', String(await lines()) === '200,true', String(await lines()));
+      const other = best?.chosen.id === first.id ? second : first, went = await vpn('choose', { id: other.id }), there = await until(async () => { const v = await vpn(); return !v.trying && v.chosen?.id === other.id && v.state === 'connected' && v; }, 40);
+      check('another one is taken', went.status === 200 && there?.works === true && there.up > 0, JSON.stringify(went) + await now());
+      check('the one in use is not taken away', (await vpn('remove', { id: other.id })).status === 409);
+      const t1 = Date.now(), tried = await vpn('choose', { id: dead.id }), v1 = await vpn(); check('a dead one is tried', tried.status === 200 && v1.trying?.id === dead.id && v1.trying.left > 20, JSON.stringify([tried, v1]));
+      const back = await until(async () => { const v = await vpn(); return !v.trying && v.chosen?.id === other.id && v.state === 'connected' && v; }, 55), took = Date.now() - t1;
+      check('and the box is back on the one before by itself', back && took < 50000 && /جواب نداد/.test(back.said), `${took} ms ` + await now()); note(`back in ${took} ms: ${back?.said}`);
+      check('something goes through it again', await until(async () => (await vpn()).works === true, 25), await now());
+      check('the phones\' lines outlived all of it', String(await lines()) === '200,true', String(await lines()));
+      onTrial = { dead: dead.id, good: other.id };
+    }
+    }
+    told.push((await state()).vpn); const leak = told.map((a) => JSON.stringify(a)).find((a) => /10\.0\.2\.2|:1108\d|:8795|socks|secret|:\/\//.test(a));
+    check('no answer says where a server is', !leak, leak);
   }
 
   // ---- a phone says yes to the newer version. What is published has another key than this one, so Android does not take it: all but the last step
@@ -789,6 +833,7 @@ const socks = net.createServer((c) => {
   // two of its permissions are gone, as some boxes lose them. Kashi does not touch that while it runs, and what is off for a minute it forgets (AccessTest): this one is quicker
   await keyService(false); if (hears) sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); await sleep(25000);
   check('what is turned off while it runs stays off', !await may('keys') && !await may('now'), JSON.stringify(await access()));
+  if (onTrial) { const on = await ask('vpn/choose', { id: onTrial.dead }); check('the power goes while a dead server is on trial', on.status === 200 && (await ask('vpn')).trying?.id === onTrial.dead, JSON.stringify(on)); }
   await restart();
   check('after a restart the box answers by itself', await until(async () => (await state()).status === 200, 90));
   check('the chosen theme survived the restart', (await state()).theme === 8);
@@ -801,6 +846,7 @@ const socks = net.createServer((c) => {
   site.fast = true; const whole = await until(async () => { const f = await film(slow.id); return f.state === 'ready' && f; }, 60); check('the film that was on its way is brought to its end', whole && whole.size === FILM.length, JSON.stringify([await film(slow.id), site.asked.slice(-4)]));
   check('where the films were left is still known', (await film(sent1.id)).seen === true, JSON.stringify(await films()));
   check('the VPN comes back by itself', await until(async () => (await state()).vpn.state === 'connected', 120), JSON.stringify((await state()).vpn));
+  if (onTrial) { const v = await ask('vpn'); check('on the server from before the trial', v.chosen?.id === onTrial.good && !v.trying, JSON.stringify(v)); }
   check('the relay comes back by itself', await until(async () => (await ask('state', null, outside)).status === 200, 60));
   if (byLine) {
     // an emulator that has started again may keep its network card from this runner, which is not the box's doing
