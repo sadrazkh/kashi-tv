@@ -214,9 +214,9 @@ jobs:
       # all at once, each with a box and a Chrome of its own; one that fails does not keep the others from telling
       - name: The page
         run: |
-          for t in youtube vpn; do { node "tests/page-$t.js" > "$RUNNER_TEMP/$t.txt" 2>&1; echo $? > "$RUNNER_TEMP/$t.code"; } & done
+          for f in tests/page-*.js; do t=$(basename "$f" .js); { node "$f" > "$RUNNER_TEMP/$t.txt" 2>&1; echo $? > "$RUNNER_TEMP/$t.code"; } & done
           code=0; node tests/page.js || code=1; wait
-          for t in youtube vpn; do cat "$RUNNER_TEMP/$t.txt"; [ "$(cat "$RUNNER_TEMP/$t.code")" = 0 ] || code=1; done; exit "$code"
+          for f in tests/page-*.js; do t=$(basename "$f" .js); cat "$RUNNER_TEMP/$t.txt"; [ "$(cat "$RUNNER_TEMP/$t.code")" = 0 ] || code=1; done; exit "$code"
       - name: Pack the relay
         run: |
           mkdir -p pack/kashi-relay out

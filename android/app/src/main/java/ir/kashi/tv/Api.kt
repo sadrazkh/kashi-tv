@@ -72,6 +72,8 @@ interface Box {
     val live: Live
     val youtube: YouTube
     val servers: Servers
+    val cabinet: Cabinet
+    val backup: Backup
 }
 
 /** The films and files of the box (docs/api.md). An object with "error" in it says what is in the way, as a String does. */
@@ -139,6 +141,46 @@ interface Servers {
     fun remove(id: String, sub: String): String?
 }
 
+/** What is done with the files of the box and of its flashes, beyond playing them (docs/api.md). [place] and [path] as in Shelf; "error" in an answer, or a String: what is in the way. */
+interface Cabinet {
+    /** A number that changes with the files, and what is being moved now. */
+    fun brief(): JSONObject
+    fun list(place: String, path: String): JSONObject
+    /** Up to 15 seconds. */
+    fun find(place: String, q: String): JSONObject
+    fun folder(place: String, path: String, name: String): String?
+    fun rename(place: String, path: String, name: String): String?
+    /** These begin it; brief() tells how it goes. */
+    fun move(place: String, paths: List<String>, to: String, into: String, copy: Boolean): String?
+    fun stop(): String?
+    /** What was thrown away in the last week. */
+    fun bin(): JSONObject
+    fun throwAway(place: String, paths: List<String>): String?
+    fun bringBack(ids: List<String>): String?
+    /** For good; none named: all of it. */
+    fun empty(ids: List<String>): String?
+    /** Any file from a phone is about to come in pieces. */
+    fun begin(place: String, path: String, name: String, size: Long): JSONObject
+    fun piece(id: String, at: Long, b: ByteArray): JSONObject
+    /** Up to [Api.PIECE] bytes of it from [at] on; null: it is not there. */
+    fun take(place: String, path: String, at: Long): ByteArray?
+}
+
+/** All that makes this box what it is, in one locked file for a phone to keep (docs/api.md). */
+interface Backup {
+    fun about(): JSONObject
+    /** Up to a minute. The answer has the code that opens it, this once. */
+    fun make(photos: Boolean): JSONObject
+    fun take(at: Long): ByteArray?
+    /** A file comes back in pieces. */
+    fun begin(size: Long): String?
+    fun piece(at: Long, b: ByteArray): JSONObject
+    /** What is in it, with nothing changed yet. */
+    fun open(code: String): JSONObject
+    /** The box becomes the one in it, and starts anew a moment after the answer. [by]: the phone that asked, which stays in. */
+    fun restore(by: Pairing.Device): JSONObject
+}
+
 /**
  * The phones' requests (docs/api.md). Plain HTTP and JSON with nothing Android in it: the web server
  * brings them from the home network and Away from the relay, and the JVM tests reach it directly.
@@ -168,7 +210,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())).put("live", 1).put("youtube", 1).put("servers", 1))
+            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())).put("live", 1).put("youtube", 1).put("servers", 1).put("files", box.cabinet.brief()).put("backup", 1))
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, "آیکون پیدا نشد")
             "POST /api/key" -> {
@@ -282,6 +324,35 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/player" -> unless(box.films.player(o.optString("do"), if (o.has("to")) o.optLong("to") else if (o.has("ms")) o.optLong("ms") else o.optLong("n")))
             "GET /api/files" -> unlessError(box.films.files(query["place"] ?: "", query["path"] ?: ""))
             "POST /api/files/remove" -> if (o.optString("path").isBlank()) error(400, "درخواست خوانا نبود") else unless(box.films.removeFile(o.optString("place"), o.optString("path")))
+            "GET /api/files/list" -> unlessError(box.cabinet.list(query["place"] ?: "", query["path"] ?: ""))
+            "GET /api/files/find" -> (query["q"] ?: "").trim().take(100).let { if (it.isEmpty()) error(400, "چیزی ننوشته‌ای") else unlessError(box.cabinet.find(query["place"] ?: "", it)) }
+            "GET /api/files/take" -> query["at"]?.toLongOrNull()?.takeIf { it >= 0 }?.let { at -> piece(box.cabinet.take(query["place"] ?: "", query["path"] ?: "", at)) } ?: error(400, "درخواست خوانا نبود")
+            "GET /api/files/bin" -> unlessError(box.cabinet.bin())
+            "POST /api/files/folder" -> unless(box.cabinet.folder(o.optString("place"), o.optString("path"), o.optString("name").trim()))
+            "POST /api/files/name" -> if (o.optString("path").isBlank()) error(400, "درخواست خوانا نبود") else unless(box.cabinet.rename(o.optString("place"), o.optString("path"), o.optString("name").trim()))
+            "POST /api/files/move" -> texts(o, "paths").let { if (it.isEmpty()) error(400, "چیزی انتخاب نشده") else unless(box.cabinet.move(o.optString("place"), it, o.optString("to"), o.optString("into"), o.optBoolean("copy"))) }
+            "POST /api/files/stop" -> unless(box.cabinet.stop())
+            "POST /api/files/throw" -> texts(o, "paths").let { if (it.isEmpty()) error(400, "چیزی انتخاب نشده") else unless(box.cabinet.throwAway(o.optString("place"), it)) }
+            "POST /api/files/back" -> texts(o, "ids").let { if (it.isEmpty()) error(400, "چیزی انتخاب نشده") else unless(box.cabinet.bringBack(it)) }
+            "POST /api/files/empty" -> if (!o.optBoolean("all") && texts(o, "ids").isEmpty()) error(400, "چیزی انتخاب نشده") else unless(box.cabinet.empty(if (o.optBoolean("all")) emptyList() else texts(o, "ids")))
+            "POST /api/files/new" -> {
+                val name = o.optString("name").trim(); val size = o.optLong("size")
+                if (name.isEmpty() || size <= 0) error(400, "این فایل خالی است") else unlessError(box.cabinet.begin(o.optString("place"), o.optString("path"), name, size))
+            }
+            "POST /api/files/piece" -> {
+                val at = query["at"]?.toLongOrNull()
+                if (at == null || at < 0) error(400, "درخواست خوانا نبود") else unlessError(box.cabinet.piece(query["id"] ?: "", at, body))
+            }
+            "GET /api/backup" -> json(box.backup.about())
+            "POST /api/backup/make" -> unlessError(box.backup.make(o.optBoolean("photos")))
+            "GET /api/backup/take" -> query["at"]?.toLongOrNull()?.takeIf { it >= 0 }?.let { piece(box.backup.take(it)) } ?: error(400, "درخواست خوانا نبود")
+            "POST /api/backup/new" -> if (o.optLong("size") <= 0) error(400, "این فایل خالی است") else unless(box.backup.begin(o.optLong("size")))
+            "POST /api/backup/piece" -> {
+                val at = query["at"]?.toLongOrNull()
+                if (at == null || at < 0) error(400, "درخواست خوانا نبود") else unlessError(box.backup.piece(at, body))
+            }
+            "POST /api/backup/open" -> unlessError(box.backup.open(o.optString("code")))
+            "POST /api/backup/restore" -> unlessError(box.backup.restore(me))
             "GET /api/live/groups" -> unlessError(box.live.groups())
             "GET /api/live/channels" -> unlessError(box.live.channels(query["in"] ?: "", query["q"] ?: "", query["from"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0))
             "GET /api/live/logo" -> box.live.logo(query["id"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, "لوگو ندارد")
@@ -338,6 +409,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         return ok()
     }
 
+    private fun texts(o: JSONObject, name: String): List<String> = o.optJSONArray(name)?.let { a -> (0 until minOf(a.length(), 500)).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty()
+    private fun piece(b: ByteArray?) = if (b != null) Reply(200, "application/octet-stream", b) else error(404, "این فایل دیگر نیست")
     private fun ok() = json(JSONObject().put("ok", true))
     private fun unless(inTheWay: String?) = if (inTheWay == null) ok() else error(409, inTheWay)
     private fun unlessError(o: JSONObject) = json(o, if (o.has("error")) 409 else 200)
@@ -351,7 +424,9 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         val NOW = setOf("toggle", "play", "pause", "next", "prev", "seek", "by")
         val LIVE = setOf("next", "prev", "last", "toggle", "source", "record", "stop", "recordings", "guide", "settings")
         /** What these bring is not JSON. */
-        val RAW = setOf("/api/photo", "/api/films/piece")
+        val RAW = setOf("/api/photo", "/api/films/piece", "/api/files/piece", "/api/backup/piece")
+        /** The most a phone gets of a file at once. */
+        const val PIECE = 1 shl 20
         private const val GONE = "این لینک دیگر کار نمی‌کند"
 
         fun json(o: JSONObject, status: Int = 200) = Reply(status, "application/json; charset=utf-8", o.toString().toByteArray())

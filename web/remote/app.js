@@ -893,7 +893,7 @@ const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => lo
 const LEAVES = { keys: () => writing(false), netPage: () => leaveWifi() };
 /** What can lie over a page: the picture on the whole phone, and what now.js and the app (shell.js) add. */
 const OVER = { full: (on) => grow(on) }, lies = new Set();
-const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'accessPage' ? settings() && knowsAccess() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
+const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
 const rowOf = (page) => document.querySelector(`#more [data-page="${page}"]`);
 
 /**

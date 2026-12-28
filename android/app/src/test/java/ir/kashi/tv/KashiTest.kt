@@ -233,6 +233,32 @@ class ApiTest {
             override fun refresh(sub: String): String? = null.also { asked += "refresh $sub" }
             override fun remove(id: String, sub: String): String? = null.also { asked += "drop $id$sub" }
         }
+        override val cabinet = object : Cabinet {
+            private fun gone(o: Boolean): String? = if (o) "نیست" else null
+            override fun brief() = JSONObject().put("n", 1).put("job", JSONObject.NULL)
+            override fun list(place: String, path: String) = if (place == "gone") JSONObject().put("error", "نیست") else JSONObject().put("path", path)
+            override fun find(place: String, q: String) = JSONObject().put("entries", JSONArray()).also { asked += "find $q in $place" }
+            override fun folder(place: String, path: String, name: String): String? = gone(name.isEmpty()).also { asked += "folder $place/$path/$name" }
+            override fun rename(place: String, path: String, name: String): String? = gone(name.isEmpty()).also { asked += "name $path $name" }
+            override fun move(place: String, paths: List<String>, to: String, into: String, copy: Boolean): String? = null.also { asked += "move $place $paths $to/$into $copy" }
+            override fun stop(): String? = null.also { asked += "stop" }
+            override fun bin() = JSONObject().put("bin", JSONArray())
+            override fun throwAway(place: String, paths: List<String>): String? = null.also { asked += "throw $place $paths" }
+            override fun bringBack(ids: List<String>): String? = null.also { asked += "back $ids" }
+            override fun empty(ids: List<String>): String? = null.also { asked += "empty $ids" }
+            override fun begin(place: String, path: String, name: String, size: Long) = JSONObject().put("id", "f1").put("got", 0).also { asked += "new $place/$path/$name $size" }
+            override fun piece(id: String, at: Long, b: ByteArray) = JSONObject().put("got", at + b.size)
+            override fun take(place: String, path: String, at: Long) = if (path == "gone") null else byteArrayOf(at.toByte())
+        }
+        override val backup = object : Backup {
+            override fun about() = JSONObject().put("at", 0)
+            override fun make(photos: Boolean) = JSONObject().put("size", 3).put("code", "1").also { asked += "backup $photos" }
+            override fun take(at: Long) = if (at < 3) byteArrayOf(1, 2, 3) else null
+            override fun begin(size: Long): String? = null.also { asked += "backup of $size" }
+            override fun piece(at: Long, b: ByteArray) = JSONObject().put("got", at + b.size)
+            override fun open(code: String) = if (code == "bad") JSONObject().put("error", "نه") else JSONObject().put("phones", JSONArray())
+            override fun restore(by: Pairing.Device) = JSONObject().put("print", "ab").also { asked += "restore by ${by.name}" }
+        }
     }
     private var vpnWorks = true
     private var tvFree = true
@@ -243,6 +269,34 @@ class ApiTest {
         api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
     private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
+
+    @Test fun theFilesAndTheBackup() {
+        val me = phone("صدرا")
+        fun get(path: String, vararg q: Pair<String, String>, token: String? = me) = api.handle("GET", path, mapOf(*q), token, ByteArray(0))
+        fun send(path: String, b: ByteArray, vararg q: Pair<String, String>, token: String? = me) = api.handle("POST", path, mapOf(*q), token, b)
+        val all = JSONArray(listOf("a", "ب/c"))
+        for (p in listOf("files/list", "files/find", "files/take", "files/bin", "backup", "backup/take")) assertEquals(p, 401, get("/api/$p", token = null).status)
+        for (p in listOf("folder", "name", "move", "stop", "throw", "back", "empty", "new", "piece").map { "files/$it" } + listOf("make", "new", "piece", "open", "restore").map { "backup/$it" }) assertEquals(p, 401, post("/api/$p", null))
+        val s = JSONObject(String(get("/api/state").body)); assertEquals(1, s.getJSONObject("files").getInt("n")); assertEquals(1, s.getInt("backup"))
+        assertEquals(200, get("/api/files/list", "place" to "box", "path" to "a").status); assertEquals(409, get("/api/files/list", "place" to "gone").status)
+        assertEquals(400, get("/api/files/find", "q" to " ").status); assertEquals(200, get("/api/files/find", "place" to "box", "q" to " عید ").status); assertEquals("find عید in box", asked.last())
+        assertEquals(400, get("/api/files/take", "path" to "a").status); assertEquals(400, get("/api/files/take", "path" to "a", "at" to "-1").status); assertEquals(404, get("/api/files/take", "path" to "gone", "at" to "0").status)
+        val b = get("/api/files/take", "path" to "a", "at" to "7"); assertEquals(200, b.status); assertArrayEquals(byteArrayOf(7), b.body)
+        assertEquals(409, post("/api/files/folder", me, "place" to "box", "name" to " ")); assertEquals(200, post("/api/files/folder", me, "place" to "box", "path" to "a", "name" to " عید ")); assertEquals("folder box/a/عید", asked.last())
+        assertEquals(400, post("/api/files/name", me, "name" to "b")); assertEquals(200, post("/api/files/name", me, "path" to "a", "name" to "b"))
+        assertEquals(400, post("/api/files/move", me, "place" to "box", "paths" to JSONArray())); assertEquals(200, post("/api/files/move", me, "place" to "box", "paths" to all, "to" to "A1", "into" to "x", "copy" to true)); assertEquals("move box [a, ب/c] A1/x true", asked.last())
+        assertEquals(400, post("/api/files/throw", me, "place" to "box")); assertEquals(200, post("/api/files/throw", me, "place" to "box", "paths" to all))
+        assertEquals(400, post("/api/files/back", me)); assertEquals(200, post("/api/files/back", me, "ids" to all)); assertEquals("back [a, ب/c]", asked.last())
+        // all of it only when that is said
+        assertEquals(400, post("/api/files/empty", me)); assertEquals(200, post("/api/files/empty", me, "ids" to all)); assertEquals("empty [a, ب/c]", asked.last()); assertEquals(200, post("/api/files/empty", me, "all" to true)); assertEquals("empty []", asked.last())
+        assertEquals(400, post("/api/files/new", me, "name" to "a.pdf")); assertEquals(200, post("/api/files/new", me, "place" to "box", "path" to "", "name" to "a.pdf", "size" to 9))
+        val got = send("/api/files/piece", ByteArray(5), "id" to "f1", "at" to "4"); assertEquals(9, JSONObject(String(got.body)).getInt("got")); assertEquals(400, send("/api/files/piece", ByteArray(5), "id" to "f1").status)
+        assertEquals(200, get("/api/backup").status); assertEquals(200, post("/api/backup/make", me, "photos" to true)); assertEquals("backup true", asked.last())
+        assertEquals(3, get("/api/backup/take", "at" to "0").body.size); assertEquals(404, get("/api/backup/take", "at" to "3").status)
+        assertEquals(400, post("/api/backup/new", me)); assertEquals(200, post("/api/backup/new", me, "size" to 3)); assertEquals(200, send("/api/backup/piece", ByteArray(3), "at" to "0").status)
+        assertEquals(409, post("/api/backup/open", me, "code" to "bad")); assertEquals(200, post("/api/backup/open", me, "code" to "1"))
+        assertEquals(200, post("/api/backup/restore", me)); assertEquals("restore by صدرا", asked.last())
+    }
 
     @Test fun youTubeAndTheServers() {
         val me = phone("صدرا")
