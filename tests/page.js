@@ -165,13 +165,13 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await I.press('#wifiThere'); check('and opens its own page of it', await until(async () => (await tv()).showing === 'تنظیمات وای‌فای'));
   await again({ setup: true, can: 'list', ssid: '' }); await post('/api/key', { key: 'home' }, token);
 
-  // ---- all of the settings on small phones
+  // ---- all of the settings on small phones; the parts of a list are in a line that is moved by itself
   await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`); await set({ sees: false, usb: false, dev: false });
   for (const [w, h] of [[320, 568], [375, 549]]) {
     await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150); const out = [];
     for (const p of ['more', ...await I.js(`[...document.querySelectorAll('#more [data-page]')].map((b) => b.dataset.page)`)]) {
       await I.js(`go('more'); go('${p}')`); await (p === 'accessPage' ? I.sees(`!$('steps').hidden`) : p === 'netPage' ? I.sees(`document.querySelector('.net')`) : sleep(120)); if (p === 'netPage') await net('Mehman');
-      out.push(...await I.js(`[...document.querySelectorAll('#top *, #${p} *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth || (e.matches('button, select, summary, input:not([type=checkbox], [type=radio])') && r.height < 42)); }).map((e) => '${p} ' + e.tagName + '#' + (e.id || e.textContent.trim().slice(0, 30))).concat($('${p}').scrollWidth > innerWidth ? '${p} too wide' : [])`)); await I.js(`$('toast').hidden = true`); await I.shot(`settings-${w}-${p}.png`, process.env.SHOTS);
+      out.push(...await I.js(`[...document.querySelectorAll('#top *, #${p} *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && ((!e.parentNode.closest('.chips') && (r.left < 0 || r.right > innerWidth)) || (e.matches('button, select, summary, input:not([type=checkbox], [type=radio])') && r.height < 42)); }).map((e) => '${p} ' + e.tagName + '#' + (e.id || e.textContent.trim().slice(0, 30))).concat($('${p}').scrollWidth > innerWidth ? '${p} too wide' : [])`)); await I.js(`$('toast').hidden = true`); await I.shot(`settings-${w}-${p}.png`, process.env.SHOTS);
     }
     check(`the settings fit a ${w}×${h} phone, with large targets`, !out.length, out.join('; '));
   }
