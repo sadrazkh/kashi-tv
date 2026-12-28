@@ -428,7 +428,7 @@ const socks = net.createServer((c) => {
   for (const what of ['dev', 'usb', ...(hears ? ['now'] : []), 'install']) {
     await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
     const o = await ask('setup', { what }), page = asksFor[what] !== false;
-    check(page ? `its page for "${what}" opens` : `that there is no page for "${what}" is said`, page ? o.status === 200 && await until(() => /settings/i.test(top()), 10) : o.status === 409 && /تنظیم خودکار/.test(o.error), JSON.stringify(o) + top()); note(`${what}: ${page ? top() : 'no page'}`);
+    check(page ? `its page for "${what}" opens` : `that there is no page for "${what}" is said`, page ? o.status === 200 && await until(() => /settings/i.test(top()), 10) : o.status === 409 && /همه را بده/.test(o.error), JSON.stringify(o) + top()); note(`${what}: ${page ? top() : 'no page'}`);
   }
   await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG));
   const rm = await ask('setup', { what: 'remove' });

@@ -530,7 +530,7 @@ function aboutLines(a) {
     ['تصویر', tag(a.picture)],
     ['وصل با', [a.cable && 'کابل', a.wifi && 'وای‌فای'].filter(Boolean).join(' و ') || 'هیچ‌کدام'],
     ['تنظیم وای‌فای', { shell: 'از راه ADB', own: 'خود کاشی', asking: 'با یک «Allow» روی تلویزیون', none: 'فقط از تنظیمات تلویزیون' }[a.wifiHand] || a.wifiHand],
-    ['ADB (تنظیم خودکار)', { up: 'وصل', known: 'انجام شده، الان وصل نیست', none: 'انجام نشده' }[a.adb] || a.adb],
+    ['ADB (همه با یک اجازه)', { up: 'وصل', known: 'انجام شده، الان وصل نیست', none: 'انجام نشده' }[a.adb] || a.adb],
     ['دکمه‌های کاشی', a.keys ? 'روشن' : 'خاموش'],
     ['صفحه‌ی اصلی است', yes(a.home)],
     ...startLines(a),

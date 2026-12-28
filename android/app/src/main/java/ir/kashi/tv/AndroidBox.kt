@@ -440,7 +440,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         Kashi.message.value = m
         if (!goHome(sure = true)) {
             Kashi.message.compareAndSet(m, before)
-            return if (power.isInteractive) "روی تلویزیون نیامد. «تنظیم خودکار» را بزن، یا با کنترل تلویزیون برو به خانه."
+            return if (power.isInteractive) "روی تلویزیون نیامد. در گوشی «بیشتر» و بعد «دسترسی‌ها» را ببین، یا با کنترل تلویزیون برو به خانه."
             else "تلویزیون خاموش است. روشن که شد دوباره بفرست."
         }
         if (before?.reminder != null && before.reminder != m.reminder) waiting = before
@@ -599,7 +599,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     companion object {
         private const val NOT_ALLOWED = "اول اجازه‌ی دکمه‌ها را روی تلویزیون بده، یا با کنترل برو به خانه"
-        private const val NO_PAGE = "این تلویزیون صفحه‌ای برای این کار ندارد. «تنظیم خودکار» در گوشی همین را درست می‌کند."
+        private const val NO_PAGE = "این تلویزیون صفحه‌ای برای این کار ندارد. در گوشی، «بیشتر» و بعد «دسترسی‌ها»، «همه را بده» همین را درست می‌کند."
         private val HOME = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         /** The package of Android's own question, which app to take. */
         private const val ASKS = "android"
