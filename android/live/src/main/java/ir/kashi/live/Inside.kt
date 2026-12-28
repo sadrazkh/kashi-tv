@@ -60,6 +60,9 @@ internal object Inside {
     val worker = Var<ExecutorService>(TV, "worker", ExecutorService::class.java)
     val resultPending = Var<Boolean>(TV, "resultPending", YES)
     val pendingPlay = Var<Boolean>(TV, "pendingPlay", YES)
+    /** There is a newer file of channels. It is taken with [adoptMirror], and only while nothing lies over the list. */
+    val mirrorPending = Var<Boolean>(TV, "mirrorPending", YES)
+    val adoptMirror = Fun(TV, "adoptMirror")
     /** (page, the card to play or null, the card to focus or null, more letters may follow) */
     val request = Fun(TV, "request", INT, Int::class.javaObjectType, Int::class.javaObjectType, YES)
 
