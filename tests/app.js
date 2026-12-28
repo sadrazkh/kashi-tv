@@ -103,6 +103,20 @@ function serve() {
   await P.js(`go('keys')`); check('the TV shows on it', await P.sees(`!document.getElementById('live').hidden`)); await P.shot('app-live.png');
   await P.js(`go('home')`); await P.press('[data-key=home]');
 
+  // ---- a server of the VPN is read off another screen by the same camera, which is let go of after it
+  await P.js(`go('more'); go('vpnPage')`); check('the servers have a camera here', await P.sees(`!$('serverScan').hidden && document.querySelectorAll('#serverList .server').length === 9`));
+  if (jsqr) {
+    const eye = `$('serverEye')`, let_go = `${eye}.hidden && !eye && !${eye}.firstElementChild.srcObject && $('serverScan').getAttribute('aria-expanded') === 'false'`;
+    fs.writeFileSync(films, film('سلام')); await P.press('#serverScan');
+    check('a square that is no server is said to be none, and it looks on', await P.sees(`$('toast').textContent.includes('مال فیلترشکن نیست') && !${eye}.hidden`, 15)); await P.shot('app-server.png');
+    check('what the camera sees is on the screen', await P.js(`(() => { const r = ${eye}.getBoundingClientRect(); return r.height > 100 && r.top >= 0 && r.bottom <= innerHeight; })()`), await P.js(`JSON.stringify(${eye}.getBoundingClientRect())`));
+    await P.press('#serverScan'); check('closed, the camera is let go of', await P.js(let_go));
+    fs.writeFileSync(films, film('vless://a@b.example:443#scanned')); await P.press('#serverScan');
+    check('a server is added from its square', await P.sees(`${let_go} && [...document.querySelectorAll('.server b')].some((b) => b.textContent === 'scanned')`, 15), await P.js(`$('toast').textContent`));
+    await P.press('#serverScan'); await P.sees(`!${eye}.hidden && eye`); await P.js(`back()`); check('and with the page the camera goes too', await P.sees(let_go));
+  }
+  await P.js(`go('home')`);
+
   // ---- a film goes over the line, in pieces, and on from where it was when the line is gone in the middle
   const hers = path.join(dir, 'Dar.Barouye.Elly.2009.mkv'), bytes = crypto.randomBytes(7e6), sum = crypto.createHash('md5').update(bytes).digest('hex'), sent = async (name) => (await A.tv()).films.find((f) => f.name === name); fs.writeFileSync(hers, bytes);
   await P.js(`go('films')`); await P.sees(`document.querySelectorAll('#filmList li').length === 4`); check('a film\'s picture comes over the line', await P.sees(`$('filmList').querySelector('img')?.naturalWidth > 0`)); await P.shot('app-films.png');

@@ -60,33 +60,47 @@ $('pairForm').onsubmit = async (e) => {
 };
 
 /* ---------- finding the TV ---------- */
-let eye = null;
-async function lookForTv() {
-  $('scanSaid').hidden = true; $('scanStop').hidden = !way.box; ownScreen('scan'); if (token) lay('own', true);
-  const said = (text) => { $('scanSaid').textContent = text; $('scanSaid').hidden = !text; };
-  try {
-    eye = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
-  } catch (e) {
-    return said(e.name === 'NotAllowedError' ? 'این برنامه اجازه‌ی دوربین ندارد. در تنظیمات گوشی اجازه بده، یا با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.' : 'دوربین باز نشد. با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.');
-  }
-  if ($('scan').hidden) return closeEye();
-  const mine = eye, video = $('eye');
-  video.srcObject = eye; $('finder').hidden = false; $('scanStart').hidden = true;
+let eye = null, looks = 0;
+/** The camera in [video], and what it reads to [found], until closeEye(). Throws where there is none to open. */
+async function openEye(video, opened, found) {
+  closeEye();
+  const mine = looks, stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
+  if (mine !== looks) return stream.getTracks().forEach((t) => t.stop());          // closed while the phone still asked about it
+  eye = video.srcObject = stream; opened();
   await video.play().catch(() => {});
   const read = await reader(), c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
-  while (eye === mine) {
+  while (mine === looks) {
     const k = Math.min(1, 800 / Math.max(video.videoWidth, video.videoHeight, 1));
     if (video.videoWidth) {
       c.width = Math.round(video.videoWidth * k); c.height = Math.round(video.videoHeight * k);
       g.drawImage(video, 0, 0, c.width, c.height);
-      const text = await read(c, g).catch(() => null), p = text && way.read(text);
-      if (p) return take(p);
-      if (text) said('این مربع مال کاشی نیست. روی تلویزیون «کنترل با گوشی» را بزن.');
+      const text = await read(c, g).catch(() => null);
+      if (text && mine === looks) found(text);
     }
     await new Promise((r) => setTimeout(r, 120));
   }
 }
-function closeEye() { eye?.getTracks().forEach((t) => t.stop()); eye = null; $('eye').srcObject = null; $('finder').hidden = true; $('scanStart').hidden = false; }
+function closeEye() {
+  looks++; eye?.getTracks().forEach((t) => t.stop()); eye = null;
+  for (const v of document.querySelectorAll('video')) v.srcObject = null;
+  $('finder').hidden = true; $('scanStart').hidden = false;
+}
+way.camera = (video, found) => openEye(video, () => {}, found);
+way.closeCamera = closeEye;
+
+async function lookForTv() {
+  $('scanSaid').hidden = true; $('scanStop').hidden = !way.box; ownScreen('scan'); if (token) lay('own', true);
+  const said = (text) => { $('scanSaid').textContent = text; $('scanSaid').hidden = !text; };
+  try {
+    await openEye($('eye'), () => { if ($('scan').hidden) return closeEye(); $('finder').hidden = false; $('scanStart').hidden = true; }, (text) => {
+      const p = way.read(text);
+      if (!p) return said('این مربع مال کاشی نیست. روی تلویزیون «کنترل با گوشی» را بزن.');
+      closeEye(); take(p);
+    });
+  } catch (e) {
+    said(e.name === 'NotAllowedError' ? 'این برنامه اجازه‌ی دوربین ندارد. در تنظیمات گوشی اجازه بده، یا با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.' : 'دوربین باز نشد. با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.');
+  }
+}
 
 /** The phone's own reader where the browser lends it, else jsQR. */
 async function reader() {

@@ -61,6 +61,7 @@
       <input id="yt" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search">
       <button aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17l5 5M18.5 10.5a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/></svg></button>
     </form>
+    <div id="homeVpn" class="row" hidden><div class="words"><b>فیلترشکن</b><small id="homeVpnText"></small></div><button id="homeVpnSwitch" class="switch" role="switch" aria-label="فیلترشکن"></button></div>
     <section id="all" hidden>
       <h2>همه‌ی برنامه‌های تلویزیون</h2>
       <div id="allApps"></div>
@@ -281,14 +282,33 @@
 
   <main id="vpnPage" class="screen page" hidden>
     <section>
-      <div class="row"><div><h2>فیلترشکن</h2><span id="vpnText"></span></div><button id="vpnSwitch" class="switch" role="switch" aria-label="فیلترشکن"></button></div>
+      <div class="row"><span id="vpnFlag" aria-hidden="true" hidden></span><div class="words"><h2 id="vpnWhere">فیلترشکن</h2><span id="vpnText"></span></div><button id="vpnSwitch" class="switch" role="switch" aria-label="فیلترشکن"></button></div>
+      <p id="vpnSaid" class="need" role="status" hidden></p>
+      <i id="vpnMeter" class="meter" hidden><i></i></i>
+      <button id="vpnFast" class="main" hidden>سریع‌ترین را پیدا کن</button>
+    </section>
+    <section id="vpnServers" hidden>
+      <h2>سرورها</h2>
+      <input id="serverFind" type="search" aria-label="اسم سرور یا کشور" placeholder="اسم سرور یا کشور" enterkeyhint="search" autocomplete="off" hidden>
+      <p id="serversSaid" class="hint" role="status"></p>
+      <div id="serverList"></div>
     </section>
     <section>
       <form id="importForm" class="line">
         <label for="config">اضافه کردن کانفیگ یا لینک اشتراک</label>
-        <input id="config" dir="ltr" autocomplete="off" placeholder="vless://…  https://…">
+        <textarea id="config" dir="ltr" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="vless://…  https://…"></textarea>
         <button>بفرست</button>
       </form>
+      <button id="serverScan" class="small" aria-expanded="false" hidden>خواندن QR با دوربین</button>
+      <div id="serverEye" hidden><video playsinline muted></video></div>
+      <p id="importHint" class="hint" hidden>سؤالی روی تلویزیون نمی‌آید، فقط خبرش. سروری که وصل است عوض نمی‌شود.</p>
+    </section>
+    <section id="vpnPast" hidden>
+      <h2>بدون فیلترشکن</h2>
+      <p id="pastText"></p>
+      <button id="pastEdit" class="small">عوض کردن</button>
+    </section>
+    <section>
       <button id="vpnScreen" class="small">تنظیمات کامل فیلترشکن روی تلویزیون</button>
     </section>
   </main>
