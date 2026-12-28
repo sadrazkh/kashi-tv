@@ -30,6 +30,7 @@ module.exports = (box) => {
   async function fastest() {
     const mine = ++turn; v.said = ''; v.trying = null; v.finding = { done: 0, of: v.servers.length };
     for (const [i, s] of v.servers.entries()) { await later(v.pace); if (mine !== turn) return; s.ms = s.kind === 'dead' ? -1 : 60 + (i * 137) % 700; v.finding.done++; }
+    await later(1300); if (mine !== turn) return;          // the box tries the quickest few for real
     v.finding = null; v.n++;
     const best = v.servers.filter((s) => s.ms >= 0 && !s.kind).sort((a, b) => a.ms - b.ms)[0];
     if (!best) v.said = 'هیچ‌کدام از سرورها جواب نداد. چیزی عوض نشد.'; else if (best.id === v.chosen) v.said = `همین ${name(best.id)} از همه سریع‌تر است.`; else choose(best.id, true);

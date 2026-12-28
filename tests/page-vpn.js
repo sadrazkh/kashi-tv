@@ -51,6 +51,7 @@ let sim, chrome;
 
   // ---- the fastest
   await P.press('#vpnFast'); check('the measuring shows how far it is', await P.sees(`!$('vpnMeter').hidden && $('vpnSaid').textContent.includes('اندازه') && $('vpnFast').disabled && parseFloat($('vpnMeter').firstChild.style.width) > 10`)); await P.shot('vpn-finding.png', SHOTS);
+  check('and then that the best of them are tried', await says('بهترین', 8));
   check('it ends on the quickest', await says('از همه سریع‌تر', 12), await text('vpnSaid'));
   check('and the list is by how quick they are', await P.sees(`(() => { const all = [...document.querySelector('.servers').querySelectorAll('.speed')], n = all.map((x) => x.classList.contains('dead') ? 1e6 : Number([...x.querySelector('small').textContent].map((c) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).join(''))); return n.length === 5 && n.every((x, i) => !i || n[i - 1] <= x) && n.at(-1) === 1e6; })()`), await P.js(`[...document.querySelectorAll('.speed')].map((x) => x.textContent).join()`));
   await P.shot('vpn-measured.png', SHOTS); await P.js(`document.querySelector('.servers').scrollIntoView()`); await P.shot('vpn-list.png', SHOTS);

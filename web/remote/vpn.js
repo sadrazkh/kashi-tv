@@ -98,7 +98,7 @@ function drawTunnel() {
   $('vpnFlag').hidden = !flag(at); sayIn($('vpnFlag'), flag(at));
   sayIn($('vpnWhere'), country(at) || 'فیلترشکن'); sayIn($('vpnText'), tunnelSays());
   $('vpnText').classList.toggle('bad', !!t?.on && !try_ && (t.state === 'error' || (on && t.works === false)));
-  const now = f ? 'دارد سرورها را اندازه می‌گیرد…'
+  const now = f ? (f.done < f.of ? 'دارد سرورها را اندازه می‌گیرد…' : 'دارد بهترین‌هایشان را امتحان می‌کند…')
     : try_ ? `دارد ${quoted(try_.name)} را امتحان می‌کند. اگر نشد، خودش به قبلی برمی‌گردد.` : t?.busy ? 'دارد سرورهای اشتراک را می‌گیرد…' : t?.said || '';
   sayIn($('vpnSaid'), now); $('vpnSaid').hidden = !now; $('vpnSaid').classList.toggle('works', inWork() || !!t?.busy);
   // how far it is: of the servers measured, or of the seconds a server on trial has
