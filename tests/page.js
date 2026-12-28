@@ -232,10 +232,26 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await set({ dark: true }); check('a film that is not shown gives its place back', await I.sees(`document.getElementById('live').hidden`)); await set({ dark: false });
   await I.sees(`!document.getElementById('live').hidden`); await I.press('#grow');
   await set({ field: { id: 5, text: 'سل', hint: 'جست‌وجو', password: false } });
-  check('a place to write in opens the writing', await I.sees(`!document.getElementById('textForm').hidden && document.getElementById('text').value === 'سل' && document.getElementById('text').placeholder === 'جست‌وجو' && document.getElementById('pad').hidden && !document.getElementById('app').classList.contains('full')`));
+  check('a place to write in opens the writing', await I.sees(`!document.getElementById('textForm').hidden && document.getElementById('text').value === 'سل' && document.getElementById('text').placeholder === 'جست‌وجو' && !document.getElementById('app').classList.contains('full')`));
   await I.js(`{ const t = document.getElementById('text'); t.focus(); for (const v of ['سلا', 'سلام', 'سلام د', 'سلام دنیا']) { t.value = v; t.dispatchEvent(new Event('input')); } }`);
   check('each letter is on the TV at once', await until(async () => (await tv()).field?.text === 'سلام دنیا'));
-  await I.shot('phone-writing.png'); await I.press('#textForm button');
+  // the arrows stay beside the words, on every phone, and with its keyboard up: what is left of the screen then is --room
+  for (const [w, h, room] of [[390, 844, 0], [375, 548, 0], [320, 568, 0], [375, 667, 330], [390, 844, 470], [320, 568, 300]]) {
+    await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150);
+    await I.js(`{ const r = document.documentElement; r.style.setProperty('--room', '${room}px'); r.toggleAttribute('data-typing', ${!!room}); }`); await sleep(150);
+    const out = await I.js(`(() => { const bottom = ${room} || innerHeight; return ['#live', '#text', '#textForm button', ...['up', 'down', 'left', 'right'].map((k) => '#pad [data-key=' + k + ']')].filter((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return r.width < 40 || r.height < 40 || r.top < -1 || r.bottom > bottom + 1 || r.left < -1 || r.right > innerWidth + 1 || !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }).join('; '); })()`);
+    check(`the arrows are beside the words on a ${w}×${h} screen${room ? ' with its keyboard' : ''}`, !out, out); await I.shot(`writing-${w}x${h}-${room}.png`, process.env.SHOTS);
+  }
+  await I.js(`document.documentElement.toggleAttribute('data-typing', false)`); await I.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await I.shot('phone-writing.png'); await I.press('#back');
+  check('Back ends the writing, and the words stay', await I.sees(`document.getElementById('textForm').hidden && document.querySelector('#pad [data-key=ok]').getBoundingClientRect().width > 60`) && (await tv()).field?.text === 'سلام دنیا', JSON.stringify((await tv()).field));
+  await I.press('#pad [data-key=ok]'); check('OK looks for them, and opens no keyboard on the TV', await until(async () => (await tv()).showing === 'جست‌وجو: سلام دنیا'), (await tv()).showing);
+  await post('/api/key', { key: 'home' }, token); await set({ field: { id: 8, text: '', hint: '', password: false } }); await I.sees(`!document.getElementById('textForm').hidden`);
+  await I.press('#pad [data-key=left]'); await I.js(`press('ok')`); await sleep(300); check('with no word yet OK is for the phone\'s keyboard', await I.js(`document.activeElement.id === 'text'`) && (await tv()).field && !(await tv()).showing, (await tv()).showing);
+  await I.js(`{ const t = document.getElementById('text'); t.value = 'خبر'; t.dispatchEvent(new Event('input')); }`); await I.press('#pad [data-key=down]');
+  check('an arrow leads from the words to what was found', await until(async () => !(await tv()).field) && await I.sees(`document.getElementById('textForm').hidden && document.getElementById('text').value === ''`));
+  await set({ field: { id: 9, text: '', hint: '', password: false } }); await I.sees(`!document.getElementById('textForm').hidden`);
+  await I.js(`{ const t = document.getElementById('text'); t.value = 'سلام دنیا'; t.dispatchEvent(new Event('input')); }`); await until(async () => (await tv()).field?.text === 'سلام دنیا'); await I.press('#textForm button');
   check('and the last key searches', await until(async () => (await tv()).showing === 'جست‌وجو: سلام دنیا') && await I.sees(`document.getElementById('textForm').hidden && !document.getElementById('pad').hidden`));
   await set({ field: { id: 6, text: '', hint: '', password: true } });
   check('a password is not read out', await I.sees(`document.getElementById('text').type === 'password'`)); await set({ field: null });

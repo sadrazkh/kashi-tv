@@ -142,13 +142,20 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #qr:not(.known) { gap: 6px; padding: 8px 10px; } #qr:not(.known) #qrText { display: none; }
 #qr:not(.known) #qrOpen { min-height: 44px; background: none; color: var(--gold); font-size: 1rem; }
 @media (max-height: 745px) {                          /* a small phone: the arrows beside their two buttons */
-  #app.live #masthead { height: min(56.25vw, 34vh); }
+  #app.live #masthead { height: min(56.25vw, 34vh); } #app.live.writes #masthead { height: min(56.25vw, 29vh); }
   #app.live #keys { display: grid; grid-template-columns: minmax(0, 1fr) 118px; align-content: safe center; align-items: center; justify-items: center; gap: 12px; }
   #app.live #pad { width: min(100%, 33vh); }
   #app.live #actions { flex-direction: column; }
   #app.live #qr { grid-column: 1 / -1; } #qr.known { gap: 8px; padding: 10px; } #qr .hint, #qrMore button { font-size: .8rem; line-height: 1.5; } #qr.known #qrOpen { min-height: 56px; font-size: 1.15rem; }
   #app.live #pad[hidden] + #actions, #app.live #textForm { grid-column: 1 / -1; flex-direction: row; }
 }
+/* while one writes the arrows are one line under the words: more has no room beside the phone's keyboard. OK is the button beside them. */
+#textForm { order: -1; width: 100%; max-width: 480px; }
+#app.writes :is(#textForm, #pad, #actions) { grid-column: 1 / -1; } #app.writes #actions { flex-direction: row; }
+#app.writes #pad { display: flex; gap: 8px; width: 100%; max-width: 480px; aspect-ratio: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+#app.writes #pad button { flex: 1; min-height: 54px; border: 1px solid var(--line); border-radius: 14px; background: var(--well); box-shadow: none; transform: none; }
+#app.writes #pad [data-repeat]::before { transform: rotate(var(--turn)); }
+#app.writes #pad [data-key=ok] { display: none; } #app.writes #pad [data-key=left] { order: -1; } #app.writes #pad [data-key=right] { order: 1; }
 @media (orientation: landscape) and (min-width: 500px) and (max-height: 625px) {   /* turned sideways: as large as it goes */
   #app.live { grid-template-rows: auto minmax(0, 1fr) auto auto; }
   #app.live #masthead { grid-area: 2 / 1; height: auto; }
@@ -159,8 +166,10 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
   #app.live #strip { grid-row: 2 / 4; }
   #app.live nav { grid-row: 4; }
 }
-/* beside a phone's keyboard there is room for the picture and the writing only */
+/* beside a phone's keyboard there is room for the picture, the writing and its arrows only */
 [data-typing] #app { height: var(--room); }
+[data-typing] #app.live.writes:not(.full) #masthead { height: min(56.25vw, 30vh, calc(var(--room) - 170px)); }
+[data-typing] #keys { gap: 8px; padding-block: 8px; }
 [data-typing] :is(#strip, nav, #actions) { display: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 

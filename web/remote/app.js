@@ -69,9 +69,14 @@ $('pairForm').onsubmit = async (e) => {
 let busy = 0;
 async function press(key) {
   if (busy > 1) return;                 // a slow line must not go on moving after the finger is gone
+  // in a place to write in, OK opens the TV's own keyboard and Back wipes the words: neither is for who writes here
+  if (field && key === 'ok') { if ($('text').value) written(); else { writing(true); $('text').focus(); } return; }
+  if (field && key === 'back' && $('text').value && !$('textForm').hidden) { $('text').blur(); writing(false); return; }
   busy++;
-  try { await tell('key', { key }); } finally { busy--; }
+  try { await sent(); await tell('key', { key }); } finally { busy--; }
 }
+// the arrows beside the words leave the phone's keyboard where it is
+document.addEventListener('mousedown', (e) => { if (document.activeElement === $('text') && e.target.closest('#pad')) e.preventDefault(); });
 document.addEventListener('pointerdown', (e) => {
   const b = e.target.closest('[data-key]');
   if (!b || e.button) return;
@@ -197,7 +202,7 @@ $('live').onpointercancel = () => { from = null; };
 /* ---------- writing on the TV ---------- */
 let field = null, sending = false, unsent = null;
 function writing(open) {
-  $('textForm').hidden = !open;
+  $('textForm').hidden = !open; $('app').classList.toggle('writes', open);
   $('write').setAttribute('aria-expanded', String(open));
   arrange();
   if (open && !field) $('textSaid').textContent = 'اول روی تلویزیون برو روی جای نوشتن، بعد اینجا بنویس';
@@ -235,10 +240,10 @@ function drawQr(url) {
   }
   arrange();
 }
-/** What stands under the picture: writing before signing in, and that before the arrows. */
+/** What stands under the picture: writing, with the arrows in one line, before signing in, and that before the arrows. */
 function arrange() {
   const write = !$('textForm').hidden, sign = !write && !!qr && !qrAway;
-  $('qr').hidden = !sign; $('pad').hidden = write || (sign && !!qr.who);
+  $('qr').hidden = !sign; $('pad').hidden = sign && !!qr.who;
 }
 $('qrAway').onclick = () => { qrAway = true; arrange(); };
 $('qrCopy').onclick = async () => toast(await copy(qr.url) ? 'نشانی کپی شد' : qr.url);
@@ -246,8 +251,8 @@ $('qrCopy').onclick = async () => toast(await copy(qr.url) ? 'نشانی کپی 
 /** [now]: the place on the TV one can write in, as the box tells it; null: there is none. */
 function drawField(now) {
   const was = field; field = now;
-  if (!now) { if (was) writing(false); return; }
-  $('textSaid').textContent = 'هر چه بنویسی همان لحظه روی تلویزیون می‌آید';
+  if (!now) { if (was) { $('text').value = ''; writing(false); } return; }
+  $('textSaid').textContent = 'همان لحظه روی تلویزیون می‌آید';
   $('text').type = now.password ? 'password' : 'text';
   $('text').placeholder = now.hint || 'اینجا بنویس';
   if (document.activeElement !== $('text') && unsent === null) $('text').value = now.text;
@@ -262,15 +267,19 @@ async function sendText() {
   try { while (unsent !== null) { const v = unsent; unsent = null; if (!await tell('text', { text: v })) break; } }
   finally { sending = false; unsent = null; }
 }
+/** The last letters are there, or are not coming. */
+async function sent() { for (let i = 0; i < 40 && sending; i++) await nap(50); }
 $('text').oninput = () => { if (field) sendText(); };
-$('textForm').onsubmit = async (e) => {
-  e.preventDefault();
+/** All is written: it is looked for, and the arrows have their place again. */
+async function written() {
   if (!field && !await tell('text', { text: $('text').value })) return;
-  for (let i = 0; i < 40 && sending; i++) await nap(50);
+  await sent();
   $('text').blur();
   if (field && !await tell('key', { key: 'enter' })) return;
-  $('text').value = ''; writing(false);
-};
+  if (!field) $('text').value = '';
+  writing(false);
+}
+$('textForm').onsubmit = (e) => { e.preventDefault(); written(); };
 // an iPhone lays its keyboard over the page: the page is what is left of the screen then
 const room = window.visualViewport;
 room?.addEventListener('resize', () => {

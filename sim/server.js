@@ -412,7 +412,10 @@ function key(k) {
   else if (k === 'voldown') box.volume = Math.max(0, box.volume - 1);
   else if (k === 'enter') { if (!box.field) return refuse(409, 'تلویزیون هنوز اجازه‌ی این دکمه را نداده'); box.showing = 'جست‌وجو: ' + box.field.text; box.field = null; }
   else if (k === 'home') { box.showing = null; box.message = null; box.all = false; }
-  else if (k === 'back') { if (box.message) seen(); else if (box.code) box.code = null; else if (box.showing) box.showing = null; else box.all = false; }
+  else if (k === 'back') { if (box.message) seen(); else if (box.field) { if (box.field.text) box.field.text = ''; else box.field = null; } else if (box.code) box.code = null; else if (box.showing) box.showing = null; else box.all = false; }
+  // as the live TV's search does: up and down lead out of it, OK opens a keyboard on the TV
+  else if (box.field && ['up', 'down'].includes(k)) box.field = null;
+  else if (box.field && k === 'ok') box.showing = 'صفحه‌کلید تلویزیون';
   else if (box.showing) { if (!box.keys) return refuse(409, 'تلویزیون هنوز اجازه‌ی این دکمه را نداده'); }
   else if (k === 'ok') press();
   else if (['up', 'down', 'left', 'right'].includes(k)) move(k);
