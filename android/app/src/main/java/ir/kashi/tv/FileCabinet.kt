@@ -1,6 +1,7 @@
 package ir.kashi.tv
 
 import android.content.Context
+import android.os.Environment
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -198,11 +199,14 @@ class FileCabinet(private val ctx: Context, private val parts: Kashi.Parts) : Ca
     /** How far it was watched goes with it. */
     private fun moved(p: Places.Place, a: File, to: Places.Place, b: File) = cinema.moved("${p.id}/${Folder.pathOf(p.root, a)}", "${to.id}/${Folder.pathOf(to.root, b)}")
 
+    /** Pulled out: Android says so before the files fail, and may leave an empty folder where it was. */
+    private fun gone(p: Places.Place) = !p.box && (Environment.getExternalStorageState(p.root) != Environment.MEDIA_MOUNTED || p.root.list().isNullOrEmpty())
+
     private fun why(e: Exception, vararg on: Places.Place): String {
         Log.w(TAG, "files", e)
         val m = e.message.orEmpty(); val bin = binned(on.last())
         return when {
-            on.any { !it.box && it.root.list() == null } || listOf("EIO", "ENODEV", "ENOTCONN", "ENXIO").any { it in m } -> "فلش جدا شد. چیزی گم نشده؛ آنچه نرسیده سر جای خودش است."
+            on.any { gone(it) } || listOf("EIO", "ENODEV", "ENOTCONN", "ENXIO").any { it in m } -> "فلش جدا شد. چیزی گم نشده؛ آنچه نرسیده سر جای خودش است."
             "EFBIG" in m || "too large" in m -> Films.TOO_LARGE
             "ENOSPC" in m || "No space" in m -> Films.full(bin)
             else -> "نشد. اصلش سر جای خودش است. دوباره بزن."
