@@ -15,7 +15,7 @@ const longDate = (ms) => there(ms).toLocaleDateString('fa-IR', { day: 'numeric',
 const inBdi = (list) => list.flatMap((name, i) => [...(i ? ['، '] : []), el('bdi', { textContent: name })]);
 
 /** As ask(); where the relay has no word of the box, that is no answer of the box's. */
-const asks = (path, body, seconds) => ask(path, body, seconds).catch((e) => { throw e.status >= 502 ? new Error('later') : e; });
+const askOnce = (path, body, seconds) => ask(path, body, seconds).catch((e) => { throw e.status >= 502 ? new Error('later') : e; });
 
 let drawnStep = 'none';
 function drawBackup() {
@@ -107,9 +107,9 @@ $('backupForm').onsubmit = (e) => {
     const key = token, tell = soFar(w, 'دارد به باکس می‌رسد:', p.file.size);
     for (;;) {
       // the box keeps it for ten minutes: another code needs no other sending
-      if (!p.at) { tell(0); await surely(key, () => asks('backup/new', { size: p.file.size }, 25), w); await give('backup/piece', p.file, 0, { tell, lost: w.lost, signal: w.signal }); }
+      if (!p.at) { tell(0); await surely(key, () => askOnce('backup/new', { size: p.file.size }, 25), w); await give('backup/piece', p.file, 0, { tell, lost: w.lost, signal: w.signal }); }
       const sent = !p.at; p.at = Date.now(); w.says('باکس دارد بازش می‌کند…');
-      try { const what = await surely(key, () => asks('backup/open', { code }, 240), w); if (!w.signal.aborted) { p.what = what; $('backupTyped').value = ''; drawWhat(what); } return; }
+      try { const what = await surely(key, () => askOnce('backup/open', { code }, 240), w); if (!w.signal.aborted) { p.what = what; $('backupTyped').value = ''; drawWhat(what); } return; }
       catch (e) { if (!e.gone || sent) throw e; p.at = 0; }
     }
   });
@@ -129,7 +129,7 @@ $('backupYes').onclick = async () => {
   const r = oldOne.what, key = token, before = seenBackup?.at, mine = turning = { at: Infinity, missing: r.missing, away: r.away, late: false };
   oldOne = null; drawBackup(); way.next?.(r.print, r.away);
   setTimeout(() => { if (turning === mine) { mine.late = true; drawBackup(); } }, BACK_IN);
-  try { await surely(key, () => asks('backup/restore', {}, 25)); } catch (e) {
+  try { await surely(key, () => askOnce('backup/restore', {}, 25)); } catch (e) {
     // asked again because its answer was lost, a box that has become the other one by now knows of no file
     const is = e.gone && before !== r.at && await ask('backup').then((b) => b.at === r.at, () => false);
     if (turning !== mine) return;
