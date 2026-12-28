@@ -647,10 +647,10 @@ const socks = () => net.createServer((c) => {
     const again = await put('back', { ids: [it?.id] }); check('and comes back as it was', again.status === 200 && await same('box', 'کاغذها/قبض برق.pdf'), JSON.stringify(again));
     await put('throw', { place: 'box', paths: ['کاغذها'] }); await put('empty', { all: true }); check('emptied, nothing of it is left, nor of the bin', await until(() => !sh('ls -a /sdcard').includes('.kashi'), 10), quiet(() => sh('ls -aR /sdcard/.kashi')));
     // it is pulled out in the middle of the next one. Android may end Kashi for the files it had open there
-    if (flash?.write) { sh('dd if=/dev/zero of=/sdcard/Large.bin bs=1048576 count=160'); await put('move', { place: 'box', paths: ['Large.bin'], to: uuid, into: '' }); const half = await until(async () => { const j = (await state()).files?.job; return j?.done > 0 && j; }, 10); note('pulled out at ' + JSON.stringify(half)); }
+    if (flash?.write) { sh('dd if=/dev/zero of=/sdcard/Large.bin bs=1048576 count=400'); await put('move', { place: 'box', paths: ['Large.bin'], to: uuid, into: '' }); const half = await until(async () => { const j = (await state()).files?.job; return j?.done > 0 && j; }, 10); note('pulled out at ' + JSON.stringify(half)); }
     sh(`sm unmount ${vol}`); check('pulled out under a film, the film ends', await until(async () => !(await playing()), 15), JSON.stringify(await playing()));
     if (flash?.write) {
-      const job = await until(async () => (await state()).files?.job?.said, 40); check('and a move to it says so, and has lost nothing', job?.includes('گم نشده') && Number(quiet(() => sh('stat -c %s /sdcard/Large.bin'))) === 160 * 1048576, JSON.stringify([job, (await state()).files, sh('ls -l /sdcard')]));
+      const job = await until(async () => (await state()).files?.job?.said, 40); check('and a move to it says so, and has lost nothing', job?.includes('گم نشده') && Number(quiet(() => sh('stat -c %s /sdcard/Large.bin'))) === 400 * 1048576, JSON.stringify([job, (await state()).files, sh('ls -l /sdcard/') + quiet(() => sh('logcat -d -s Files').slice(-900))]));
       await put('stop', {}); check('that can be put away', (await state()).files.job === null); sh('rm -f /sdcard/Large.bin');
     }
     quiet(() => sh('sm set-virtual-disk false'));
