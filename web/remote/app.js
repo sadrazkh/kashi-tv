@@ -102,7 +102,7 @@ function form(id, input, send) {
 }
 form('ytForm', 'yt', (v) => tell('link', { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(v) }, 'روی تلویزیون باز شد'));
 form('linkForm', 'link', (v) => tell('link', { url: v }, 'روی تلویزیون باز شد'));
-form('importForm', 'config', (v) => tell('vpn/import', { text: v }, 'روی تلویزیون تأییدش کن'));
+form('importForm', 'config', (v) => (hasServers() ? addServers(v) : tell('vpn/import', { text: v }, 'روی تلویزیون تأییدش کن')));
 
 /* ---------- the TV's picture: a finger on it is one on the TV, a stroke is the arrows ---------- */
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -415,8 +415,8 @@ const autoUndone = () => !state.home || !state.keys || !state.realKeys || state.
 let drawnSetup = '';
 function drawMore() {
   const v = state.vpn;
-  $('vpnText').textContent = $('vpnNow').textContent = !v.config ? 'هنوز کانفیگی ندارد' : v.state === 'connected' ? 'روشن است: ' + v.label : v.state === 'connecting' ? 'دارد وصل می‌شود' : v.state === 'error' && v.wanted ? 'وصل نشد: ' + v.error : 'خاموش است';
-  $('vpnSwitch').setAttribute('aria-checked', String(v.wanted));
+  $('vpnNow').textContent = !v.config ? 'هنوز کانفیگی ندارد' : v.state === 'connected' ? 'روشن است: ' + v.label : v.state === 'connecting' ? 'دارد وصل می‌شود' : v.state === 'error' && v.wanted ? 'وصل نشد: ' + v.error : 'خاموش است';
+  sawVpn();
   $('installSaid').textContent = state.install; $('installSaid').hidden = !state.install;
   $('autoRow').hidden = !('autoUpdate' in state); $('autoUpdate').setAttribute('aria-checked', String(!!state.autoUpdate));
   drawAway(); drawClock(); drawWifiState(); drawNews();
@@ -873,7 +873,6 @@ $('vpnScreen').onclick = () => tell('setup', { what: 'vpn' }, 'روی تلویز
 $('leave').onclick = () => tell('setup', { what: 'leave' }, 'صفحه‌ی خود باکس آمد');
 $('tvSettings').onclick = () => tell('setup', { what: 'settings' }, 'روی تلویزیون باز شد');
 $('remove').onclick = () => { if (confirm('کاشی از باکس حذف شود؟ کانفیگ فیلترشکن، کاشی‌ها، عکس‌ها و گوشی‌های وصل‌شده هم پاک می‌شوند.')) tell('setup', { what: 'remove' }, 'روی تلویزیون تأیید کن'); };
-$('vpnSwitch').onclick = async () => { await tell('vpn', { on: !state.vpn.wanted }); refresh(); };
 
 /* ---------- pages ---------- */
 /** The settings are everybody's; who has no use for them hides them on the phone in the hand. */
@@ -960,7 +959,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();

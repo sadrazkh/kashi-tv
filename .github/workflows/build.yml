@@ -211,8 +211,12 @@ jobs:
         run: node --test tests/parts.js
       - name: The relay
         run: node --test relay/test.js
+      # each has a box and a browser of its own, so they run beside each other
       - name: The page
-        run: node tests/page.js
+        run: |
+          node tests/page-vpn.js > "$RUNNER_TEMP/vpn.txt" 2>&1 & vpn=$!
+          code=0; node tests/page.js || code=1
+          wait $vpn || code=1; cat "$RUNNER_TEMP/vpn.txt"; exit $code
       - name: Pack the relay
         run: |
           mkdir -p pack/kashi-relay out

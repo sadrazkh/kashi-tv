@@ -10,12 +10,12 @@ body { margin: 0; overscroll-behavior: none; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 1.7rem; font-weight: 800; line-height: 1.4; }
 h2 { font-size: 1.15rem; font-weight: 800; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--gold); font-weight: 800; }
 button { border: 0; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 button:active { filter: brightness(1.2); }
 :focus-visible { outline: 3px solid var(--cream); outline-offset: 2px; }
-input, select { width: 100%; min-height: 54px; padding: 0 16px; border: 2px solid var(--line); border-radius: 12px; background: var(--well); }
+input, select, textarea { width: 100%; min-height: 54px; padding: 0 16px; border: 2px solid var(--line); border-radius: 12px; background: var(--well); }
 input::placeholder { color: #8fa8a1; }
 label { display: block; font-size: .95rem; color: var(--soft); }
 label :is(input, select) { color: var(--cream); }
@@ -418,3 +418,25 @@ nav button { position: relative; }
 #accessList .ok svg { stroke-width: 3; }
 #accessList span { flex: 1; min-width: 0; display: grid; } #accessList b { line-height: 1.5; } #accessList small { color: var(--soft); font-size: .88rem; line-height: 1.5; }
 #accessList .small { flex: none; min-height: 48px; font-weight: 800; }
+
+/* ---------- the VPN ---------- */
+textarea { display: block; min-width: 0; padding-block: 12px; line-height: 1.4; resize: none; field-sizing: content; max-height: 40vh; }
+textarea::placeholder { color: var(--soft); opacity: 1; }
+#vpnFlag { flex: none; font-size: 2.4rem; line-height: 1; } #vpnPage .row .words { flex: 1; }
+#vpnPage h2 { overflow-wrap: anywhere; }
+.bad { font-weight: 800; }
+#vpnSaid.works { animation: breathe 1.2s infinite alternate ease-in-out; }
+#serverList { display: grid; gap: 24px; min-width: 0; }
+.servers { display: grid; gap: 8px; min-width: 0; } .servers h3 { margin: 0; font-size: 1rem; text-align: right; overflow-wrap: anywhere; }
+.servers li { flex-wrap: nowrap; gap: 4px; padding: 3px 0; } .servers li:first-child { border: 0; }
+.sub { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 8px; } .sub .words .meter { margin-top: 5px; }
+.servers li > .server { flex: 1 1 0; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; min-height: 58px; padding: 5px 8px; border-radius: 14px; }
+.servers .server[aria-current] { background: var(--well); box-shadow: 0 0 0 2px var(--gold) inset; }
+.server .flag { font-size: 1.6rem; line-height: 1; text-align: center; font-weight: 500; }
+.server .words { gap: 0; } .server .words small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.speed { display: grid; justify-items: center; min-width: 62px; font-size: .85rem; line-height: 1.35; } .speed small { font-weight: 500; font-size: .78rem; opacity: .85; }
+.speed::before { content: ""; width: 28px; height: 6px; margin-bottom: 3px; border-radius: 3px; background: #2f9a72; } .speed.fair::before { background: #d99a26; } .speed.slow::before { background: #d9702b; } .speed.dead::before { background: #b8324f; } .speed.dead { font-weight: 500; }
+.gone { flex: none; display: grid; place-items: center; width: 46px; min-height: 46px; padding: 0; border-radius: 12px; background: none; color: var(--soft); } .gone .drawing svg { width: 24px; height: 24px; }
+#serverEye { overflow: hidden; border-radius: 16px; background: #000; } #serverEye video { display: block; width: 100%; max-height: 50vh; object-fit: cover; }
+#homeVpn { padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--well); }
+@media (prefers-reduced-motion: reduce) { #vpnSaid.works { animation: none; } }
