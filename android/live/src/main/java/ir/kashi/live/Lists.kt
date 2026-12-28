@@ -125,7 +125,8 @@ internal class Lists(private val app: Context) {
             "documentary" to "مستند", "football" to "فوتبال",
             "iran_movies" to "فیلم ایرانی", "iran_series" to "سریال ایرانی",
             "ara" to "عربی", "news" to "خبری", "sports" to "ورزشی", "movies" to "فیلم",
-            "series" to "سریال", "music" to "موسیقی", "kids" to "کودک", "education" to "آموزشی"
+            "series" to "سریال", "music" to "موسیقی", "kids" to "کودک", "education" to "آموزشی",
+            "gem" to "شبکه‌های جم", "persiana" to "پرشیانا"
         )
 
         fun isMine(id: String) = id.startsWith("m3u:")

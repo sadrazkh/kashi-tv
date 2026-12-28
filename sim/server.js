@@ -212,7 +212,7 @@ function films(what, q, o, body) {
 }
 
 /* ---------- the live TV ---------- */
-const LIVE = 'کاشی لایو', KINDS_OF_TV = [['', 'همهٔ شبکه‌ها'], ['favorites', 'علاقه‌مندی‌ها'], ['mine', 'فهرست من'], ['recent', 'تازه دیده‌اید'], ['fas', 'فارسی'], ['eng', 'انگلیسی'], ['tur', 'ترکی'], ['aze', 'آذری'], ['documentary', 'مستند'], ['football', 'فوتبال'], ['iran_movies', 'فیلم ایرانی'], ['iran_series', 'سریال ایرانی'], ['ara', 'عربی'], ['news', 'خبری'], ['sports', 'ورزشی'], ['movies', 'فیلم'], ['series', 'سریال'], ['music', 'موسیقی'], ['kids', 'کودک'], ['education', 'آموزشی']];
+const LIVE = 'کاشی لایو', KINDS_OF_TV = [['', 'همهٔ شبکه‌ها'], ['favorites', 'علاقه‌مندی‌ها'], ['mine', 'فهرست من'], ['recent', 'تازه دیده‌اید'], ['fas', 'فارسی'], ['eng', 'انگلیسی'], ['tur', 'ترکی'], ['aze', 'آذری'], ['documentary', 'مستند'], ['football', 'فوتبال'], ['iran_movies', 'فیلم ایرانی'], ['iran_series', 'سریال ایرانی'], ['ara', 'عربی'], ['news', 'خبری'], ['sports', 'ورزشی'], ['movies', 'فیلم'], ['series', 'سریال'], ['music', 'موسیقی'], ['kids', 'کودک'], ['education', 'آموزشی'], ['gem', 'شبکه‌های جم'], ['persiana', 'پرشیانا']];
 /** id | name | country | what it is. One of them plays nothing, as some do. */
 const CHANNELS = `IranInternational.uk|ایران اینترنشنال|GB|fas news
 BBCPersian.uk|بی‌بی‌سی فارسی|GB|fas news
@@ -243,7 +243,8 @@ Baran.ir|باران|IR|fas
 Tabarestan.ir|تبرستان|IR|fas
 ManotoTV.uk|من‌وتو|GB|fas
 VOAPersian.us|صدای آمریکا|US|fas news
-PersianaIranian.fr|پرشیانا ایرانیان|FR|fas iran_movies iran_series
+PersianaIranian.fr|پرشیانا ایرانیان|FR|fas iran_movies iran_series persiana
+GEMFood.tr|جم فود|TR|fas gem
 PMC.ae|پی‌ام‌سی|AE|fas music
 AfghanistanInternational.uk|افغانستان اینترنشنال|GB|fas news
 ToloNews.af|طلوع نیوز|AF|fas news
