@@ -10,6 +10,12 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".Tunnel$On" android:exported="true" />
+        <service android:name=".Tunnel" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
         <!-- Turned on by Launcher: from then on this is a home screen beside Kashi. -->
         <activity-alias android:name=".Home" android:targetActivity=".Launcher" android:enabled="false" android:exported="true">
             <intent-filter>

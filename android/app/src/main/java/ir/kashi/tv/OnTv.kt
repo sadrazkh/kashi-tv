@@ -57,7 +57,7 @@ class Heard(val pkg: String, playback: Int, private val at: Long = 0, private va
     fun takes(action: Long): Boolean = (actions and action) != 0L
 
     /** A stop is always offered: see OnTv.turn. */
-    val can: List<String> get() = listOfNotNull("toggle", "seek".takeIf { takes(PlaybackState.ACTION_SEEK_TO) },
+    val can: List<String> get() = listOfNotNull("toggle", if (takes(PlaybackState.ACTION_SEEK_TO)) "seek" else "by".takeIf { takes(PlaybackState.ACTION_FAST_FORWARD) && takes(PlaybackState.ACTION_REWIND) },
         "next".takeIf { takes(PlaybackState.ACTION_SKIP_TO_NEXT) }, "prev".takeIf { takes(PlaybackState.ACTION_SKIP_TO_PREVIOUS) })
 
     /** Where it is at the moment [now]: an app tells it when something changes, not as it goes. */

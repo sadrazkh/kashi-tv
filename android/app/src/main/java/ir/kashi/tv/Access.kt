@@ -1,6 +1,7 @@
 package ir.kashi.tv
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -28,7 +30,7 @@ class Access(private val ctx: Context, private val parts: Kashi.Parts, private v
         One("now", NowListener.given(ctx)) { has("now") }.takeIf { NowListener.can(ctx) },
         One("files", parts.cinema.places.may()) { Build.VERSION.SDK_INT < 30 || has("files") },
         One("install", ctx.packageManager.canRequestPackageInstalls()) { has("install") },
-        One("vpn", VpnService.prepare(ctx) == null) { true },
+        One("vpn", vpn(ctx)) { true },
         One("wifi", parts.wifi.may()) { false }.takeIf { parts.wifi.there },
         One("stay", ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)) { false })
 
@@ -62,19 +64,16 @@ class Access(private val ctx: Context, private val parts: Kashi.Parts, private v
     /** Android lets Kashi change the settings that these are in. */
     val heals: Boolean get() = ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
-    /** What was given at some time: nothing else is ever put back. */
-    private var had: Set<String>
-        get() = prefs.getStringSet("had", null).orEmpty()
-        set(v) { prefs.edit().putStringSet("had", v).apply() }
+    private val had = Had(prefs.getStringSet("had", null).orEmpty().toSet())
     /** What of that was gone when the box started, and is not back yet. */
     private var gone = emptySet<String>()
     private var end = 0L
 
     private fun given(): Set<String> = setOfNotNull(KEYS.takeIf { RemoteKeys.given(ctx) }, NOW.takeIf { NowListener.given(ctx) })
 
-    /** Right after a start of the box or an update of Kashi, and never else: whoever turns one of these off while the box runs means it. */
+    /** Right after a start of the box or an update of Kashi, and never else. */
     @Synchronized fun started() {
-        gone = had - given()
+        gone = had.all - given()
         end = SystemClock.elapsedRealtime() + 600_000
         if (gone.isEmpty()) return
         Log.i(TAG, "gone after the start: $gone")
@@ -88,7 +87,7 @@ class Access(private val ctx: Context, private val parts: Kashi.Parts, private v
     /** Called every few seconds. What was gone at the start may have to wait for the box's ADB, which some have only after a while. */
     @Synchronized fun keep() {
         val given = given()
-        if (!had.containsAll(given)) had = had + given
+        if (had.look(given, SystemClock.elapsedRealtime())) prefs.edit().putStringSet("had", had.all).apply()
         gone = if (SystemClock.elapsedRealtime() > end) emptySet() else gone - given
         // from Android 8.1 on no setting gives the listener, only the shell user does; below 13 that line is taken up by ControlService
         if (NOW in gone && Build.VERSION.SDK_INT >= 27 && (RemoteKeys.REAL_KEYS || parts.shell.up)) {
@@ -107,10 +106,37 @@ class Access(private val ctx: Context, private val parts: Kashi.Parts, private v
         private const val KEYS = "keys"
         private const val NOW = "now"
 
+        /**
+         * Kashi's VPN may come on without a question. VpnService.prepare says so as well, but once that is given it ends the VPN of
+         * another app by saying it: that one is only for the moment in which Kashi's own is about to come on (AndroidBox.connect).
+         */
+        fun vpn(ctx: Context): Boolean = runCatching { ctx.getSystemService(AppOpsManager::class.java).checkOpNoThrow("android:activate_vpn", Process.myUid(), ctx.packageName) == AppOpsManager.MODE_ALLOWED }
+            .getOrElse { VpnService.prepare(ctx) == null }
+
         /** Android's own list of such services with [one] in it; what others have there stays. */
         fun joined(all: String?, one: String): String = if (all.isNullOrBlank() || all == "null") one else if (one in all.split(':')) all else "$all:$one"
 
         /** A TV's settings may take a page up with an empty one, which nobody would see. */
         fun empty(activity: String): Boolean = "Stub" in activity
     }
+}
+
+/**
+ * What was given at some time: nothing else is ever put back. Whoever turns one of them off while the box runs means it, and once
+ * it has stayed off for a minute it is forgotten; what was gone already when Kashi came up was taken by no one who could be asked.
+ */
+class Had(all: Set<String>) {
+    var all = all; private set
+    private val seen = HashSet<String>()
+    private val off = HashMap<String, Long>()
+
+    /** True: it is not the same any more. */
+    fun look(given: Set<String>, now: Long): Boolean {
+        val before = all
+        all = all + given; seen += given; off.keys.removeAll(given)
+        for (k in seen - given) if (now - off.getOrPut(k) { now } >= MEANT_MS) { all = all - k; seen -= k; off -= k }
+        return all != before
+    }
+
+    companion object { const val MEANT_MS = 60_000L }
 }

@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.net.VpnService
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -116,7 +115,7 @@ class ControlService : Service() {
         while (true) {
             try {
                 val now = SystemClock.elapsedRealtime()
-                val allowed = VpnService.prepare(this) == null
+                val allowed = Access.vpn(this)
                 Kashi.consent.value = parts.vpnWanted && !allowed
                 // Android 14 saves the answer up to half an hour late, so a power cut soon after it takes it back
                 if (allowed) asked = false

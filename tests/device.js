@@ -343,6 +343,12 @@ const socks = net.createServer((c) => {
   }
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
   check('and nothing is missing any more', await within(async () => (await state()).access === 0, 20), JSON.stringify(await access()));
+  if (standin) {
+    const other = () => sh(`dumpsys activity services ${SELF}`).includes('.Tunnel');
+    sh(`appops set ${SELF} ACTIVATE_VPN allow`); sh(`am start -n '${SELF}/.Tunnel$On'`); const came = await until(other, 10); await cover(app.pkg);
+    for (let i = 0; i < 6; i++) { await sleep(1500); await ask('access'); } check('the VPN of another app is left alone while Kashi\'s is not wanted', came && other(), `${came} ${sh('dumpsys activity services ' + SELF).slice(0, 300)}`);
+    sh(`am force-stop ${SELF}`);
+  }
   if (standin && hears) {
     sh(`am force-stop ${SELF}`); await ask('open', { pkg: SELF });
     const told = (is, seconds = 6) => until(async () => { const w = await nowOn(); return w && is(w) && w; }, seconds), hit = async (what, more) => (await ask('now', { do: what, pkg: SELF, ...more })).status, more = async () => JSON.stringify(await nowOn()) + top();
@@ -768,7 +774,7 @@ const socks = net.createServer((c) => {
   const restart = async () => { quiet(() => sh('appops write-settings')); await sleep(2500); adb('reboot'); await sleep(5000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240); forward(); };
   const launcher = about.homes.find((h) => h.above).pkg, itsHome = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').match(new RegExp(launcher.replace(/\./g, '\\.') + '/[\\w.$]+'))?.[0];
   note(`the box's own: ${itsHome} ${quiet(() => sh('cmd package set-home-activity ' + itsHome))}`); if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
-  // two of its permissions are gone, as some boxes lose them. Whoever turns them off while it runs means it: only the start brings them back
+  // two of its permissions are gone, as some boxes lose them. Kashi does not touch that while it runs, and what is off for a minute it forgets (AccessTest): this one is quicker
   await keyService(false); if (hears) sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); await sleep(25000);
   check('what is turned off while it runs stays off', !await may('keys') && !await may('now'), JSON.stringify(await access()));
   await restart();

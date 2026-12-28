@@ -79,7 +79,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
                 .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))
             .put("vpn", JSONObject().put("wanted", parts.vpnWanted).put("state", VpnState.state.value.name.lowercase())
                 .put("label", VpnState.label.value).put("error", VpnState.lastError.value)
-                .put("config", hasConfig()).put("allowed", VpnService.prepare(ctx) == null))
+                .put("config", hasConfig()).put("allowed", Access.vpn(ctx)))
     }
 
     // ---- keys
@@ -375,6 +375,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     fun connect(): String? = Kashi.onMain {
+        // with this Android takes Kashi for the one whose VPN is to come, and ends another's
+        if (VpnService.prepare(ctx) != null) return@onMain "اندروید هنوز اجازه‌ی وی‌پی‌ان را نداده"
         try { XrayVpnService.connect(ctx, Store.get(ctx)); null } catch (e: Exception) { e.message ?: "وصل نشد" }
     }
 
@@ -517,7 +519,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         "usb" -> toPage(parts.access.page(what), no = "این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «Developer options».")
         "home" -> if (wish() == HomeKeeper.Wish.OVER) askOver() else start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_HOME, true))
         "over" -> askOver()
-        "vpn" -> if (VpnService.prepare(ctx) != null && hasConfig()) askConsent() else start(vpnScreen())
+        "vpn" -> if (!Access.vpn(ctx) && hasConfig()) askConsent() else start(vpnScreen())
         "auto" -> parts.shell.connect(setUp = true)
         "settings" -> start(Intent(Settings.ACTION_SETTINGS))
         "wifi" -> start(Intent(Settings.ACTION_WIFI_SETTINGS))

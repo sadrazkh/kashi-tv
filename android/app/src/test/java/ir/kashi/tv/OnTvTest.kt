@@ -66,6 +66,7 @@ class HeardTest {
         fun heard(actions: Long, at: Long = 60_000, length: Long = 100_000) = Heard("a", STATE_PAUSED, at, now, 1f, actions, length = length)
         assertEquals(listOf("toggle"), heard(0).can)                                    // many say nothing at all
         assertEquals(listOf("toggle", "seek", "next", "prev"), heard(ACTION_SEEK_TO or ACTION_SKIP_TO_NEXT or ACTION_SKIP_TO_PREVIOUS).can)
+        assertEquals(listOf("toggle", "by"), heard(ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND).can); assertEquals(listOf("toggle"), heard(ACTION_FAST_FORWARD).can)
         val seeks = heard(ACTION_SEEK_TO)
         assertEquals(70_000L, seeks.by(10_000, now)); assertEquals(0L, seeks.by(-90_000, now)); assertEquals(99_000L, seeks.by(90_000, now))
         assertEquals(150_000L, heard(ACTION_SEEK_TO, length = 0).by(90_000, now))
@@ -99,6 +100,17 @@ class AccessTest {
         for (none in listOf(null, "", "null")) assertEquals(me, Access.joined(none, me))
         assertEquals("a/a.B:$me", Access.joined("a/a.B", me))
         for (has in listOf(me, "a/a.B:$me", "$me:a/a.B")) assertEquals(has, Access.joined(has, me))
+    }
+
+    @Test fun whatIsTurnedOffOnPurposeIsNotPutBackAndWhatAStartTookIs() {
+        val had = Had(setOf("keys")); val a = setOf("keys", "now")
+        assertTrue(had.look(a, 0)); assertEquals(a, had.all); assertTrue(!had.look(a, 20_000))
+        // a power cut right after it: that was the start's doing, as far as anyone can tell
+        assertTrue(!had.look(setOf("now"), 40_000)); assertTrue(!had.look(setOf("now"), 40_000 + Had.MEANT_MS - 1)); assertEquals(a, had.all)
+        assertTrue(!had.look(a, 110_000)); assertTrue(!had.look(setOf("now"), 120_000)); assertTrue(!had.look(setOf("now"), 170_000))
+        assertTrue(had.look(setOf("now"), 180_000)); assertEquals(setOf("now"), had.all)
+        assertTrue(had.look(a, 200_000)); assertEquals(a, had.all)
+        val after = Had(a); assertTrue(!after.look(emptySet(), 0)); assertTrue(!after.look(emptySet(), 900_000)); assertEquals(a, after.all)
     }
 
     @Test fun anEmptyPageOfTheTvIsNone() {
