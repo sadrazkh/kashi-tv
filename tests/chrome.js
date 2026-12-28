@@ -50,7 +50,7 @@ async function browser(debug, pictures, ...flags) {
   return { page, profile, name: 'Chrome ' + String(version?.Browser).replace(/\D*(\d+).*/, '$1'), close() { child.kill(); } };
 }
 
-/** Another test that runs beside this one: its Chrome still needs its folder. */
+/** Another test that runs beside this one: it and its Chrome still need their folders, each of which has the number of its process in its name. */
 const runs = (pid) => { try { return !!pid && Number(pid) !== process.pid && process.kill(Number(pid), 0); } catch { return false; } };
 /** Says how it went and ends. A run's log needs a sign-in to read; its annotations do not, but only ten of a step are kept. */
 function done(title, end) {
@@ -58,6 +58,6 @@ function done(title, end) {
   if (process.env.GITHUB_ACTIONS) console.log(`::${failed ? 'error' : 'notice'} title=${title}::${(process.env.TELL ? told : lines).join('\n').replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
   end(); console.log(failed ? `${failed} failed` : 'all passed');
   // Chrome is still letting go of its folder
-  setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-/.test(d) && !runs(/^kashi-chrome-(\d+)-/.exec(d)?.[1]) && Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* the next run's */ } process.exit(failed ? 1 : 0); }, 700);
+  setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-\d+-/.test(d) && !runs(d.split('-')[2]) && Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* the next run's */ } process.exit(failed ? 1 : 0); }, 700);
 }
 module.exports = { browser, check, done, sleep, until };

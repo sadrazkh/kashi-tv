@@ -3,7 +3,8 @@
     <application android:label="Stand-in" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <activity android:name=".SignIn" android:exported="true" />
         <activity android:name=".Launcher" android:exported="true" />
-        <activity android:name=".Plays" android:exported="true">
+        <!-- As the apps of films have it: a change of the TV's settings while it starts does not begin the film anew. -->
+        <activity android:name=".Plays" android:exported="true" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|density|uiMode|fontScale|locale|layoutDirection|touchscreen|mcc|mnc|colorMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

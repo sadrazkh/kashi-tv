@@ -101,6 +101,11 @@ object Kashi {
             // set before the choice is written, and cleared after it: the power may go between the two
             set(v) { prefs.edit().putString("vpnBack", v).run { if (v != null) commit() else apply() } }
 
+        /** The family's own word about the VPN's servers ([Own]). */
+        var vpnOwn: String?
+            get() = prefs.getString("vpnOwn", null)
+            set(v) { prefs.edit().putString("vpnOwn", v).apply() }
+
         /** A new version that nobody answered about is put on at night, where Android asks nothing on the TV for it. */
         var autoUpdate: Boolean
             get() = prefs.getBoolean("autoUpdate", true)

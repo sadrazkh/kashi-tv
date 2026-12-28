@@ -7,7 +7,7 @@ const { browser, check, done, sleep, until } = require('./chrome.js'), { film } 
 const { createRelay, createBridge } = require('../relay/server.js'), { site } = require('../tools/site.js');
 const root = path.join(__dirname, '..'), [jsqr, link] = process.argv.slice(2).map((p) => path.resolve(p));
 const SITE = 8803, RELAY = 8805, DEBUG = 9398, KEY = 'a-key-for-this-test';
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-app-')), shots = process.env.SHOTS || null, films = path.join(dir, 'tv.y4m');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), `kashi-app-${process.pid}-`)), shots = process.env.SHOTS || null, films = path.join(dir, 'tv.y4m');
 const home = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address || '127.0.0.1';
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/manifest+json', png: 'image/png', webp: 'image/webp', ttf: 'font/ttf', txt: 'text/plain' };
 /** The app's page; each name is a phone of its own, with nothing stored. */

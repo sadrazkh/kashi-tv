@@ -33,6 +33,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
 
     private val channels by lazy { list("channels").map { Channel(it.optString("id"), it.optString("name")) }.toMutableList() }
     private val seen by lazy { list("seen").mapNotNull(Video::of).toMutableList() }
+    private val later by lazy { list("later").mapNotNull(Video::of).toMutableList() }
     private val feeds = HashMap<String, Feed>()
     /** What a phone was told of and may ask for next: a title comes from here, never from the phone. */
     private val known = Last<Video>(KNOWN)
@@ -64,7 +65,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
         load()
         renew()
         return JSONObject().put("key", key() != null).put("channels", JSONArray(channels.map { it.toJson() })).put("fresh", JSONArray(fresh().map { it.toJson() }))
-            .put("seen", JSONArray(seen.map { it.toJson() })).put("busy", busy).put("failed", failed)
+            .put("seen", JSONArray(seen.map { it.toJson() })).put("kept", JSONArray(later.map { it.toJson() })).put("busy", busy).put("failed", failed)
     }
 
     private fun fresh() = channels.flatMap { feeds[it.id]?.videos.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.at }.take(40)
@@ -183,11 +184,24 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
         open(TubeTalk.watch(id))?.let { return it }
         synchronized(this) {
             load()
-            val v = known[id] ?: feeds.values.firstNotNullOfOrNull { f -> f.videos.find { it.id == id } } ?: seen.find { it.id == id } ?: Video(id, "یک ویدیو", "", "", 0)
+            val v = about(id) ?: Video(id, "یک ویدیو", "", "", 0)
             seen.removeAll { it.id == id }; seen.add(0, v.copy(live = false))
             while (seen.size > SEEN) seen.removeAt(SEEN)
             kept.put("seen", JSONArray(seen.map { it.toJson() }).toString())
         }
+        return null
+    }
+
+    private fun about(id: String): Video? = known[id] ?: feeds.values.firstNotNullOfOrNull { f -> f.videos.find { it.id == id } } ?: (seen + later).find { it.id == id }
+
+    @Synchronized override fun keep(id: String, on: Boolean): String? {
+        load()
+        val v = about(id)
+        if (on && v == null) return TubeTalk.NO_VIDEO
+        if (on && later.none { it.id == id } && later.size >= LATER) return "بیشتر از $LATER ویدیو نمی‌شود. اول ستاره‌ی یکی را بردار."
+        if (!later.removeAll { it.id == id } && !on) return null
+        if (on) later.add(0, v!!.copy(live = false))
+        kept.put("later", JSONArray(later.map { it.toJson() }).toString())
         return null
     }
 
@@ -273,6 +287,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
         const val FEW = 4
         const val MOST = 30
         const val SEEN = 20
+        const val LATER = 100
         const val KNOWN = 300
         const val PICTURES = 800
     }

@@ -49,6 +49,7 @@ class ControlService : Service() {
         scope.launch { serve() }
         scope.launch { keepVpn() }
         scope.launch(Dispatchers.IO) { keepSubs() }
+        scope.launch(Dispatchers.IO) { keepWell() }
         scope.launch(Dispatchers.IO) { keepAway() }
         scope.launch(Dispatchers.IO) { keepKeys() }
         scope.launch(Dispatchers.IO) { keepLink() }
@@ -150,6 +151,15 @@ class ControlService : Service() {
         while (true) {
             delay(600_000)
             try { parts.box.servers.keepFresh() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "subscriptions", e) }
+        }
+    }
+
+    /** With nobody there to choose another server, the box may do so itself. */
+    private suspend fun keepWell() {
+        val parts = Kashi.of(this)
+        while (true) {
+            delay(30_000)
+            try { parts.box.servers.watchOver() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "another server", e) }
         }
     }
 

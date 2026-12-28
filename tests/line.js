@@ -7,7 +7,7 @@ const { spawn, execFileSync } = require('child_process'), fs = require('fs'), os
 const { browser, check, done, sleep, until } = require('./chrome.js');
 const { createRelay, createBridge } = require('../relay/server.js');
 const root = path.join(__dirname, '..'), link = path.resolve(process.argv[2]), ios = process.argv[3] === 'ios';
-const SIM = 8795, UDP = 8796, PAGE = 8797, SAFE = 8798, WATCHED = 8799, RELAY = 8810, CALLS = 8811, DEBUG = 9395, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-line-'));
+const SIM = 8795, UDP = 8796, PAGE = 8797, SAFE = 8798, WATCHED = 8799, RELAY = 8810, CALLS = 8811, DEBUG = 9395, dir = fs.mkdtempSync(path.join(os.tmpdir(), `kashi-line-${process.pid}-`));
 const home = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address || '127.0.0.1';
 process.env.TELL = '1';                                  // the times too
 

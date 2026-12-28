@@ -8,7 +8,7 @@ const begin = () => ({
   servers: [one('s1', 'آلمان ۱', 'DE', 'a'), one('s2', 'آلمان ۲', 'DE', 'a'), one('s3', 'هلند ۱', 'NL', 'a'), one('s4', 'فرانسه', 'FR', 'a', null, 'mute'), one('s5', 'ترکیه ۳', 'TR', 'a', null, 'dead'),
     one('s6', 'London VIP 10G | گیمینگ و استریم، بی‌قطعی', 'GB', 'b'), one('s7', 'Frankfurt', 'DE', 'b'), one('s8', 'سرور ۸', ''), one('s9', 'فنلاند', 'FI')],
   subs: [{ id: 'a', name: 'اشتراک خانه', used: 58 * GB, total: 100 * GB, until: Date.now() + 12.5 * DAY, at: Date.now() - 36e5, failed: false }, { id: 'b', name: 'Backup', used: 0, total: 0, until: 0, at: Date.now() - 9 * DAY, failed: true }],
-  chosen: 's2', trying: null, finding: null, busy: false, said: '', n: 1, since: Date.now() - 3 * 36e5 - 6e5, works: true,
+  chosen: 's2', last: 's6', favs: [], self: false, trying: null, finding: null, busy: false, said: '', n: 1, since: Date.now() - 3 * 36e5 - 6e5, works: true,
   wait: 30, pace: 120, fetch: 900, bad: false          // what a test makes shorter, or worse: seconds of a trial, ms for each server measured, for a subscription, and whether that fails
 });
 
@@ -21,19 +21,20 @@ module.exports = (box) => {
     const mine = ++turn, back = v.trying ? v.trying.back : v.chosen;
     v.said = ''; v.trying = { id, back, end: Date.now() + v.wait * 1000 }; connect(id);
     await later(1000); if (mine !== turn) return; up();
-    if (v.works) { v.said = found ? `${name(id)} از همه سریع‌تر بود. به آن وصل شدم.` : `به ${name(id)} وصل شدم.`; v.trying = null; v.n++; return; }
+    if (v.works) { if (back && back !== id) v.last = back; v.said = found ? `${name(id)} از همه سریع‌تر بود. به آن وصل شدم.` : `به ${name(id)} وصل شدم.`; v.trying = null; v.n++; return; }
     await later(v.trying.end - Date.now()); if (mine !== turn) return;
     v.servers.find((s) => s.id === id).ms = -1; v.trying = null; v.n++;
     if (!back || back === id) { v.said = `${name(id)} جواب نداد. سرور دیگری را انتخاب کن.`; return; }
     v.said = `${name(id)} جواب نداد. به ${name(back)} برگشتم.`; connect(back); await later(600); if (mine === turn) up();
   }
-  async function fastest() {
-    const mine = ++turn; v.said = ''; v.trying = null; v.finding = { done: 0, of: v.servers.length };
-    for (const [i, s] of v.servers.entries()) { await later(v.pace); if (mine !== turn) return; s.ms = s.kind === 'dead' ? -1 : 60 + (i * 137) % 700; v.finding.done++; }
+  /** [of]: only among these; [only]: measured, and nothing is chosen. */
+  async function fastest(of, only) {
+    const these = v.servers.filter((s) => !of || of.includes(s.id)), mine = ++turn; v.said = ''; v.trying = null; v.finding = { done: 0, of: these.length, only };
+    for (const s of these) { const i = v.servers.indexOf(s); await later(v.pace); if (mine !== turn) return; s.ms = s.kind === 'dead' ? -1 : 60 + (i * 137) % 700; v.finding.done++; }
     await later(1300); if (mine !== turn) return;          // the box tries the quickest few for real
     v.finding = null; v.n++;
-    const best = v.servers.filter((s) => s.ms >= 0 && !s.kind).sort((a, b) => a.ms - b.ms)[0];
-    if (!best) v.said = 'هیچ‌کدام از سرورها جواب نداد. چیزی عوض نشد.'; else if (best.id === v.chosen) v.said = `همین ${name(best.id)} از همه سریع‌تر است.`; else choose(best.id, true);
+    const best = these.filter((s) => s.ms >= 0 && !s.kind).sort((a, b) => a.ms - b.ms)[0];
+    if (!best) v.said = 'هیچ‌کدام از سرورها جواب نداد. چیزی عوض نشد.'; else if (best.id === v.chosen) v.said = `همین ${name(best.id)} از همه سریع‌تر است.`; else if (only) v.said = `از این‌ها ${name(best.id)} از همه سریع‌تر است. رویش بزن تا وصل شود.`; else choose(best.id, true);
   }
   async function fetchSub(sub) {
     v.busy = true; v.said = ''; await later(v.fetch); v.busy = false; v.n++;
@@ -56,10 +57,21 @@ module.exports = (box) => {
     async answer(what, o, from) {
       switch (what) {
         case 'GET /api/vpn': { const on = box.vpn.state === 'connected', c = brief(v.chosen); return { status: 200, out: { on: box.vpn.wanted, state: box.vpn.state, up: on ? Date.now() - v.since : 0, country: on ? c?.country || '' : '', works: on ? v.works : null, chosen: c,
-          trying: v.trying && { ...brief(v.trying.id), left: Math.max(0, Math.ceil((v.trying.end - Date.now()) / 1000)) }, finding: v.finding, busy: v.busy, said: v.said, n: v.n } }; }
-        case 'GET /api/vpn/servers': return { status: 200, out: { n: v.n, servers: v.servers.map(({ kind, link, ...s }) => s), subs: v.subs.map((x) => ({ ...x, count: v.servers.filter((s) => s.sub === x.id).length })) } };
+          trying: v.trying && { ...brief(v.trying.id), left: Math.max(0, Math.ceil((v.trying.end - Date.now()) / 1000)) }, finding: v.finding, busy: v.busy, said: v.said, n: v.n, ...(!box.fewWords && { last: v.last !== v.chosen ? brief(v.last) : null, self: v.self }) } }; }
+        case 'GET /api/vpn/servers': return { status: 200, out: { n: v.n, servers: v.servers.map(({ kind, link, came, ...s }) => ({ ...s, ...(!box.fewWords && { fav: v.favs.includes(s.id) }) })), subs: v.subs.map((x) => ({ ...x, count: v.servers.filter((s) => s.sub === x.id).length })) } };
         case 'POST /api/vpn/choose': if (!brief(o.id)) return no('این سرور پیدا نشد'); v.finding = null; choose(o.id); return OK;
-        case 'POST /api/vpn/fastest': if (!v.servers.length) return no('هنوز سروری نیست'); if (!v.finding) fastest(); return OK;
+        case 'POST /api/vpn/fastest': case 'POST /api/vpn/measure': {
+          if (box.fewWords && (o.of || what.endsWith('measure'))) return null;
+          if (o.of && !o.of.length) return no('درخواست خوانا نبود', 400);
+          if (!v.servers.some((s) => !o.of || o.of.includes(s.id))) return no('هنوز سروری نیست'); if (!v.finding) fastest(o.of, what.endsWith('measure')); return OK;
+        }
+        case 'POST /api/vpn/fav': if (box.fewWords) return null; if (!brief(o.id)) return no('این سرور پیدا نشد'); v.favs = v.favs.filter((x) => x !== o.id).concat(o.on ? o.id : []); v.n++; return OK;
+        case 'POST /api/vpn/name': {
+          if (box.fewWords) return null; const x = v.servers.find((s) => s.id === o.id) || v.subs.find((s) => s.id === o.sub), its = String(o.name || '').trim(); if (!x) return no('این سرور پیدا نشد');
+          if (/:\/\//.test(its)) return no('این اسم نمی‌شود. چند حرف ساده بنویس.');
+          x.came ??= x.name; x.name = its || x.came; v.n++; return OK;
+        }
+        case 'POST /api/vpn/self': if (box.fewWords) return null; v.self = !!o.on; return OK;
         case 'POST /api/vpn/add': {
           const text = String(o.text || '').trim(), lines = text.split(/\s+/);
           if (!/^[a-z][\w+.-]*:\/\/\S/i.test(text)) return no('این لینک کانفیگ نیست');
