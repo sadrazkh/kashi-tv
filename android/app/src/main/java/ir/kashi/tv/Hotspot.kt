@@ -77,6 +77,7 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
         val door = Door()
         val page = DoorPage(door)
         var said: String? = null
+        lost = false
         try {
             if (!phone) allow()?.let { return show(me, Now(it)) }
             page.start(10_000, true)
@@ -85,13 +86,9 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
                 // before its own net is there: a box with one radio cannot look around while it serves
                 val a = wifi.json()
                 inTheWay(a)?.let { return show(me, Now(Step.FAILED, it, settings = true)) }
-                val before = Link.homeAddresses()
-                // the one before may still be on its way down: asked again a moment later
-                val net = if (!phone) make() ?: run { Thread.sleep(4_000); if (on()) make() else null } ?: return show(me, Now(Step.FAILED, NO_NET))
-                    else if (find(me, a, ::on)) asked else break
-                var at: String? = null
-                waitFor(8_000) { at = Link.homeAddresses().firstOrNull { phone || it !in before }; at != null }
-                val url = at?.let { "http://$it:$PORT/" } ?: return show(me, Now(Step.FAILED, NO_NET))
+                if (phone && !find(me, a, ::on)) break
+                val (net, at) = (if (phone) address { true }?.let { Pair(asked, it) } else own(::on)) ?: return show(me, Now(Step.FAILED, NO_NET))
+                val url = "http://$at:$PORT/"
 
                 // on the phone's net it can look around still, and the home's may have come into reach
                 val nets = (if (phone) wifi.json() else a).getJSONArray("nets")
@@ -184,22 +181,56 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) listOf("settings put secure location_mode ${if (on) 3 else 0}")
         else listOf("network", "gps").map { "settings put secure location_providers_allowed ${if (on) "+" else "-"}$it" }
 
+    private fun address(fits: (String) -> Boolean): String? {
+        var at: String? = null
+        waitFor(8_000) { at = Link.homeAddresses().firstOrNull(fits); at != null || lost }
+        return at
+    }
+
+    /**
+     * Its own net and its address on it. Where the box is just joining a Wi-Fi, Android 11 says that its own is there and takes it
+     * back in the same moment, or takes the address from it. So it is asked again soon after that one is down, before the box joins
+     * anything again, and once more later.
+     */
+    private fun own(on: () -> Boolean): Pair<Net, String>? {
+        val till = SystemClock.elapsedRealtime() + 35_000
+        for (wait in listOf(0L, 1_000L, 1_000L, 4_000L)) {
+            Thread.sleep(wait)
+            if (!on() || SystemClock.elapsedRealtime() > till) return null
+            val before = Link.homeAddresses()
+            val net = make()
+            if (net != null) {
+                val at = address { it !in before }
+                if (at != null) { Thread.sleep(700); if (!lost) return Pair(net, at) }
+            } else if (!byChance) return null
+            unmake()
+        }
+        return null
+    }
+    /** It was Android's own fault that there was none, not that this box makes none. */
+    @Volatile private var byChance = false
+
     /** Null: this box makes none. Android gives it a name and a password by chance, others each time. */
     @SuppressLint("MissingPermission")
     private fun make(): Net? {
         val wm = wm ?: return null
         val said = CompletableFuture<WifiManager.LocalOnlyHotspotReservation?>()
-        lost = false
+        lost = false; byChance = false
         try {
             wm.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
-                // nobody waits for it any more
-                override fun onStarted(r: WifiManager.LocalOnlyHotspotReservation) { if (!said.complete(r)) r.close() }
-                override fun onFailed(reason: Int) { Log.w(TAG, "own net: $reason"); said.complete(null) }
+                // when nobody waits for it any more it is given back
+                override fun onStarted(r: WifiManager.LocalOnlyHotspotReservation) { reservation = r; if (!said.complete(r)) { reservation = null; r.close() } }
+                // may come right after onStarted, too
+                override fun onFailed(reason: Int) {
+                    Log.w(TAG, "own net: $reason")
+                    byChance = reason != WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED
+                    lost = reservation != null
+                    said.complete(null)
+                }
                 override fun onStopped() { lost = reservation != null }
             }, Handler(Looper.getMainLooper()))
-        } catch (e: RuntimeException) { Log.w(TAG, "own net", e); return null }         // no permission after all, or one is there already
+        } catch (e: RuntimeException) { Log.w(TAG, "own net", e); byChance = e is IllegalStateException; return null }     // no permission after all, or one is there already
         val r = runCatching { said.get(20, TimeUnit.SECONDS) }.getOrElse { said.complete(null); said.get() } ?: return null
-        reservation = r
         @Suppress("DEPRECATION")
         val net = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) r.softApConfiguration.let { Net(it.ssid ?: "", it.passphrase ?: "") }
             else r.wifiConfiguration.let { Net(bare(it?.SSID), bare(it?.preSharedKey)) }

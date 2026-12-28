@@ -663,7 +663,7 @@ const socks = (port) => net.createServer((c) => {
     if (flash?.write) {
       const job = await until(async () => (await state()).files?.job?.said, 40); check('and a move to it says so, and has lost nothing', job?.includes('گم نشده') && await until(whole, 40), JSON.stringify([job, (await state()).files, quiet(() => sh('ls -l /sdcard/')) + quiet(() => sh('logcat -d -s Files').slice(-900))]));
       await put('stop', {}); check('that can be put away', (await state()).files.job === null); quiet(() => sh('rm -f /sdcard/Large.bin'));
-      if (pidOf(PKG) !== before) { note('Android ended Kashi for the flash that went'); if (byLine) { const ms = await openLine(print); check('the app has a line to it again', typeof ms === 'number', ms); } }
+      if (pidOf(PKG) !== before) { note('Android ended Kashi for the flash that went'); if (forgets) await allowLine(60); if (byLine) { const ms = await openLine(print); check('the app has a line to it again', typeof ms === 'number', ms); } }
     }
     quiet(() => sh('sm set-virtual-disk false'));
   }
@@ -734,7 +734,7 @@ const socks = (port) => net.createServer((c) => {
     // its own page on the phone: from the home screen, and with no key of the remote
     const tv = (p, body) => ask('live/' + p, body, BOX, token, 25), turn = (what) => tv('do', { what }), on = async () => { const s = await tv('now'); return s.channel?.id || s.state; }, BBC = 'BBCPersian.uk', words = encodeURIComponent('بی بی سی فارسی');
     const own = await tv('groups'), fas = await tv('channels?in=fas'), fas2 = await tv('channels?in=fas&from=30'), hits = await tv('channels?q=' + words), at = (fas.channels || []).findIndex((c) => c.id === BBC);
-    check('the phone has its groups and countries', own.groups?.length === 20 && own.groups[0].id === '' && ['GB', 'IR'].every((c) => own.countries.includes(c)), JSON.stringify(own));
+    check('the phone has its groups and countries', own.groups?.length === 22 && own.groups[0].id === '' && ['GB', 'IR'].every((c) => own.countries.includes(c)), JSON.stringify(own));
     check('and its channels, page after page', fas.channels?.length === 30 && fas.more === true && at > 0 && fas2.channels?.length && !fas.channels.some((c) => c.id === fas2.channels[0].id), JSON.stringify(fas));
     check('a search finds the channel', hits.channels?.[0]?.id === BBC && hits.channels[0].name === 'بی\u200cبی\u200cسی فارسی' && hits.channels[0].country === 'GB', JSON.stringify(hits));
     check('and so does its country', (await tv('channels?in=country:GB&q=' + words)).channels?.[0]?.id === BBC);
@@ -1018,11 +1018,13 @@ const socks = (port) => net.createServer((c) => {
     check('a box on nothing offers a phone a way in, or says that it cannot', first1, await bare() + radio());
     await tap(/^با هات‌اسپات گوشی$/); check('the phone\'s own net is a way too', await within(async () => /Kashi-\d{4}/.test(await bare()), 40), await bare()); shot('wifi-hotspot');
     if (/8767/.test(first1 || '')) {
-      await tap(/^با وای‌فای موقت تلویزیون$/); const again1 = await offered() || ''; check('and back', /8767/.test(again1), again1 || await bare());
+      await tap(/^با وای‌فای موقت تلویزیون$/); const again1 = await offered() || ''; check('and back', /8767/.test(again1), (again1 || await bare()) + quiet(() => sh('logcat -d -s Hotspot Tethering')).slice(-300));
+      if (/8767/.test(again1)) {
       adb('forward', 'tcp:18768', 'tcp:8767'); const door = async (p, o) => (await fetch('http://127.0.0.1:18768' + p, { method: 'POST', body: JSON.stringify(o), signal: AbortSignal.timeout(8000) })).json(), code = latin(again1.match(/کد: ([۰-۹ ]+)/)?.[1] || '').replace(/ /g, '');
       check('its page asks for the code on the TV', (await door('/look', { code: '000000' })).code === true); const l = await door('/look', { code }); check('and lists the nets with it', l.nets?.some((x) => x.ssid === HOME_NET), JSON.stringify(l) + again1);
       check('it takes one', (await door('/join', { code, ssid: HOME_NET, pass: '' })).ok === true); await sleep(4000); shot('wifi-joining');
       check('and the box goes there', await within(async () => (await nets()).ssid === HOME_NET, 90), JSON.stringify(await nets()) + radio());
+      }
     } else { await ask('key', { key: 'home' }); const j = await ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60); check('and a phone that reaches it still can put it on one', j.status === 200, JSON.stringify(j) + radio()); }
   }
   await ask('key', { key: 'home' });
