@@ -210,6 +210,7 @@ const socks = net.createServer((c) => {
   adb('logcat', '-b', 'all', '-c');
   adb('install', '-r', '-g', apk);
   forward();
+  if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
 
   // ---- opens, and a phone pairs
   sh(`am start -W -n ${PKG}/.HomeActivity`);
@@ -220,6 +221,14 @@ const socks = net.createServer((c) => {
   if (lan || sdk > 28) check('a phone on the network reaches it', lan); else { LAN = BOX; note('its network card cannot be reached from here'); }
   check('a stranger is refused', (await ask('state')).status === 401);
   sh('input keyevent WAKEUP');
+  // ---- the launcher of these emulators is ranked above any app, so Kashi cannot be the home screen: from Android 10 on it asks for what else lets it come after a start
+  if (sdk >= 29) {
+    const asksOver = async () => (await screen()).text.includes('کاشی بعد از روشن شدن خودش بیاید؟');
+    check('the TV asks for what brings Kashi after a start', await within(asksOver, 40), (await screen()).text); await sleep(1200); shot('ask-over');
+    sh('input keyevent DPAD_CENTER'); check('its «بله» opens the page for that', await until(() => /settings/i.test(top()), 10), top()); await sleep(1500); shot('over-page'); note(`the page for it: ${top()} ${(await screen()).text.slice(0, 200)}`);
+    sh('input keyevent BACK'); check('back from there it still asks', await within(asksOver, 20), top()); await tap(/^بعداً$/);
+    check('and «بعداً» ends that', await within(async () => !(await asksOver()), 15), (await screen()).text);
+  }
   // ---- a newer Kashi: this one calls itself 0.1.0, and GitHub has a later one. It is asked about at once, and answered with the TV's own keys
   const asks = async () => { const t = (await screen()).text; return t.includes('نصب کن') && t.replace(/[\u2066-\u2069]/g, ''); };
   const asked1 = await within(asks, 120); await sleep(1200); shot('newer');
@@ -239,6 +248,7 @@ const socks = net.createServer((c) => {
   check('the phone is let in, to everything', s.owner === true && s.clock?.now > 0 && typeof s.wifi?.wired === 'boolean' && Array.isArray(s.app?.all), JSON.stringify(s));
   check('the newer version is known, and not asked about any more', /^\d+\.\d+\.\d+$/.test(s.update?.latest) && s.update.ask === false && s.update.own === 'no', JSON.stringify(s.update));
   check('the parts have their versions', /^\d+\.\d+\.\d+/.test(s.parts?.vpn) && /^\d+\.\d+\.\d+/.test(s.parts?.live) && s.version === '0.1.0', JSON.stringify([s.version, s.parts]));
+  check('the phone is told what is missing for the next start', s.start === (sdk >= 29 ? 'over' : 'nothing'), JSON.stringify([s.start, s.home]));
   check('the initial theme is night gathering', s.theme === 9);
   check('the themed page has its assets', (await Promise.all(['themes.css', 'header-9.webp', 'previews.webp', 'theme-9.webp'].map((f) => fetch(BOX + '/' + f)))).every((r) => r.ok));
   check('the TV went back to its home screen', await until(async () => (await screen()).text.includes('کنترل با گوشی')));
@@ -437,6 +447,7 @@ const socks = net.createServer((c) => {
   await ask('update/auto', { on: true });
   const about = await ask('about', null, BOX, token, 40); note('about: ' + JSON.stringify(about));
   check('which box this is can be told', about.model && about.sdk === sdk && about.ram > 1e8 && about.diskFree > 0 && ['shell', 'own', 'asking', 'none'].includes(about.wifiHand) && ['up', 'known', 'none'].includes(about.adb), JSON.stringify(about));
+  check('and its last start and its other home screens', about.start?.way === 'hand' && about.start.came > 0 && about.homes?.some((h) => h.above && h.pkg !== PKG), JSON.stringify([about.start, about.homes]));
   check('with nothing of this home in it', !/\d+\.\d+\.\d+\.\d+|https?:|AndroidWifi|[0-9a-f]{16}/i.test(JSON.stringify(about)), JSON.stringify(about));
 
   // ---- a message over another app
@@ -673,16 +684,20 @@ const socks = net.createServer((c) => {
   check('with its VPN', await until(async () => (await state()).vpn.state === 'connected', 60), JSON.stringify((await state()).vpn));
   fs.writeFileSync(path.join(shots, `${sdk}-log-1.txt`), quiet(() => adb('logcat', '-d', '-t', '6000', '*:I')));
 
-  // ---- a power cut
+  // ---- a power cut, on a box whose own launcher is the home screen; only the key service may open Kashi
   check('a phone can switch themes', (await ask('theme', { theme: 8 })).status === 200);
-  adb('reboot'); await sleep(5000);
-  adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240);
-  forward();
+  const restart = async () => { quiet(() => sh('appops write-settings')); adb('reboot'); await sleep(5000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240); forward(); };
+  const launcher = about.homes.find((h) => h.above).pkg, itsHome = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').match(new RegExp(launcher.replace(/\./g, '\\.') + '/[\\w.$]+'))?.[0];
+  note(`the box's own: ${itsHome} ${quiet(() => sh('cmd package set-home-activity ' + itsHome))}`); if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
+  await restart();
   check('after a restart the box answers by itself', await until(async () => (await state()).status === 200, 90));
   check('the chosen theme survived the restart', (await state()).theme === 8);
   const news = await until(async () => { const u = (await state()).update; return u.latest && u; }, 90); check('«بعداً» is good over a restart', news && news.ask === false, JSON.stringify((await state()).update));
-  check('its home screen is Kashi', await until(() => top().startsWith(PKG), 40), top());
+  check('Kashi is in front, by its key service alone', await until(() => top().startsWith(PKG), 60), top());
   check('the keys work', await until(async () => (await state()).keys, 40));
+  const began1 = await within(async () => { const a = (await ask('about', null, BOX, token, 40)).start; return a.told && a; }, 60); note('that start: ' + JSON.stringify(began1));
+  check('and it knows how that start went', began1?.by === 'BOOT_COMPLETED' && began1.came > 0 && (sdk < 29 ? /^(keys|free)$/ : /^keys$/).test(began1.way), JSON.stringify([began1, (await state()).start]));
+  if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`);
   site.fast = true; const whole = await until(async () => { const f = await film(slow.id); return f.state === 'ready' && f; }, 60); check('the film that was on its way is brought to its end', whole && whole.size === FILM.length, JSON.stringify([await film(slow.id), site.asked.slice(-4)]));
   check('where the films were left is still known', (await film(sent1.id)).seen === true, JSON.stringify(await films()));
   check('the VPN comes back by itself', await until(async () => (await state()).vpn.state === 'connected', 120), JSON.stringify((await state()).vpn));
@@ -755,6 +770,33 @@ const socks = net.createServer((c) => {
     } else { await ask('key', { key: 'home' }); const j = await ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60); check('and a phone that reaches it still can put it on one', j.status === 200, JSON.stringify(j) + radio()); }
   }
   await ask('key', { key: 'home' });
+
+  // ---- another one, with no key service: up to Android 9 any app may open its screen, later ones with the permission to be over others
+  await keyService(false);
+  await restart();
+  check('with no key service Kashi is in front after a restart, too', await within(() => top().startsWith(PKG), 150), top());
+  const began2 = await within(async () => { const a = (await ask('about', null, BOX, token, 40)).start; return a.told && a; }, 60) || {}; note('that start: ' + JSON.stringify(began2)); shot('restart-over');
+  check('by that way', began2.way === (sdk < 29 ? 'free' : 'over'), JSON.stringify(began2));
+  // the box's launcher comes over it again and again: Android tells up to 11 that it is one
+  let backs = 0; const most = (sdk < 31 ? 3 : 1) - (began2.covered || 0);
+  for (let i = 0; i < 5 && backs === i; i++) { sh('input keyevent HOME'); await within(() => !top().startsWith(PKG), 5); if (await within(() => top().startsWith(PKG), 14)) backs++; }
+  check('it comes back over a launcher that comes late, and leaves one that insists', backs === most && !top().startsWith(PKG), `${backs} of ${most}, ${top()} ${JSON.stringify((await ask('about', null, BOX, token, 40)).start)}`);
+
+  // ---- a box whose own launcher is an app like any other: one answer on the TV makes Kashi the home screen
+  if (standin) {
+    const SELF = 'ir.kashi.standin'; adb('install', '-r', standin); sh(`am start -n ${SELF}/.Launcher`); await until(() => top().startsWith(SELF), 10);
+    note('the other launcher: ' + [`pm disable-user --user 0 ${launcher}`, `cmd package set-home-activity ${SELF}/.Home`].map((c) => quiet(() => sh(c))).join(' '));
+    await kashi(); const asksHome = async () => (await screen()).text.includes('کاشی صفحه‌ی اصلی این باکس باشد؟');
+    check('there the TV asks whether Kashi is to be the home screen', await within(asksHome, 20), (await screen()).text + JSON.stringify((await ask('about', null, BOX, token, 40)).homes)); await sleep(1200); shot('ask-home');
+    check('and so does the phone', (await state()).start === 'home', JSON.stringify((await state()).start));
+    await tap(/^بله$/); const which = await within(async () => { const s = await screen(); return !s.text.includes('این باکس باشد') && s.text; }, 15); shot('which-home'); note(`Android asks: ${top()} ${String(which).slice(0, 200)}`);
+    await tap(/^کاشی$/); await sleep(800); await tap(/^(always|set as default)$/i);
+    check('one answer to Android\'s own question makes it that', await within(async () => (await ask('about', null, BOX, token, 40)).home === true, 20), top() + (await screen()).text);
+    check('and nothing is asked any more', await within(async () => top().startsWith(PKG) && (await screen()).text.includes('کنترل با گوشی'), 15) && (await state()).start === 'nothing', (await screen()).text); shot('is-home');
+    const out2 = await ask('setup', { what: 'leave' }); check('the way out is still there', out2.status === 200 && await until(() => top().startsWith(SELF), 10), JSON.stringify(out2) + top());
+    sh('input keyevent HOME'); await sleep(3500); check('and Home stays out there', top().startsWith(SELF), top());
+    await ask('key', { key: 'home' }); check('until Kashi is opened again', await until(() => top().startsWith(PKG), 10), top()); quiet(() => adb('uninstall', SELF));
+  }
 })().catch((e) => { check('the run finished', false, e.stack); shot('stopped'); })
   .finally(() => {
     // the live TV is brought down once on purpose: what its process of that moment left is not counted

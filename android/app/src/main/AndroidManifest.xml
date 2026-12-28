@@ -72,6 +72,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Never opened: while it is on, there is one home screen more, and by that Android forgets that another one was
+             chosen "always" and asks again (AndroidBox.chooseHome). -->
+        <activity-alias
+            android:name=".OneMoreHome"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".HomeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".ControlService"
             android:exported="false"
@@ -102,10 +116,15 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/lent_files" />
         </provider>
 
+        <!-- Not LOCKED_BOOT_COMPLETED: Kashi's settings cannot be read before a box is unlocked. One with no lock does that
+             by itself, moments before the first of these, and shows no home screen until then. The last two come from boxes
+             that only sleep when they are switched off. -->
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
     </application>

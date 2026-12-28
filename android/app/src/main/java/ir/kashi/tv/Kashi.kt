@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -47,6 +48,24 @@ object Kashi {
      * Not kept: after a power cut the TV is grandmother's again.
      */
     @Volatile var left = false
+    /** Something else was opened with Kashi since the box was started: somebody is there. */
+    @Volatile var used = false
+
+    /** The box was started, or Kashi updated: [by] tells so, at this moment of [SystemClock.elapsedRealtime]. [quick]: it had only slept. */
+    class Start(val by: String, val at: Long, val quick: Boolean)
+    val start = MutableStateFlow<Start?>(null)
+
+    fun told(by: String) {
+        val now = SystemClock.elapsedRealtime(); val before = start.value
+        if (before != null && now - before.at < 120_000) return              // some boxes say it in two ways
+        // the boxes that send one of these after a real start too have only just started this process
+        val quick = by in BootReceiver.QUICK && now - Process.getStartElapsedRealtime() > 120_000
+        if (quick) { left = false; used = false }
+        start.value = Start(by, now, quick)
+    }
+
+    /** Why the question about the home screen led nowhere; null: it did not. */
+    val homeTrouble = MutableStateFlow<String?>(null)
 
     /** Back to the tiles, from whatever of ours is on the screen. */
     fun toTiles(parts: Parts) = onMain {
@@ -86,8 +105,16 @@ object Kashi {
             get() = prefs.getLong("lookedForNew", 0)
             set(v) { prefs.edit().putLong("lookedForNew", v).apply() }
 
-        val clock = BoxClock(prefs.getString("clock", null), { prefs.edit().putString("clock", it).apply() },
-            Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0), SystemClock::elapsedRealtime)
+        /** Kashi's own screen was the one on the TV: after an update of Kashi it is to be there again. */
+        var inFront: Boolean
+            get() = prefs.getBoolean("inFront", false)
+            set(v) { if (v != inFront) prefs.edit().putBoolean("inFront", v).apply() }
+
+        private val boot = Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        // Android counts a start only when it is over, with Kashi long there as the home screen; the kernel's name for it is there from its beginning
+        val starts = Starts(prefs.getString("start", null), { prefs.edit().putString("start", it).apply() },
+            runCatching { File("/proc/sys/kernel/random/boot_id").readText().trim() }.getOrDefault("$boot"), SystemClock::elapsedRealtime)
+        val clock = BoxClock(prefs.getString("clock", null), { prefs.edit().putString("clock", it).apply() }, boot, SystemClock::elapsedRealtime)
         val news = NewVersion(prefs.getLong("updateLater", 0), { prefs.edit().putLong("updateLater", it).commit() }, clock::ms, SystemClock::elapsedRealtime)
         val pairing = Pairing(prefs.getString("devices", null), { prefs.edit().putString("devices", it).apply() }, clock::ms)
         val reminders = Reminders(prefs.getString("reminders", null)) { prefs.edit().putString("reminders", it).apply() }

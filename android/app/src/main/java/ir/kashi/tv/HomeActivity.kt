@@ -1,6 +1,8 @@
 package ir.kashi.tv
 
 import android.Manifest
+import android.app.role.RoleManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,7 +13,9 @@ import android.icu.util.ULocale
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -104,15 +108,29 @@ class HomeActivity : ComponentActivity() {
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == RESULT_OK) Kashi.of(this).box.vpn(true)
     }
+    /** How often this screen came to the front: what is missing is looked for each time. */
+    private val turn = mutableIntStateOf(0)
+    /** The home screen is to be asked for as soon as this one has the keys. */
+    private var askSoon = false
+    /** Android's own question for it was refused: the next press takes the other way. */
+    private var refused = false
+    /** Since when something else has the keys. */
+    private var away = 0L
+    private val role = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        refused = r.resultCode != RESULT_OK
+        // after two refusals, and on some boxes always, Android says no by itself and shows nothing
+        if (refused && SystemClock.elapsedRealtime() - away < 1_000) chooseHome()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val parts = Kashi.of(this)
         ControlService.start(this)
-        setContent { Home(parts) }
+        setContent { Home(parts, turn.intValue) }
         came(intent)
         askVpn(intent)
         askFiles(intent)
+        askHome(intent)
     }
 
     /** Somebody went out: Home leads past this screen then, and only opening Kashi itself ends that. */
@@ -130,12 +148,28 @@ class HomeActivity : ComponentActivity() {
         came(intent)
         askVpn(intent)
         askFiles(intent)
+        askHome(intent)
     }
 
-    override fun onResume() { super.onResume(); live = this }
+    override fun onStart() { super.onStart(); shown = true }
+    override fun onResume() {
+        super.onResume(); live = this; turn.intValue++
+        Kashi.of(this).run {
+            inFront = true
+            starts.came(intent.getStringExtra(BY)?.takeIf { it in WAYS } ?: if (intent.hasCategory(Intent.CATEGORY_HOME)) "home" else "hand")
+        }
+    }
     override fun onPause() { if (live === this) live = null; super.onPause() }
     /** Another app is on the TV now, or the TV is off: the film waits where it is. */
-    override fun onStop() { Kashi.of(this).cinema.player.close(); super.onStop() }
+    override fun onStop() {
+        shown = false
+        Kashi.of(this).run { cinema.player.close(); if (getSystemService(PowerManager::class.java).isInteractive) inFront = false }
+        super.onStop()
+    }
+    override fun onWindowFocusChanged(on: Boolean) {
+        super.onWindowFocusChanged(on)
+        if (!on) away = SystemClock.elapsedRealtime() else if (askSoon) { askSoon = false; askHome() }
+    }
 
     private fun askVpn(i: Intent?) {
         if (i?.getBooleanExtra(ASK_VPN, false) != true) return
@@ -143,6 +177,26 @@ class HomeActivity : ComponentActivity() {
         val ask = VpnService.prepare(this) ?: return
         runCatching { consent.launch(ask) }          // a few boxes ship without this dialog
     }
+
+    private fun askHome(i: Intent?) {
+        if (i?.getBooleanExtra(ASK_HOME, false) != true) return
+        i.removeExtra(ASK_HOME)
+        Kashi.left = false
+        Kashi.of(this).starts.ask()
+        if (hasWindowFocus()) askHome() else askSoon = true
+    }
+
+    /** One press for the home screen: Android's small question from Android 10 on, and "which home?" before it. */
+    fun askHome() {
+        Kashi.homeTrouble.value = null
+        away = Long.MAX_VALUE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !refused) {
+            val m = getSystemService(RoleManager::class.java)
+            if (m != null && m.isRoleAvailable(RoleManager.ROLE_HOME) && !m.isRoleHeld(RoleManager.ROLE_HOME) && runCatching { role.launch(m.createRequestRoleIntent(RoleManager.ROLE_HOME)) }.isSuccess) return
+        }
+        chooseHome()
+    }
+    private fun chooseHome() { Kashi.homeTrouble.value = Kashi.of(this).box.chooseHome(this) }
 
     /** Up to Android 10; later ones ask it on a page of their settings (AndroidBox). */
     private fun askFiles(i: Intent?) {
@@ -177,8 +231,16 @@ class HomeActivity : ComponentActivity() {
     companion object {
         const val ASK_VPN = "askVpn"
         const val ASK_FILES = "askFiles"
+        const val ASK_HOME = "askHome"
+        /** By which of the [WAYS] this screen was opened, for [Starts]. */
+        const val BY = "by"
+        private val WAYS = setOf("keys", "over", "free", "home", "adb")
+        fun intent(ctx: Context, way: String) = Intent(ctx, HomeActivity::class.java).putExtra(BY, way)
         /** The screen while it is the one showing. */
         @Volatile var live: HomeActivity? = null
+            private set
+        /** It can be seen, also under a small window of somebody else's. */
+        @Volatile var shown = false
             private set
     }
 }
@@ -206,7 +268,7 @@ internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else 
         style = TextStyle(fontFamily = VAZIR, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Medium,
             lineHeight = (size * 1.5f).sp, textAlign = if (center) TextAlign.Center else TextAlign.Start))
 
-@Composable private fun Home(parts: Kashi.Parts) {
+@Composable private fun Home(parts: Kashi.Parts, turn: Int) {
     val saved by Kashi.tiles.collectAsState()
     val apps by Kashi.apps.collectAsState()
     val tiles = remember(saved, apps) { Tile.there(saved, apps) }
@@ -226,8 +288,12 @@ internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else 
     var aside by remember(own) { mutableStateOf(false) }
     fun notNow() { if (going) aside = true else parts.box.updateLater() }
     val update = if (going) !aside else newer.isNotEmpty()
+    // looked for again while it is asked for: it may be given on another page, or by a phone
+    val wish by produceState(HomeKeeper.Wish.NOTHING, turn) { do { value = withContext(Dispatchers.IO) { parts.box.wish() }; delay(2_000) } while (value != HomeKeeper.Wish.NOTHING && !parts.starts.answered.value) }
+    val answered by parts.starts.answered.collectAsState()
+    val homeless = wish != HomeKeeper.Wish.NOTHING && !answered
     var trouble by remember { mutableStateOf<String?>(null) }
-    val screen = LocalContext.current as ComponentActivity
+    val screen = LocalContext.current as HomeActivity
     fun seen() {
         val m = Kashi.message.value ?: return
         parts.box.seen(m)
@@ -256,11 +322,14 @@ internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else 
                 films != null -> films?.let { FilmsScreen(parts, it) }
                 allApps -> AppsScreen(parts.box, apps.orEmpty()) { cinema.showFilms() }
                 // in the tiles' own place only: over nothing else
+                homeless -> Scaled {
+                    HomeQuestion(wish, { if (wish == HomeKeeper.Wish.HOME) screen.askHome() else Kashi.homeTrouble.value = parts.box.askOver(screen) }, { parts.starts.answer() })
+                }
                 update -> Scaled { UpdateScreen(parts, newer, going, ::notNow) }
                 else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (update) notNow() } }
+            BackHandler { if (m != null) seen() else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (homeless) parts.starts.answer() else if (update) notNow() } }
         }
     }
 }

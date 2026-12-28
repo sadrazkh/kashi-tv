@@ -401,10 +401,20 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await set({ stuck: true, showing: null }); await I.press('#newerYes'); check('a yes: both say how it goes', await I.sees(`${asks} && document.getElementById('newerKeys').hidden && document.getElementById('newerText').textContent.includes('دانلود')`) && await T2.sees(`document.querySelector('.full')?.textContent.includes('دارد به‌روز می‌شود')`));
   await I.shot('newer-going.png', process.env.SHOTS); check('one that failed says why, and asks again', await I.sees(`!document.getElementById('newerKeys').hidden && document.getElementById('newerText').textContent.includes('دانلود نشد')`, 15), await says('newerText')); await set({ stuck: false }); await I.press('#newerNo');
 
+  // ---- what is missing for Kashi to be there after a start of the box
+  const needs = () => I.js(`document.getElementById('setup').textContent`); await I.js(`go('more')`);
+  await set({ showing: null, home: false, keys: false, start: 'over' }); await I.js(`refresh()`); check('a box that shows its own page after a start is told of, with what it needs', await I.sees(`document.getElementById('setup').textContent.includes('اجازه ندارد روی آن بیاید')`) && !(await needs()).includes('صفحه‌ی اصلی انتخاب'), await needs()); await I.js(`document.getElementById('setup').scrollIntoView()`); await I.shot('needs-over.png', process.env.SHOTS);
+  const give = (label) => I.js(`[...document.querySelectorAll('#setup button')].find((b) => b.textContent.includes('${label}')).click()`);
+  await give('دادن اجازه'); check('one press opens that on the TV', await until(async () => (await tv()).showing === 'اجازه‌ی آمدن روی بقیه‌ی برنامه‌ها'));
+  await I.js(`refresh()`); check('where it can be the home screen it asks for that', await I.sees(`document.getElementById('setup').textContent.includes('صفحه‌ی اصلی انتخاب کن')`) && !(await needs()).includes('اجازه ندارد'), await needs());
+  await give('انتخاب صفحه‌ی اصلی'); check('with one press, too', await until(async () => (await tv()).showing === 'کاشی صفحه‌ی اصلی این باکس باشد؟')); await I.js(`refresh()`); check('and then for nothing of it', await I.sees(`!document.getElementById('setup').textContent.includes('وقتی باکس روشن می‌شود')`), await needs());
+  await set({ showing: null, keys: true });
+
   // ---- which box this is, to be sent to whoever looks for a fault
   await I.js(`go('more'); document.getElementById('about').open = true`); check('the box is told about', await I.sees(`document.querySelectorAll('#aboutList dt').length > 15 && !document.getElementById('aboutCopy').disabled`)); await I.js(`document.getElementById('about').scrollIntoView()`); await I.shot('about.png', process.env.SHOTS);
   await I.js(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.copied = t; } } })`); await I.press('#aboutCopy'); await I.sees('window.copied'); const report = await I.js('window.copied');
   check('its report has the versions, the box and the way in', ['X96 Max', '0.4.0', '1.50.0', 'ADB', 'وصل با'].every((x) => report.includes(x)), report);
+  check('and how its last start went', ['21 ثانیه بعد از روشن شدن، BOOT_COMPLETED', '24 ثانیه بعد از روشن شدن، با اجازه‌ی آمدن', 'com.google.android.tvlauncher (جلوتر'].every((x) => report.includes(x)), report);
   check('and nothing that is this home\'s own', !/https?:|\d+\.\d+\.\d+\.\d+|[0-9a-f]{16}|[\u2066\u2069]/.test(report) && !report.includes(await I.js('token')) && !report.includes((await I.js('state.name')) || '\0'), report);
   await I.js(`document.getElementById('about').open = false; document.getElementById('versions').open = true; document.getElementById('versions').scrollIntoView()`); await I.shot('versions.png', process.env.SHOTS); await T2.close();
 

@@ -410,14 +410,16 @@ function drawMore() {
   $('autoRow').hidden = !('autoUpdate' in state); $('autoUpdate').setAttribute('aria-checked', String(!!state.autoUpdate));
   if (!v.config && drawnSetup === '') $('vpnMore').open = true;
   drawAway(); drawClock(); drawWifiState(); drawNews();
-  const now = [state.home, state.keys, state.realKeys, state.screen, state.fast, state.volume.fixed].join();
+  const now = [state.home, state.start, state.keys, state.realKeys, state.screen, state.fast, state.volume.fixed].join();
   if (now === drawnSetup) return;
   drawnSetup = now;
   const needs = [];
   if (autoUndone()) needs.push(el('div', { className: 'need' },
     el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش \u2068Developer options\u2069، «\u2068USB debugging\u2069» را روشن کن (اگر «\u2068Network debugging\u2069» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون روان روی گوشی می‌آید.' }),
     el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) { await refresh(); if ($('wifi').open) lookForWifi(); } } })));
-  if (!state.home) needs.push(need('تا بعد از هر روشن شدن همین صفحه بیاید، «کاشی» را به‌عنوان صفحه‌ی اصلی انتخاب کن.', 'انتخاب صفحه‌ی اصلی روی تلویزیون', 'home'));
+  const start = state.start || (state.home ? '' : 'home');                    // an older box does not say what is missing
+  if (start === 'home') needs.push(need('هنوز وقتی باکس روشن می‌شود، صفحه‌ی خودش می‌آید. دکمه را بزن و روی تلویزیون «کاشی» را به‌عنوان صفحه‌ی اصلی انتخاب کن.', 'انتخاب صفحه‌ی اصلی روی تلویزیون', 'home'));
+  if (start === 'over') needs.push(need('هنوز وقتی باکس روشن می‌شود، صفحه‌ی خودش می‌آید و کاشی اجازه ندارد روی آن بیاید. دکمه را بزن و روی تلویزیون «کاشی» را روشن کن.', 'دادن اجازه روی تلویزیون', 'over'));
   if (!state.keys) needs.push(need('برای کار کردن دکمه‌ها داخل یوتیوب و بقیه‌ی برنامه‌ها، یک بار «دکمه‌های کاشی» را روی تلویزیون روشن کن.', 'باز کردن تنظیمات روی تلویزیون', 'keys'));
   if (!state.realKeys) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'اندروید این باکس ' + state.android + ' است. تا «تنظیم خودکار» انجام نشود، جهت‌نما در بعضی برنامه‌ها، مثل یوتیوب تلویزیون، کار نمی‌کند.' })));
   if (state.volume.fixed) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'صدای این باکس ثابت است. صدا با کنترل خود تلویزیون کم و زیاد می‌شود.' })));
@@ -496,6 +498,18 @@ function drawNews() {
   if (!u) $('autoText').textContent = 'کاشی خودش شب‌ها به‌روز شود';          // a box from before 0.8 asks nobody
   $('about').hidden = !u;
 }
+const WAYS = { home: 'صفحه‌ی اصلی است', keys: 'با «دکمه‌های کاشی»', over: 'با اجازه‌ی آمدن روی برنامه‌ها', free: 'خودش', adb: 'از راه ADB', hand: 'کسی بازش کرد', open: 'از قبل باز بود' };
+/** How the box's last start went, and whose home screen may have been in the way. Older boxes do not tell. */
+function startLines({ start: s, homes }) {
+  if (!s) return [];
+  const after = (ms) => (ms < 12e4 ? `${tag(Math.round(ms / 1e3))} ثانیه` : `${tag(Math.round(ms / 6e4))} دقیقه`) + ' بعد از روشن شدن';
+  return [
+    ['صفحه‌ی اصلی دیگر', homes.map((h) => tag(h.pkg) + (h.above ? ' (جلوتر از بقیه)' : '')).join('، ') || 'ندارد'],
+    ['خبر روشن شدن', s.by ? `${after(s.told)}، ${tag(s.by)}` : 'به کاشی نرسید'],
+    ['کاشی آمد', s.way ? `${after(s.came)}، ${WAYS[s.way] || s.way}` : 'نه'],
+    ...(s.covered ? [['صفحه‌ی دیگری رویش آمد', `${tag(s.covered)} بار`]] : [])
+  ];
+}
 /** What «کپی گزارش» copies, too: line by line as it is seen. */
 function aboutLines(a) {
   const gb = (n) => tag((n / 1e9).toFixed(1) + ' GB'), yes = (b) => (b ? 'بله' : 'نه'), hours = a.up / 36e5;
@@ -512,6 +526,7 @@ function aboutLines(a) {
     ['ADB (تنظیم خودکار)', { up: 'وصل', known: 'انجام شده، الان وصل نیست', none: 'انجام نشده' }[a.adb] || a.adb],
     ['دکمه‌های کاشی', a.keys ? 'روشن' : 'خاموش'],
     ['صفحه‌ی اصلی است', yes(a.home)],
+    ...startLines(a),
     ['روی برنامه‌های دیگر می‌آید', yes(a.over)],
     ['فایل‌ها را می‌بیند', yes(a.files)],
     ['برنامه نصب می‌کند', yes(a.installs)],

@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.net.wifi.WifiManager
@@ -31,10 +32,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Always on: the phones' web server, the relay's line, the reminders, and the VPN brought back after a power cut (VpnKeeper). */
+/** Always on: the phones' web server, the relay's line, the reminders, and after a power cut the VPN (VpnKeeper) and Kashi's own screen (HomeKeeper) brought back. */
 class ControlService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var web: WebServer? = null
+    private val quick = BootReceiver()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -42,6 +44,9 @@ class ControlService : Service() {
         super.onCreate()
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, 41, notification(), type)
+        // from Android 8 on most of what is sent to all does not get to a receiver that is only in the manifest
+        ContextCompat.registerReceiver(this, quick, IntentFilter().apply { for (a in BootReceiver.QUICK) addAction(a) }, ContextCompat.RECEIVER_EXPORTED)
+        scope.launch(Dispatchers.IO) { keepHome() }
         scope.launch { serve() }
         scope.launch { keepVpn() }
         scope.launch(Dispatchers.IO) { keepAway() }
@@ -59,6 +64,7 @@ class ControlService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        unregisterReceiver(quick)
         web?.stop()
         super.onDestroy()
     }
@@ -70,6 +76,32 @@ class ControlService : Service() {
             try { w.start(30_000, false); web = w } catch (e: Exception) {
                 Log.w(TAG, "port ${Kashi.PORT}: ${e.message}")
                 delay(5_000)
+            }
+        }
+    }
+
+    /** Kashi's own screen after each start of the box, and after an update if it was there before. */
+    private suspend fun keepHome() {
+        val parts = Kashi.of(this)
+        var last: Kashi.Start? = null
+        while (true) {
+            val start = Kashi.start.first { it != null && it !== last } ?: continue
+            last = start
+            val updated = start.by == Intent.ACTION_MY_PACKAGE_REPLACED
+            if (updated && !parts.inFront) continue
+            if (!updated) {
+                parts.starts.told(start.by, start.at, start.quick)
+                if (HomeActivity.live != null) parts.starts.came("open")
+            }
+            val keeper = HomeKeeper()
+            while (true) {
+                try {
+                    val step = keeper.next(parts.box.seen(SystemClock.elapsedRealtime() - start.at))
+                    if (!updated) parts.starts.covered(keeper.covered)
+                    if (step == HomeKeeper.Step.DONE) break
+                    if (step == HomeKeeper.Step.COME) parts.box.toFront()?.let { Log.i(TAG, "home: $it") }
+                } catch (e: Exception) { Log.w(TAG, "home", e) }
+                delay(1_000)
             }
         }
     }
@@ -207,9 +239,17 @@ class ControlService : Service() {
     }
 }
 
-/** After a restart and after an update of Kashi. As the home screen it is started anyway; this is for before it is. */
+/** After a start of the box and after an update of Kashi. As the home screen it is started anyway; this is for where it is not. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) ControlService.start(ctx)
+        val what = intent.action ?: return
+        if (what != Intent.ACTION_BOOT_COMPLETED && what != Intent.ACTION_MY_PACKAGE_REPLACED && what !in QUICK) return
+        Kashi.told(what)
+        runCatching { ControlService.start(ctx) }.onFailure { Log.w("Kashi", what, it) }
+    }
+
+    companion object {
+        /** From a box that only slept: the names some makers gave it. */
+        val QUICK = setOf("android.intent.action.QUICKBOOT_POWERON", "com.htc.intent.action.QUICKBOOT_POWERON")
     }
 }
