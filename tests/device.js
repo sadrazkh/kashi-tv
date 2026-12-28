@@ -1,13 +1,14 @@
 'use strict';
 // The real app on a real Android (CI: an Android TV emulator), driven as a phone would:
-//   node tests/device.js <apk> [folder for screenshots] [android/standin's APK]
+//   node tests/device.js <apk> [folder for screenshots] [android/standin's APK] [1 or 2: one half alone]
+// Both halves begin with a new box that is set up; CI gives each an emulator of its own, so that they run beside each other.
 // adb must see exactly one device. The runner is 10.0.2.2 to an emulator: the VPN's far end (a small
 // SOCKS server) and the relay of another city run here.
 const { execFile, execFileSync } = require('child_process');
 const fs = require('fs'), net = require('net'), path = require('path'), http = require('http'), os = require('os');
 const { Worker } = require('worker_threads');
 const { browser } = require('./chrome.js'), { qr } = require('./qr.js');
-const [apk, shots = 'shots', standin] = process.argv.slice(2);
+const [apk, shots = 'shots', standin, PART = ''] = process.argv.slice(2);
 fs.mkdirSync(shots, { recursive: true });
 const PKG = 'ir.kashi.tv', LIVE = 'ir.kashi.live', KEYS = `${PKG}/${PKG}.RemoteKeys`;
 const BOX = 'http://127.0.0.1:18765';          // through adb
@@ -21,13 +22,13 @@ const shLater = (c) => new Promise((r) => execFile('adb', ['shell', c], { timeou
 const quiet = (f) => { try { return f(); } catch (e) { return ''; } };
 const note = (text) => { keep('      ' + text); return console.log(`${text}\n::notice title=Android ${sdk}::${text}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const sdk = Number(sh('getprop ro.build.version.sdk'));
+const sdk = Number(sh('getprop ro.build.version.sdk')), NAME = PART ? `${sdk}-${PART}` : String(sdk);
 let failed = 0, n = 0;
 const began = Date.now(), results = [];
 /** Written as it goes: a run that is stopped tells how far it came, and when. */
-const keep = (line) => { results.push(`${line}   [${Math.round((Date.now() - began) / 1000)} s]`); fs.writeFileSync(path.join(shots, `${sdk}-result.txt`), results.join('\n') + '\n'); };
+const keep = (line) => { results.push(`${line}   [${Math.round((Date.now() - began) / 1000)} s]`); fs.writeFileSync(path.join(shots, `${NAME}-result.txt`), results.join('\n') + '\n'); };
 const check = (what, ok, more = '') => { keep(`${ok ? 'pass' : 'FAIL'}  ${what}${ok ? '' : '  ' + more}`); console.log(`${ok ? 'pass' : 'FAIL'}  ${what}${ok ? '' : '  ' + String(more).slice(0, 600)}`); if (!ok) { failed++; console.log(`::error title=Android ${sdk}::${what} ${String(more).slice(0, 600).replace(/\n/g, ' ')}`); } return ok; };
-const shot = (name) => quiet(() => fs.writeFileSync(path.join(shots, `${sdk}-${String(++n).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })));
+const shot = (name) => quiet(() => fs.writeFileSync(path.join(shots, `${NAME}-${String(++n).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })));
 /** The same by the clock: [until] looks so and so often, which takes long where each look does. */
 async function within(f, seconds) { const end = Date.now() + seconds * 1000; for (;;) { try { const v = await f(); if (v) return v; } catch (e) { } if (Date.now() > end) return null; await sleep(500); } }
 async function until(f, seconds = 20) { for (let i = 0; i < seconds * 2; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(500); } return null; }
@@ -330,7 +331,7 @@ const socks = net.createServer((c) => {
     return setUp;
   };
   const quick = await setUpAll(LAN);
-  fs.writeFileSync(path.join(shots, `${sdk}-log-0.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I')));
+  fs.writeFileSync(path.join(shots, `${NAME}-log-0.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I')));
   note(`the quick way: ${quick.status === 200 ? 'worked' : quick.error}, ${asked ? 'asked on the TV' : 'no question on the TV'}`);
   check('one "Allow" gives every permission', quick.status === 200, JSON.stringify(quick) + ' ' + quiet(() => sh('getprop service.adb.tcp.port; getprop ro.adb.secure; logcat -d -s ShellKeys').replace(/\n/g, ' ')));
   // the last permission comes ten seconds later, and Android 11 restarts the app for it
@@ -343,6 +344,12 @@ const socks = net.createServer((c) => {
   }
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
   check('and nothing is missing any more', await within(async () => (await state()).access === 0, 20), JSON.stringify(await access()));
+  // Android keeps a changed setting in memory for up to two seconds, and this restart is as sudden as a power cut
+  const restart = async () => { quiet(() => sh('appops write-settings')); await sleep(2500); adb('reboot'); await sleep(5000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240); forward(); };
+  const launcher = (await ask('about', null, BOX, token, 40)).homes.find((h) => h.above).pkg;
+  const itsOwnHome = () => { const home = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').match(new RegExp(launcher.replace(/\./g, '\\.') + '/[\\w.$]+'))?.[0]; note(`the box's own: ${home} ${quiet(() => sh('cmd package set-home-activity ' + home))}`); };
+
+  if (PART !== '2') {
   if (standin) {
     const other = () => sh(`dumpsys activity services ${SELF}`).includes('.Tunnel');
     sh(`appops set ${SELF} ACTIVATE_VPN allow`); sh(`am start -n '${SELF}/.Tunnel$On'`); const came = await until(other, 10); await cover(app.pkg);
@@ -439,7 +446,7 @@ const socks = net.createServer((c) => {
     let { r, next } = await still();
     const jpeg = Buffer.from(r.jpeg || '', 'base64'), size = jpeg.length > 100 && jpegSize(jpeg);
     check('the phone gets the TV\'s picture', size && Math.abs(size[0] / size[1] - 16 / 9) < 0.02, JSON.stringify({ ...r, jpeg: jpeg.length, size }));
-    if (size) fs.writeFileSync(path.join(shots, `${sdk}-phone.jpg`), jpeg);
+    if (size) fs.writeFileSync(path.join(shots, `${NAME}-phone.jpg`), jpeg);
     const alone = [];
     for (const [name, how] of [['as an older phone app asks for it', look], ['as the phones do', lookRaw]]) {
       const times = []; next.catch(() => {}); ({ r, next } = await still(how));
@@ -766,14 +773,11 @@ const socks = net.createServer((c) => {
   check('it is installed, and nothing is asked', alone, JSON.stringify((await state().catch(() => ({}))).install) + ' ' + quiet(() => sh('logcat -d -s Installer ShellKeys').slice(-400)));
   check('and Kashi is back by itself', await until(async () => (await state()).status === 200, 60));
   check('with its VPN', await until(async () => (await state()).vpn.state === 'connected', 60), JSON.stringify((await state()).vpn));
-  fs.writeFileSync(path.join(shots, `${sdk}-log-1.txt`), quiet(() => adb('logcat', '-d', '-t', '6000', '*:I')));
+  fs.writeFileSync(path.join(shots, `${NAME}-log-1.txt`), quiet(() => adb('logcat', '-d', '-t', '6000', '*:I')));
 
   // ---- a power cut, on a box whose own launcher is the home screen; only the key service may open Kashi
   check('a phone can switch themes', (await ask('theme', { theme: 8 })).status === 200);
-  // Android keeps a changed setting in memory for up to two seconds, and this restart is as sudden as a power cut
-  const restart = async () => { quiet(() => sh('appops write-settings')); await sleep(2500); adb('reboot'); await sleep(5000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240); forward(); };
-  const launcher = about.homes.find((h) => h.above).pkg, itsHome = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').match(new RegExp(launcher.replace(/\./g, '\\.') + '/[\\w.$]+'))?.[0];
-  note(`the box's own: ${itsHome} ${quiet(() => sh('cmd package set-home-activity ' + itsHome))}`); if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
+  itsOwnHome(); if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
   // two of its permissions are gone, as some boxes lose them. Kashi does not touch that while it runs, and what is off for a minute it forgets (AccessTest): this one is quicker
   await keyService(false); if (hears) sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); await sleep(25000);
   check('what is turned off while it runs stays off', !await may('keys') && !await may('now'), JSON.stringify(await access()));
@@ -792,12 +796,19 @@ const socks = net.createServer((c) => {
   check('the relay comes back by itself', await until(async () => (await ask('state', null, outside)).status === 200, 60));
   if (byLine) {
     // an emulator that has started again may keep its network card from this runner, which is not the box's doing
-    const reach = await until(async () => (await fetch(LAN + '/', { signal: AbortSignal.timeout(3000) })).ok, 8);
+    const reach = await within(async () => (await fetch(LAN + '/', { signal: AbortSignal.timeout(3000) })).ok, 8);
     let ms = null; for (let i = 0; i < 3 && typeof ms !== 'number'; i++) ms = await openLine(print);
     const now = (await state()).app; check('its certificate is the same', now.here?.endsWith(print), JSON.stringify(now));
     if (reach) check('the app finds it again', typeof ms === 'number', ms); else note('after the restart its network card cannot be reached from here; the line: ' + ms);
   }
   await sleep(1500); shot('after-restart');
+  }
+
+  if (PART !== '1') {
+  // ---- a restart that takes the box's own ADB away, and one of the permissions with it
+  if (hears) { await sleep(22000); sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); }       // seen by Kashi as given, and then gone
+  itsOwnHome(); await restart();
+  check('set up and started again, the box answers and its keys work', await until(async () => (await state()).keys, 120) && await until(() => top().startsWith(PKG), 60), top());
 
   // ---- its Wi-Fi: set by a phone, gone back to by itself, and the first one of a box that is on nothing
   // Android 9 and 11 are on a Wi-Fi here and on no cable; Android 14 is on a cable that nobody can pull out, so what comes without one is not seen there
@@ -819,7 +830,7 @@ const socks = net.createServer((c) => {
     quiet(() => adb('tcpip', '5555')); await sleep(3000); quiet(() => adb('wait-for-device')); forward(); adb('reverse', 'tcp:5555', 'tcp:5555');
     await until(async () => (await state()).status === 200);
     // the one that cannot write its key down asks again after each start, and waits for the answer only while a person sets it up
-    if (forgets) { const again = await setUpAll(BOX); if (again.status !== 200) fs.writeFileSync(path.join(shots, `${sdk}-log-2.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I'))); note(`set up again: ${again.status} ${again.error || ''}, ${asked ? 'asked on the TV' : 'no question on the TV'}`); await sleep(12000); await allowLine(60); }
+    if (forgets) { const again = await setUpAll(BOX); if (again.status !== 200) fs.writeFileSync(path.join(shots, `${NAME}-log-2.txt`), quiet(() => adb('logcat', '-d', '-t', '4000', '*:I'))); note(`set up again: ${again.status} ${again.error || ''}, ${asked ? 'asked on the TV' : 'no question on the TV'}`); await sleep(12000); await allowLine(60); }
     check('its own ADB line is back', await within(async () => (await state()).realKeys, 40), quiet(() => sh('logcat -d -s ShellKeys').slice(-300)));
   }
   if (hears) check('what others play may be known again, too', await within(() => may('now'), 60), JSON.stringify(await access()) + quiet(() => sh('logcat -d -s Access ShellKeys').slice(-300)));
@@ -893,9 +904,10 @@ const socks = net.createServer((c) => {
     sh('input keyevent HOME'); await sleep(3500); check('and Home stays out there', top().startsWith(SELF), top());
     await ask('key', { key: 'home' }); check('until Kashi is opened again', await until(() => top().startsWith(PKG), 10), top()); quiet(() => adb('uninstall', SELF));
   }
+  }
 })().catch((e) => { check('the run finished', false, e.stack); shot('stopped'); })
   .finally(() => {
     // the live TV is brought down once on purpose: what its process of that moment left is not counted
     const all = quiet(() => adb('logcat', '-b', 'crash', '-d')).split('\n').filter((l) => /AndroidRuntime|libc|DEBUG/.test(l)), pid = (l) => l.trim().split(/\s+/)[2], ours = new Set(all.filter((l) => l.includes('shell-induced crash')).map(pid)), crash = all.filter((l) => !ours.has(pid(l))).join('\n');
     check('nothing of ours crashed', !crash.includes(PKG), crash.slice(crash.indexOf(PKG) - 200));
-    fs.writeFileSync(path.join(shots, `${sdk}-log.txt`), quiet(() => adb('logcat', '-d', '-t', '3000'))); chrome?.close(); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0); });
+    fs.writeFileSync(path.join(shots, `${NAME}-log.txt`), quiet(() => adb('logcat', '-d', '-t', '3000'))); chrome?.close(); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0); });
