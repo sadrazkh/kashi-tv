@@ -322,6 +322,7 @@ function drawJob(j) {
 /** The phone would sleep in the middle of it; a page on plain http is not given this. */
 let fileLock = null;
 const travels = () => sends.length > 0 || (!!brought && !brought.blob), carries = () => travels() || !!brought;
+UNSAVED.push(carries);
 const stayUp = () => navigator.wakeLock?.request('screen').then((l) => { fileLock?.release(); if (travels()) fileLock = l; else l.release(); }).catch(() => {});
 const letSleep = () => { if (!travels()) { fileLock?.release().catch(() => {}); fileLock = null; } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && travels()) stayUp(); });

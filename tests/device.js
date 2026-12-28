@@ -911,6 +911,44 @@ const socks = (port) => net.createServer((c) => {
     if (reach) check('the app finds it again', typeof ms === 'number', ms); else note('after the restart its network card cannot be reached from here; the line: ' + ms);
   }
   await sleep(1500); shot('after-restart');
+
+  // ---- the backup: by one of another box this one becomes that, and by its own it is itself again
+  {
+    const crypto = require('crypto'), { lock, unlock, pack, unpack } = require('../sim/backup.js'), OTHERS = '0123456789012345', tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-backup-'));
+    const hour = String((new Date().getUTCHours() + 9) % 24).padStart(2, '0'); await ask('reminders', { reminders: [{ text: 'قرص صبح', time: hour + ':44' }] });
+    const whole = async () => { const s = await state(); return JSON.stringify([s.theme, s.tiles.map((t) => [t.kind, t.label, t.target]), (await ask('reminders')).reminders.map((r) => [r.text, r.time]), ((await ask('vpn/servers')).servers || []).map((x) => x.name).sort(), (await ask('vpn')).chosen?.name, s.away.url]); };
+    const names = async () => ((await ask('devices')).devices || []).map((d) => d.name).join(), ours = () => sh('ps -A -o PID,NAME').split('\n').filter((l) => l.trim().split(/\s+/)[1]?.startsWith(PKG)).map((l) => l.trim().split(/\s+/)[0]);
+    const was = await whole(), phones = await names();
+    const t0 = Date.now(), made = await ask('backup/make', { photos: false }, BOX, token, 90); check('a backup is made', made.status === 200 && /^kashi-14\d\d-\d\d-\d\d\.kashi$/.test(made.name) && /^\d{16}$/.test(made.code) && made.size > 1000, JSON.stringify({ ...made, code: '' })); note(`the backup: ${made.size} bytes in ${Date.now() - t0} ms`);
+    let own = Buffer.alloc(0); while (own.length < made.size) { const r = await fetch(`${BOX}/api/backup/take?at=${own.length}`, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(20000) }), b = Buffer.from(await r.arrayBuffer()); if (r.status !== 200 || !b.length) break; own = Buffer.concat([own, b]); }
+    const { what, files } = unpack(unlock(made.code, own)), secret = what.prefs.kashi.secret[1];
+    check('it is locked, and opens by its code', own.length === made.size && !own.includes('prefs') && files.some(([name]) => name === 'link.pem'), `${own.length} of ${made.size}`);
+    check('no Wi-Fi and no ADB key is in it', !what.prefs.wifi && files.every(([name]) => /^(link\.pem|playlist-v1\.db)$/.test(name)), Object.keys(what.prefs).join() + ' ' + files.map(([name]) => name).join()); note('in it: ' + Object.keys(what.prefs).sort().join(', '));
+
+    // another box's: a certificate and a name at the relay of its own, and nobody's phone
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '3650', '-subj', '/CN=kashi', '-keyout', path.join(tmp, 'key'), '-out', path.join(tmp, 'cert')], { stdio: 'ignore' });
+    const cert = fs.readFileSync(path.join(tmp, 'cert')), print2 = new crypto.X509Certificate(cert).fingerprint256.replace(/:/g, '').toLowerCase(), secret2 = crypto.randomBytes(32).toString('hex');
+    const kashi2 = { ...what.prefs.kashi, theme: ['i', '2'], secret: ['s', secret2], tiles: ['s', '[]'], reminders: ['s', '[]'], devices: ['s', '[]'] };
+    const theirs = lock(OTHERS, pack({ ...what, prefs: { ...what.prefs, kashi: kashi2 } }, files.map(([name, b]) => [name, name === 'link.pem' ? Buffer.concat([cert, fs.readFileSync(path.join(tmp, 'key'))]) : b]))); fs.rmSync(tmp, { recursive: true, force: true });
+    const bring = async (file, as) => { const n = await ask('backup/new', { size: file.length }, BOX, as); for (let at = 0; n.status === 200 && at < file.length; at += 200000) { const p = await ask('backup/piece?at=' + at, file.subarray(at, at + 200000), BOX, as); if (p.status !== 200) return p; } return n; };
+    /** Puts it in place of everything; [what the box said to it, whether it came back]. */
+    const become = async (as) => { const before = ours(), said = await ask('backup/restore', {}, BOX, as), t = Date.now(); await sleep(8000); const up = await until(async () => (await ask('state', null, BOX, as)).status === 200, 90); note(`the box was back after ${Date.now() - t} ms`); return [said, up && !ours().some((p) => before.includes(p))]; };
+    check('it comes to the box', (await bring(theirs, token)).status === 200); const t1 = Date.now(), wrong = await ask('backup/open', { code: '1111 1111 1111 1111' }, BOX, token, 60); check('a wrong code opens nothing', wrong.status === 409 && /این کد به این فایل نمی‌خورد/.test(wrong.error), JSON.stringify(wrong)); note(`one code is tried in ${Date.now() - t1} ms`);
+    const seen = await ask('backup/open', { code: '۰۱۲۳ ۴۵۶۷ ۸۹۰۱ ۲۳۴۵' }, BOX, token, 60); check('by its code it says what is in it, and changes nothing', seen.status === 200 && seen.print === print2 && seen.phones.length === 0 && seen.tiles === 0 && await whole() === was, JSON.stringify({ ...seen, away: '' }));
+    const [said, up] = await become(token); check('it takes the place of everything, and every process of Kashi is a new one', said.status === 200 && said.print === print2 && up, JSON.stringify(said));
+    const s2 = await until(async () => { const s = await state(); return s.app?.here && s; }, 20) || await state(); check('it is the other box now', s2.theme === 2 && s2.app?.here?.endsWith(print2) && s2.away.url !== JSON.parse(was).pop() && !(await ask('reminders')).reminders.length, JSON.stringify([s2.theme, s2.app?.here?.endsWith(print2)]));
+    check('the phone that asked is in, though that box did not know it', await names() === 'صدرا', await names()); check('Kashi is in front by itself', await until(() => top().startsWith(PKG), 60), top()); shot('another-box');
+
+    // and back, asked for by a phone that is not in it
+    const { code: invited } = await ask('invite', {}), late = await ask('pair', { code: invited, name: 'تازه' }, BOX, '');
+    check('its own comes to it', late.status === 200 && (await bring(own, late.token)).status === 200); const seen2 = await ask('backup/open', { code: made.code }, BOX, late.token, 60); check('and is the one it made', seen2.print === print && seen2.phones.join() === phones && seen2.tiles === JSON.parse(was)[1].length && seen2.servers === JSON.parse(was)[3].length && seen2.reminders === 1, JSON.stringify({ ...seen2, away: '' }));
+    const [said2, up2] = await become(late.token); check('by it the box is itself again', said2.print === print && up2 && await within(async () => await whole() === was, 30), `${JSON.stringify(said2)} ${(await whole()).slice(0, 300)}`);
+    check('its phones are in without a scan, and the one that asked', (await state()).status === 200 && await names() === phones + ',تازه', await names()); check('Kashi is in front again', await until(() => top().startsWith(PKG), 60), top());
+    check('and its VPN is up', await until(async () => (await state()).vpn.state === 'connected', 120), JSON.stringify((await state()).vpn)); check('and it is at the relay by its old name', await until(async () => (await ask('state', null, outside)).status === 200, 60));
+    if (byLine) { const ms = await within(async () => { const m = await openLine(print); return typeof m === 'number' && m; }, 40), reach = await within(async () => (await fetch(LAN + '/', { signal: AbortSignal.timeout(3000) })).ok, 8); if (reach) check('the app finds it by its old certificate', ms, String(ms)); else note('its network card cannot be reached from here; the line: ' + ms); }
+    const log = quiet(() => adb('logcat', '-b', 'main,system,crash', '-d')), told = { code: made.code, 'code in fours': made.code.replace(/(\d{4})(?=\d)/g, '$1 '), "another box's code": OTHERS, secret, "another box's secret": secret2, 'a phone\'s key': token, 'the relay\'s key': RELAY_KEY, 'a certificate\'s key': 'PRIVATE KEY' };
+    const leaks = Object.keys(told).filter((k) => log.includes(told[k])); check('no code and no key is in the log', log.length > 1000 && !leaks.length, leaks.join() || 'the log is empty'); shot('itself-again');
+  }
   }
 
   if (PART !== '1') {

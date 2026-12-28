@@ -33,7 +33,7 @@ class Away(private val api: Api, private val secret: String, private val line: (
     private val hands = Executors.newFixedThreadPool(8)
 
     /** The address the phones open. */
-    fun address(p: Place) = "${p.url}/b/${idOf(secret)}/"
+    fun address(p: Place) = address(p.url, secret)
 
     /** Null when the relay is one and takes the key. */
     fun check(p: Place): String? = try {
@@ -92,6 +92,7 @@ class Away(private val api: Api, private val secret: String, private val line: (
         private val NOTHING = "{}".toByteArray()
         private val JSON = mapOf("Content-Type" to "application/json")
 
+        fun address(url: String, secret: String) = "$url/b/${idOf(secret)}/"
         fun idOf(secret: String) = MessageDigest.getInstance("SHA-256").digest(secret.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
 
         /** The phones' keys travel through it: never in the clear, but on the home network itself. */

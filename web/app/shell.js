@@ -161,12 +161,13 @@ $('lostTvs').onclick = () => go('own');
 let noWay = false;
 way.lost = (lost) => {
   noWay = lost; if (!lost) $('code').value = '';                      // its key is good: what the square said is of no more use
-  if (!token || !$('scan').hidden || !$('tvs').hidden) return;       // the hand is on something else
+  if (!token || !$('scan').hidden || !$('tvs').hidden || (lost && stillTurns())) return;       // the hand is on something else
   if (lost) { if ($('lost').hidden) drawLost(); $('lostWhy').textContent = whyLost(); }
   else if (!$('lost').hidden) { ownScreen(null); $('app').hidden = false; }
 };
 /** What may be in the way, as far as a phone can tell. */
 function whyLost() {
+  if (turning) return 'تلویزیون دارد با پشتیبان از نو بالا می‌آید. یکی دو دقیقه صبر کن.';
   if (state?.install === 'دارد نصب می‌شود') return 'تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.';
   if (!navigator.onLine) return 'این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.';
   if (way.off) return 'باکس خاموش است یا اینترنت ندارد.';
@@ -209,7 +210,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then((r) => {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
-      if (fresh && !onItsWay()) location.reload();             // before the hand is on it, not under it; nor in the middle of a film it sends
+      if (fresh && !unsaved()) location.reload();             // before the hand is on it, not under it; nor in the middle of a film it sends
       else if (Date.now() - asked > 3.6e6) { asked = Date.now(); r.update().catch(() => {}); }
     });
   }, () => {});

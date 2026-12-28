@@ -27,6 +27,10 @@ window.way = new class {
   #print;
   /** A TV this phone has no key to yet: kept only once there is one. */
   #fresh = null;
+  /** How often the open one was looked for by each way while it may be either of two, see next(). */
+  #looked = { home: 0, far: 0, relay: 0 };
+  /** When it became another one. */
+  #turned = 0;
 
   constructor() {
     if (!localStorage.getItem('kashi-tvs')) {
@@ -100,6 +104,24 @@ window.way = new class {
   }
   rename(print, name) { if (this.#fresh?.print === print) this.#fresh.name = name; else this.#change(print, { name }); }
   remove(print) { const k = this.#kept(); k.tvs = k.tvs.filter((b) => b.print !== print); this.#keep(k); if (print === this.#print) this.open(k.tvs[0]?.print || null); }
+  /**
+   * The open TV is about to be another one by a backup (backup.js), known by [print] and with [away] at its relay; with null, it
+   * is not after all. Until it is seen as that, or becomes() is told, it is looked for as both in turn: also when this page is
+   * closed meanwhile.
+   */
+  next(print, away = '') { this.#change(this.#print, { next: print ? { print, away } : undefined }); }
+  /** It is that one now. Did the phone know it before, by that print, the two are one again: with the name it had, and the key that is sure to fit. */
+  becomes() {
+    const k = this.#kept(), mine = k.tvs.find((b) => b.print === this.#print), { print, away } = mine?.next || {};
+    if (!print) return;
+    const old = k.tvs.find((b) => b !== mine && b.print === print);
+    Object.assign(mine, { print, away, next: undefined }, old && { name: old.name, ips: [...new Set([...mine.ips, ...old.ips])] });
+    if (old) { k.tvs = k.tvs.filter((b) => b !== mine); k.tvs[k.tvs.indexOf(old)] = mine; }
+    k.open = this.#print = print; this.#keep(k); this.#turned = Date.now(); this.line?.close(); this.#anew();
+  }
+  /** The open TV as it is to be looked for now by this [way], and whether that is as the one it is to become. */
+  #as(way) { const b = this.box, n = b.next && this.#looked[way]++ % 2; return [n ? { ...b, ...b.next } : b, !!n]; }
+
   /** What a new TV is called, until it is given a name. */
   #name() {
     const names = this.tvs.map((b) => b.name); if (!names.length) return 'تلویزیون';
@@ -138,11 +160,12 @@ window.way = new class {
 
   #dial() {
     if (this.#opening) return this.#opening;
-    const { ips, print } = this.box, name = `kashi-${print.slice(0, 8)}.local`, here = this.#here.signal;
+    const [{ ips, print }, next] = this.#as('home'), name = `kashi-${print.slice(0, 8)}.local`, here = this.#here.signal;
     // a phone's first line of the day may take long: each request gives up sooner, and the next one finds this still going on
     const mine = this.#opening = Line.open({ hosts: this.#taken ? [name] : [...ips, name], port: 8766, print }, 15, here)
       .then((l) => {
         if (here.aborted) { l.close(); throw new Error('another TV now'); }
+        if (next) this.becomes();
         const was = this.line?.up && this.line;
         if (was && !was.far) { l.close(); return was; }
         if (was) setTimeout(() => was.close(), 20000);         // home again, with something still on its way there
@@ -150,7 +173,8 @@ window.way = new class {
       })
       .catch((e) => {
         // the modem gave this one's address to another of the family's TVs: the next time by its name alone
-        if (this.#opening === mine) this.#taken = e.message === 'another box';
+        // but one that is just becoming another one is still there for a moment as what it was
+        if (this.#opening === mine) this.#taken = e.message === 'another box' && !this.box?.next && Date.now() - this.#turned > 120000;
         throw e;
       })
       .finally(() => { if (this.#opening === mine) { this.#opening = null; this.#tryAt = Date.now() + 10000; } });
@@ -160,11 +184,12 @@ window.way = new class {
   /** The line from afar. */
   #reach() {
     if (this.#reaching) return this.#reaching;
-    const { away: relay, print } = this.box, here = this.#here.signal;
+    const [{ away: relay, print }, next] = this.#as('far'), here = this.#here.signal;
     this.#reachWait = Date.now() + 3500;
     const mine = this.#reaching = Line.open({ relay, print }, 12, here)
       .then((l) => {
         if (here.aborted) { l.close(); throw new Error('another TV now'); }
+        if (next) this.becomes();
         if (this.line?.up) { l.close(); return this.line; }
         l.far = true; this.line = l; this.away = true; this.off = false; this.#homeAt = Date.now() + 60000; return l;
       })
@@ -191,14 +216,14 @@ window.way = new class {
       await Promise.race([home, far, new Promise((r) => setTimeout(r, Math.max(0, this.#reachWait - Date.now())))]);
       line = this.line?.up ? this.line : null; here.throwIfAborted(); opts.signal?.throwIfAborted();
     }
-    if (!line) return this.#byRelay(relay, path, opts, here);
+    if (!line) { const [as, next] = this.#as('relay'); if (!as.away) throw new Error('no relay'); return this.#byRelay(as.away, path, opts, here, next); }
     if (line.far && path === 'state' && Date.now() >= this.#homeAt) { this.#homeAt = Date.now() + 60000; this.#dial().catch(() => {}); }
     // this one is asked every moment and answered at once: no answer is a dead line
     const timer = path === 'state' && setTimeout(() => line.close(), line.far ? 8000 : 3000);
     try { return await line.call('api/' + path, opts); } finally { clearTimeout(timer); }
   }
 
-  async #byRelay(relay, path, opts, here) {
+  async #byRelay(relay, path, opts, here, next) {
     const ctl = new AbortController(), stop = () => ctl.abort(), ends = [here, opts.signal], tells = path === 'state' || path === 'pair';
     this.away = true;
     for (const s of ends) s?.addEventListener('abort', stop);
@@ -207,6 +232,7 @@ window.way = new class {
       const r = await fetch(relay + 'api/' + path, { ...opts, signal: ctl.signal }), body = await r.blob();
       // the relay's own word, not the box's: there is no way to the TV
       if (tells && r.status >= 502) { this.off = r.status > 502; throw new Error('the box is not there'); }
+      if (next && r.ok) this.becomes();
       return new Response(body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
     } finally { for (const s of ends) s?.removeEventListener('abort', stop); }
   }

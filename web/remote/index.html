@@ -561,6 +561,69 @@
   </main>
 
   <main id="backupPage" class="screen page" hidden>
+    <p id="backupSorry" class="need" role="alert" hidden></p>
+    <section data-step="none">
+      <h2>پشتیبان تازه</h2>
+      <p class="hint">هر چه این باکس یادش است در یک فایل قفل‌شده روی گوشی‌ات می‌ماند. اگر باکس خراب یا عوض شد، باکس تازه با همان فایل مثل قبلی می‌شود و گوشی‌ها بدون اسکن دوباره وصل‌اند.</p>
+      <p id="backupLast"></p>
+      <div id="backupPhotosRow" class="row" hidden><span id="backupPhotosText" class="words"><b>عکس‌ها هم باشند</b><small id="backupPhotosSize"></small></span><button id="backupPhotos" class="switch" role="switch" aria-labelledby="backupPhotosText"></button></div>
+      <button id="backupMake" class="main">پشتیبان بگیر</button>
+    </section>
+    <section data-step="none">
+      <h2>برگرداندن روی این باکس</h2>
+      <p class="hint">فایل پشتیبان و کدش را آماده کن. اول می‌بینی داخلش چیست، بعد می‌پرسد.</p>
+      <button id="backupPick" class="small">انتخاب فایل</button>
+      <input id="backupFiles" type="file" aria-label="فایل پشتیبان" hidden>
+    </section>
+    <section data-step="work">
+      <h2 id="workTitle"></h2>
+      <p id="workSaid" role="status"></p>
+      <i id="workMeter" class="meter"><i></i></i>
+      <button id="workStop" class="quiet">نمی‌خواهم</button>
+    </section>
+    <section data-step="made">
+      <h2>پشتیبان آماده است</h2>
+      <p>این کد را بیرون از این گوشی نگه دار، مثلاً روی کاغذ. فایل بدون آن باز نمی‌شود، و کد دیگر هیچ‌وقت نشان داده نمی‌شود.</p>
+      <div id="backupCode" dir="ltr"></div>
+      <button id="backupCopy" class="small">کپی کد</button>
+      <button id="backupSave" class="main">ذخیره در گوشی</button>
+      <p id="backupWhere" class="hint" role="status"></p>
+      <button id="backupDone" class="small">تمام شد</button>
+    </section>
+    <form data-step="picked" id="backupForm" novalidate>
+      <h2>کد این پشتیبان</h2>
+      <p id="backupFile"></p>
+      <input id="backupTyped" dir="ltr" inputmode="numeric" autocomplete="off" aria-label="کد شانزده رقمی" placeholder="۰۰۰۰ ۰۰۰۰ ۰۰۰۰ ۰۰۰۰">
+      <p class="hint">همان شانزده رقمی که موقع ساختن پشتیبان نشان داده شد.</p>
+      <button class="main">بازش کن</button>
+      <button id="backupOther" class="small" type="button">فایل دیگر</button>
+      <button id="backupLeave" class="quiet" type="button">نمی‌خواهم</button>
+    </form>
+    <section data-step="opened">
+      <h2>داخل این پشتیبان</h2>
+      <dl id="backupList"></dl>
+      <p id="backupMissing" class="need" hidden></p>
+      <div class="need">
+        <b>همین روی این باکس برگردد؟</b>
+        <p>تنظیمات خود این باکس پاک می‌شود و جایش این‌ها می‌آید. وای‌فایش همین می‌ماند.</p>
+        <p id="backupTwo">باکس قبلی را دیگر روشن نکن: هر دو یک اسم دارند و گوشی‌ها بینشان گم می‌شوند.</p>
+        <p id="backupFar">در این پشتیبان رله نیست. از راه دور دیگر به این باکس نمی‌رسی، تا کسی در خانه باشد.</p>
+        <button id="backupYes" class="main">بله، برگردان</button>
+        <button id="backupNo" class="small">نه</button>
+      </div>
+    </section>
+    <section data-step="turning">
+      <h2>تلویزیون دارد از نو بالا می‌آید</h2>
+      <p id="backupTurning" role="status"></p>
+    </section>
+    <section data-step="back">
+      <h2>تلویزیون برگشت</h2>
+      <p>این باکس حالا مثل همان قبلی است. گوشی‌هایی که برنامه‌ی کاشی را دارند خودشان وصل می‌شوند. گوشی‌ای که کاشی را در مرورگر باز می‌کرد، شاید یک بار اسکن بخواهد.</p>
+      <p id="backStill" class="need" hidden></p>
+      <p class="hint">اجازه‌های اندروید در پشتیبان نیست و روی هر باکس یک بار داده می‌شود.</p>
+      <button id="backAccess" class="main">دسترسی‌ها</button>
+      <button id="backDone" class="small">تمام شد</button>
+    </section>
   </main>
 
   <main id="aboutPage" class="screen page" hidden>
