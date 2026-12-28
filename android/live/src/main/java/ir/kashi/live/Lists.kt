@@ -17,8 +17,8 @@ internal class Lists(private val app: Context) {
     private val playlist by lazy { Playlist(app) }
     private val guide by lazy { Guide(app) }
 
-    /** What was on by the guide when [words] were looked for: kept, for the pages after it and for the channel chosen out of it. */
-    class Hits(val words: String, val scope: String, val all: List<Channel>)
+    /** What was on by the guide when [words] were looked for: kept, for the pages after it and for the channel chosen out of it. [what]: by the channel, the programme it was found for. */
+    class Hits(val words: String, val scope: String, val all: List<Channel>, val what: Map<String, Programme>)
     private var hits: Hits? = null
     fun hits(scope: String, words: String): Hits? = hits?.takeIf { it.words == words && it.scope == scope }
 
@@ -49,7 +49,7 @@ internal class Lists(private val app: Context) {
             }
             if (asked.liveOnly || asked.period != null || title) {
                 val old = if (from == 0 && !again) null else hits(scope, words)
-                val all = (old ?: Hits(words, scope, onAir(asked, scope)).also { hits = it }).all
+                val all = (old ?: onAir(words, asked, scope).also { hits = it }).all
                 if (title || all.isNotEmpty() || asked.period != null || asked.category != null || asked.terms.isEmpty()) return all.drop(from).take(n)
             }
         }
@@ -65,10 +65,13 @@ internal class Lists(private val app: Context) {
         }
     }
 
-    private fun onAir(asked: ProgrammeQuery, scope: String): List<Channel> = guide.discover(asked, System.currentTimeMillis()).asSequence()
-        .map { it.first }.distinct().mapNotNull(db::channel).filter { c ->
+    private fun onAir(words: String, asked: ProgrammeQuery, scope: String): Hits {
+        val what = LinkedHashMap<String, Programme>()
+        for ((id, p) in guide.discover(asked, System.currentTimeMillis())) if (id !in what) what[id] = p
+        return Hits(words, scope, what.keys.mapNotNull(db::channel).filter { c ->
             (asked.language == null || asked.language in c.langs.split(",")) && inScope(c, scope)
-        }.toList()
+        }, what)
+    }
 
     private fun inScope(c: Channel, scope: String) = when {
         scope.isEmpty() -> true
@@ -91,8 +94,9 @@ internal class Lists(private val app: Context) {
         val shown = rows.take(MANY)
         val keys = shown.associate { it.id to key(it.id) }
         val on = guide.nowNext(keys.values.filterNotNull())
+        val what = if (ids == null) hits(scope, words)?.what.orEmpty() else emptyMap()
         return JSONObject().put("more", rows.size > MANY)
-            .put("channels", JSONArray(shown.map { json(it, it.id in favourites, on[keys[it.id]].orEmpty()) }))
+            .put("channels", JSONArray(shown.map { json(it, it.id in favourites, on[keys[it.id]].orEmpty(), found = what[it.id]) }))
     }
 
     private var asked: Triple<String, Long, List<Programme>>? = null
@@ -153,9 +157,10 @@ internal class Lists(private val app: Context) {
 
         fun json(p: Programme): JSONObject = JSONObject().put("title", p.title).put("start", p.start).put("end", p.end)
 
-        fun json(c: Channel, favourite: Boolean, programmes: List<Programme>, now: Long = System.currentTimeMillis()): JSONObject = JSONObject()
+        fun json(c: Channel, favourite: Boolean, programmes: List<Programme>, now: Long = System.currentTimeMillis(), found: Programme? = null): JSONObject = JSONObject()
             .put("id", c.id).put("name", c.fa.ifBlank { c.name }).put("country", outward(c.country)).put("fav", favourite)
             .put("now", programmes.firstOrNull { now in it.start until it.end }?.let { json(it) } ?: JSONObject.NULL)
             .put("next", programmes.firstOrNull { it.start > now }?.let { json(it) } ?: JSONObject.NULL)
+            .put("found", found?.let { json(it) } ?: JSONObject.NULL)
     }
 }

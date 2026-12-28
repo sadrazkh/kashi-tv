@@ -14,6 +14,12 @@ const nowThere = () => Date.now() + ahead;
 /** The programme that runs now, by the TV's clock: what was told of a channel may be an hour old. */
 const running = (c) => [c.now, c.next].find((p) => p && p.start <= nowThere() && nowThere() < p.end) || null;
 
+/** «ساعت ۲۱:۰۰», «فردا ساعت ۲۱:۰۰», «جمعه ساعت ۲۱:۰۰»: by the TV's clock too. */
+function whenIs(ms) {
+  const day = (x) => Math.floor(there(x) / 864e5), n = day(ms) - day(nowThere());
+  return (n < 1 ? '' : n === 1 ? 'فردا ' : there(ms).toLocaleDateString('fa-IR', { weekday: 'long', timeZone: 'UTC' }) + ' ') + 'ساعت ' + hour(ms);
+}
+
 /* ---------- what is on now ---------- */
 /** The last word of live/now; null: it was not asked yet. */
 let air = null;
@@ -270,7 +276,9 @@ function strip(c, list) {
     const here = air?.channel?.id === c.id;
     if (here) c.fav = air.channel.fav;                   // it may have been chosen on the TV
     if (here !== top.hasAttribute('aria-current')) { if (here) top.setAttribute('aria-current', 'true'); else top.removeAttribute('aria-current'); }
-    sayIn(line, (here && saysNow()) || [here && 'روی تلویزیون', running(c)?.title].filter(Boolean).join(' · ') || land(c.country || '') || '\u00a0');
+    // found by the name of what it will show: that, and not what is on, is why it is here
+    const due = c.found?.start > nowThere() && whenIs(c.found.start) + ': ' + c.found.title;
+    sayIn(line, (here && saysNow()) || [here && 'روی تلویزیون', due || running(c)?.title].filter(Boolean).join(' · ') || land(c.country || '') || '\u00a0');
     if (star.getAttribute('aria-pressed') !== String(!!c.fav)) star.setAttribute('aria-pressed', String(!!c.fav));
   };
   tellHow();

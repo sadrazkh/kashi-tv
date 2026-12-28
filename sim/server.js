@@ -280,14 +280,17 @@ function programmes(c, n) {
   const long = [45, 30, 90, 60][c.i % 4] * 6e4, first = Math.floor(now() / long);
   return Array.from({ length: n }, (_, k) => ({ title: SHOWS[(first + k + c.i) % SHOWS.length], start: (first + k) * long, end: (first + k + 1) * long }));
 }
-const told = (c) => { const [on = null, next = null] = programmes(c, 2); return { id: c.id, name: c.name, country: c.country, fav: telly.favs.includes(c.id), now: on, next }; };
+const told = (c) => { const [on = null, next = null] = programmes(c, 2); return { id: c.id, name: c.name, country: c.country, fav: telly.favs.includes(c.id), now: on, next, found: c.found || null }; };
 const plain = (s) => s.toLowerCase().replace(/[\u200c\s]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک');
 /** Those of a group and of these words, in the TV's order; null: there is no such group. */
 function channelsOf(at, q) {
   if (typeof at !== 'string' || typeof q !== 'string' || !(at.startsWith('country:') || KINDS_OF_TV.some(([id]) => id === at))) return null;
   const pick = (ids) => ids.map((id) => CHANNELS.find((c) => c.id === id));
   const all = at === 'favorites' ? pick(telly.favs) : at === 'recent' ? pick(telly.seen) : at.startsWith('country:') ? CHANNELS.filter((c) => c.country === at.slice(8)) : CHANNELS.filter((c) => !at || c.is.includes(at));
-  return all.filter((c) => plain(c.name + c.id + (programmes(c, 1)[0]?.title || '')).includes(plain(q)));
+  const called = all.filter((c) => plain(c.name + c.id).includes(plain(q)));
+  if (called.length || plain(q).length < 3) return called;
+  // no channel is called that: those that show it, or will, the soonest first
+  return all.map((c) => ({ ...c, found: programmes(c, 9).find((p) => plain(p.title).includes(plain(q))) })).filter((c) => c.found).sort((a, b) => a.found.start - b.found.start);
 }
 function onAir() {
   if (inFront()) telly.runs = true; else telly.at = null;               // whoever leaves it leaves the channel

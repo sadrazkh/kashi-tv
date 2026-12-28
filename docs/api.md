@@ -58,7 +58,7 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | درخواست | بدنه |
 |---|---|
 | `GET /api/live/groups` | → `groups`: `[{id, label}]`، دسته‌های خود تلویزیون (اولی با `id` خالی: همه)، و `countries`: `["GB", "IR", …]` |
-| `GET /api/live/channels?in=&q=&from=0` | `in`: یک دسته، یا `country:GB`. `q`: همان که در جست‌وجوی تلویزیون می‌نویسند، با «اخبار الان» و مانندش → `channels` (تا ۳۰ تا)، `more`. ترتیب همان ترتیب تلویزیون است |
+| `GET /api/live/channels?in=&q=&from=0` | `in`: یک دسته، یا `country:GB`. `q`: همان که در جست‌وجوی تلویزیون می‌نویسند، با «اخبار الان» و مانندش → `channels` (تا ۳۰ تا)، `more`. اگر شبکه‌ای به این اسم نبود، آن‌هایی که برنامه‌ای به این اسم دارند؛ برنامه‌اش در `found` است (`{title, start, end}` یا `null`). ترتیب همان ترتیب تلویزیون است |
 | `GET /api/live/logo?id=` | PNG؛ ۴۰۴: ندارد، در تنظیمات کاشی لایو خاموش است، یا در چند ثانیه نیامد (دفعه‌ی بعد هست) |
 | `GET /api/live/programmes?id=` | → `programmes`: `[{title, start, end}]`، از برنامه‌ی الان، تا ۱۲ تا |
 | `GET /api/live/now` | → `open` (صفحه‌اش جلوی تلویزیون است)، `state`: `playing`، `loading`، `paused` یا `stopped`، `said` (آنچه روی تصویر نوشته)، `channel` یا `null`، `sources` و `source` (از ۱)، `recording`. اگر کاشی لایو روشن نیست برای این روشنش نمی‌کند: فقط `open`، `state` و `channel` |

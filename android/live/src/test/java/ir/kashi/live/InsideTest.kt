@@ -54,6 +54,8 @@ class InsideTest {
         assertEquals("Name a", none.getString("name")); assertEquals(JSONObject.NULL, none.get("now")); assertEquals(JSONObject.NULL, none.get("next"))
         // the guide has a gap
         val later = Lists.json(channel("a"), false, on, 50); assertTrue(later.isNull("now")); assertEquals("الف", later.getJSONObject("next").getString("title"))
+        // found by the name of what it will show
+        assertTrue(o.isNull("found")); assertEquals("پ", Lists.json(channel("a"), false, on, 150, on[2]).getJSONObject("found").getString("title"))
     }
 
     @Test fun aCountryIsWrittenBothWays() {
