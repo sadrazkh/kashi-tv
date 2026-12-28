@@ -25,7 +25,7 @@ async function ask(path, body, seconds = way.away ? 20 : 6, read = (r) => r.json
     });
   } finally { clearTimeout(timer); }
   if (res.status === 401) { if (asked === token) forget(); throw new Refused('این گوشی باید دوباره وصل شود'); }
-  if (!res.ok) { const o = await res.json(); throw Object.assign(new Refused(o.error), { tv: !!o.tv }); }      // [tv]: the TV itself can still do it (youtube.js)
+  if (!res.ok) { const o = await res.json(); throw Object.assign(new Refused(o.error), { tv: !!o.tv, gone: !!o.gone, status: res.status }); }      // [tv]: the TV itself can still do it (youtube.js); [gone]: the file sent before is no longer there (backup.js)
   return read(res);
 }
 
@@ -893,6 +893,8 @@ const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => lo
 const LEAVES = { keys: () => writing(false), netPage: () => leaveWifi() };
 /** What can lie over a page: the picture on the whole phone, and what now.js and the app (shell.js) add. */
 const OVER = { full: (on) => grow(on) }, lies = new Set();
+/** Besides a film on its way, what a page would lose if it were loaded anew: each says whether it has such a thing. */
+const UNSAVED = [], unsaved = () => onItsWay() || UNSAVED.some((f) => f());
 const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
 const rowOf = (page) => document.querySelector(`#more [data-page="${page}"]`);
 
@@ -961,7 +963,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherBackup();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
@@ -975,14 +977,14 @@ async function refresh() {
     if (asked !== token) return;                         // the answer of the box before this one
     if (revision !== themeRevision) next.theme = state.theme;
     // the box has a newer page than this one; what is on its way there goes first
-    if (!APP && state && state.version !== next.version && !onItsWay()) return location.reload();
+    if (!APP && state && state.version !== next.version && !unsaved()) return location.reload();
     state = next;
     misses = 0;
     if (newer()) readClock(sent);
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
-    sawTube();
+    sawTube(); sawBackup(sent);
     // who sent one waits for its «دیدم»
     if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();
