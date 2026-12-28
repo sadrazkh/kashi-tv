@@ -291,6 +291,7 @@
         <p id="noEntries" class="hint">این پوشه خالی است.</p>
         <ul id="entries"></ul>
       </div>
+      <button id="toFiles" class="quiet" hidden>مرتب کردن فایل‌ها</button>
       <button id="filmsTile" class="small">«فیلم‌ها» روی صفحه‌ی تلویزیون</button>
     </section>
   </main>
@@ -356,6 +357,37 @@
   </main>
 
   <main id="filesPage" class="screen page" hidden>
+    <div id="filesWork"></div>
+    <div id="filesRoot">
+      <div id="filesMay" class="need" hidden><p>برای دیدن فلش و حافظه‌ی باکس، تلویزیون یک اجازه می‌خواهد.</p><button id="filesAsk" class="small">اجازه گرفتن روی تلویزیون</button></div>
+      <div id="filesPlaces"></div>
+      <button id="binOpen" class="place" hidden><i class="drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg></i><span><b>سطل</b><small id="binHas"></small></span></button>
+    </div>
+    <div id="filesFolder" hidden>
+      <div id="crumbs" role="navigation" aria-label="کجا هستم"></div>
+      <p id="filesLocked" class="need" hidden>این اندروید نمی‌گذارد برنامه‌ها چیزی را روی فلش عوض کنند. از آن می‌توانی پخش کنی، در گوشی بگذاری یا به باکس کپی کنی. برای پاک کردن یا گذاشتن فایل، فلش را به کامپیوتر بزن.</p>
+      <div id="filesDo">
+        <button id="filesSend"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 16V8M8.5 11 12 7.5 15.5 11"/></svg>از گوشی بفرست</button>
+        <button id="filesNew" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2.5 3H19a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.500 13.500h5"/></svg>پوشه‌ی تازه</button>
+        <button id="filesPick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.500l2 2 3.500-4M3 16.500l2 2 3.500-4M12 6.500h9M12 17h9"/></svg>انتخاب چند تا</button>
+      </div>
+      <input id="filesIn" type="file" multiple hidden aria-label="فایل از این گوشی">
+      <form id="newFolder" class="line" novalidate hidden><label for="folderName">اسم پوشه‌ی تازه</label><input id="folderName" maxlength="80" dir="auto" enterkeyhint="done" autocomplete="off"><button>بساز</button><p id="folderSaid" class="hint" role="alert"></p></form>
+      <form id="seek" role="search">
+        <div class="field"><input id="seekFor" type="search" aria-label="اسم فایل یا پوشه" placeholder="پیدا کردن…" enterkeyhint="search" autocomplete="off"><button id="seekGo" type="button" aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="look" d="M17 17l5 5M18.500 10.500a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/><path class="wipe" d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <select id="filesSort" aria-label="به چه ترتیبی"><option value="name">به ترتیب اسم</option><option value="new">تازه‌ترین اول</option><option value="big">بزرگ‌ترین اول</option></select>
+      </form>
+      <p id="filesSaid" class="hint" role="status"></p>
+      <button id="filesAgain" class="small" hidden>دوباره</button>
+      <ul id="fileList"></ul>
+    </div>
+    <div id="filesBin" hidden>
+      <h2 id="binName" tabindex="-1">سطل</h2>
+      <p id="binSaid" class="hint" role="status"></p>
+      <ul id="binList"></ul>
+      <button id="binEmpty" class="small" hidden>خالی کردن سطل</button>
+    </div>
+    <div id="filesBar" hidden></div>
   </main>
 
   <main id="vpnPage" class="screen page" hidden>

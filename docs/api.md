@@ -153,7 +153,7 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 | `POST /api/films/play` | `id`، یا `place` و `path`، یا `url` (از همان‌جا پخش می‌شود و ذخیره نمی‌شود). `start: true`: از اول، نه از جایی که مانده. عکس را نشان می‌دهد و APK را نصب می‌کند |
 | `POST /api/player` | `do`: `play`، `pause`، `stop`، `seek` (`to`)، `by` (`ms`، منفی: عقب)، `sub` (`n`، ‎-1: بدون زیرنویس)، `sound` (`n`) |
 | `GET /api/files?place=&path=` | → `path`, `write`, `entries: [{name, title, path, dir, kind, size}]`. اجازه نبود: ۴۰۹، و `setup` با `files` آن را روی تلویزیون می‌پرسد |
-| `POST /api/files/remove` | `place`, `path`: فایل یا پوشه با همه‌ی محتوایش |
+| `POST /api/files/remove` | `place`, `path`: فایل یا پوشه با همه‌ی محتوایش. از `0.12.0` به سطل می‌رود |
 
 - `places`: `[{id, name, free, total, write, box}]`. اولی همیشه خود باکس است (`id: "box"`, `box: true`)، بقیه فلش‌ها. `free` جای واقعاً مانده برای فیلم است. `write: false`: از آن نمی‌شود پاک کرد و فیلم هم آن‌جا نمی‌رود.
 - `may`: کاشی اجازه‌ی دیدن فایل‌های دیگر (فلش و حافظه) را دارد. `films` به آن نیازی ندارد.
@@ -177,14 +177,14 @@ HTTP و JSON روی پورت `8765` از آدرس‌های شبکه‌ی خان�
 
 | درخواست | بدنه |
 |---|---|
-| `GET /api/files/list?place=&path=` | → `path`, `write`, `free`, `total`, `entries: [{name, path, dir, kind, size, at, n}]`. همه‌چیز همان‌طور که هست: پوشه‌ی یک فیلم هم پوشه است. `at`: آخرین تغییر، میلی‌ثانیه. `n`: چند چیز در پوشه است |
+| `GET /api/files/list?place=&path=` | → `path`, `write`, `free`, `total`, `entries: [{name, path, dir, kind, size, at, n}]`. همه‌چیز همان‌طور که هست: پوشه‌ی یک فیلم هم پوشه است. `at`: آخرین تغییر، میلی‌ثانیه. `n`: چند چیز در پوشه است؛ `null` برای فایل |
 | `GET /api/files/find?place=&q=` | تا ۱۵ ثانیه → `entries` مثل بالا، تا ۱۰۰ تا، و `more`: باز هم هست |
 | `POST /api/files/folder` | `place`, `path`, `name`: پوشه‌ی تازه در `path` |
-| `POST /api/files/name` | `place`, `path`, `name`: اسم تازه. روی چیز دیگری نمی‌نویسد |
-| `POST /api/files/move` | `place`, `paths`، به `to` (یک `place`) و پوشه‌ی `into`؛ `copy`: اولی هم بماند. جواب فوری است و `state.files.job` می‌گوید کجای کار است. یکی در هر زمان. هم‌نام باشد، اسم تازه می‌گیرد |
-| `POST /api/files/stop` | کار نیمه‌تمام را نگه می‌دارد؛ چیزی که کامل نرسیده پاک می‌شود و اصلش سر جایش است |
+| `POST /api/files/name` | `place`, `path`, `name`: اسم تازه. روی چیز دیگری نمی‌نویسد. چیزی که همین حالا روی تلویزیون پخش می‌شود اسم تازه نمی‌گیرد، جابه‌جا نمی‌شود و به سطل نمی‌رود: ۴۰۹ |
+| `POST /api/files/move` | `place`, `paths`، به `to` (یک `place`) و پوشه‌ی `into`؛ `copy`: اولی هم بماند. آنچه از اول نمی‌شود (جا نیست، همین حالا همان‌جاست، فلش فایل ۴ گیگ نمی‌گیرد) همان جواب است، تا ۴ ثانیه؛ بعد `state.files.job` می‌گوید کجای کار است. یکی در هر زمان. هم‌نام باشد، اسم تازه می‌گیرد |
+| `POST /api/files/stop` | کار نیمه‌تمام را نگه می‌دارد، یا کاری را که نشد (`said`) کنار می‌گذارد؛ چیزی که کامل نرسیده پاک می‌شود و اصلش سر جایش است |
 | `POST /api/files/throw` | `place`, `paths`: به سطل همان جا می‌رود، تا یک هفته |
-| `GET /api/files/bin` | → `bin: [{id, name, place, from, dir, size, at, until}]`، تازه‌ترین اول، از همه‌ی جاهایی که وصل‌اند |
+| `GET /api/files/bin` | → `bin: [{id, name, place, from, dir, size, at, until}]`، تازه‌ترین اول، از همه‌ی جاهایی که وصل‌اند. `size` صفر: معلوم نیست. `from`: مسیر قبلی‌اش |
 | `POST /api/files/back` | `ids`: برمی‌گردد همان جایی که بود |
 | `POST /api/files/empty` | `ids`، یا `all: true`: برای همیشه پاک می‌شود |
 | `POST /api/files/new` | `place`, `path`, `name`, `size` → `{id, got}`: هر فایلی از گوشی. نیمه‌کاره‌ی همان نام و اندازه از `got` ادامه پیدا می‌کند |

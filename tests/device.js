@@ -628,9 +628,34 @@ const socks = (port) => net.createServer((c) => {
     note(`the flash can be written to: ${flash?.write}`);
     if (flash?.write) {
       check('a file on it can be deleted', (await ask('files/remove', { place: uuid, path: 'note.txt' })).status === 200 && !(await ask('files?place=' + uuid)).entries.some((e) => e.name === 'note.txt'));
+      check('and is in its bin', (await ask('files/bin')).bin?.some((x) => x.name === 'note.txt' && x.place === uuid && x.from === 'note.txt'), JSON.stringify(await ask('files/bin')));
       const onIt = await send('On.Flash.mkv', FILM, { keep: 'never', place: uuid }); check('a film can be put on it', (await film(onIt.id)).place === uuid && (await film(onIt.id)).state === 'ready', JSON.stringify(onIt));
     }
+    // put in order from the phone, with the bytes compared: made, sent, named, over to the flash and back, away and back
+    const PAPER = require('crypto').randomBytes(3e6), put = (what, o) => ask('files/' + what, o), on = async (place, at = '') => (await ask(`files/list?place=${place}&path=${encodeURIComponent(at)}`)).entries?.map((e) => e.name) || [], over = () => until(async () => !(await state()).files?.job, 30);
+    const same = async (place, at) => { const all = []; for (let n = 0; ;) { const r = await fetch(`${BOX}/api/files/take?place=${place}&path=${encodeURIComponent(at)}&at=${n}`, { headers: { Authorization: 'Bearer ' + token } }), b = Buffer.from(await r.arrayBuffer()); if (r.status !== 200) return false; if (!b.length) return Buffer.concat(all).equals(PAPER); all.push(b); n += b.length; } };
+    const made = await put('folder', { place: 'box', path: '', name: 'کاغذها' }), sheet = await put('new', { place: 'box', path: 'کاغذها', name: 'a.pdf', size: PAPER.length });
+    for (let n = sheet.got, was = -1; n > was && n < PAPER.length;) { was = n; n = (await ask(`files/piece?id=${encodeURIComponent(sheet.id)}&at=${n}`, PAPER.subarray(n, n + 1e6))).got; }
+    check('any file comes from the phone, into a new folder', made.status === 200 && await same('box', 'کاغذها/a.pdf'), JSON.stringify([made, sheet, await on('box', 'کاغذها')]));
+    const named = await put('name', { place: 'box', path: 'کاغذها/a.pdf', name: 'قبض برق.pdf' }); check('it is given another name', named.status === 200 && (await on('box', 'کاغذها')).join() === 'قبض برق.pdf', JSON.stringify(named));
+    if (flash?.write) {
+      const there = await put('move', { place: 'box', paths: ['کاغذها'], to: uuid, into: 'Series' }); await over(); check('its folder goes to the flash, every byte of it', there.status === 200 && await same(uuid, 'Series/کاغذها/قبض برق.pdf') && !(await on('box')).includes('کاغذها'), JSON.stringify([there, (await state()).files, await on(uuid, 'Series')]));
+      const back = await put('move', { place: uuid, paths: ['Series/کاغذها'], to: 'box', into: '' }); await over(); check('and back', back.status === 200 && await same('box', 'کاغذها/قبض برق.pdf') && !(await on(uuid, 'Series')).includes('کاغذها'), JSON.stringify([back, (await state()).files, await on('box')]));
+    } else {
+      const no = await put('folder', { place: uuid, path: '', name: 'x' }), copy = await put('move', { place: uuid, paths: ['Series/S01E02.mkv'], to: 'box', into: 'کاغذها', copy: true }); await over();
+      check('where Android lets nothing be written on it, it says so, and what is on it can be copied', no.status === 409 && no.error.includes('اندروید') && copy.status === 200 && (await on('box', 'کاغذها')).includes('S01E02.mkv'), JSON.stringify([no, copy, await on('box', 'کاغذها')]));
+    }
+    const away = await put('throw', { place: 'box', paths: ['کاغذها'] }), bin = (await ask('files/bin')).bin || [], it = bin.find((x) => x.name === 'کاغذها');
+    check('thrown away it is in the bin, for a week', away.status === 200 && !(await on('box')).includes('کاغذها') && it?.from === 'کاغذها' && Math.abs(it.until - Date.now() - 7 * 864e5) < 36e5, JSON.stringify([away, bin]));
+    const again = await put('back', { ids: [it?.id] }); check('and comes back as it was', again.status === 200 && await same('box', 'کاغذها/قبض برق.pdf'), JSON.stringify(again));
+    await put('throw', { place: 'box', paths: ['کاغذها'] }); await put('empty', { all: true }); check('emptied, nothing of it is left, nor of the bin', await until(() => !sh('ls -a /sdcard').includes('.kashi'), 10), quiet(() => sh('ls -aR /sdcard/.kashi')));
+    // it is pulled out in the middle of the next one. Android may end Kashi for the files it had open there
+    if (flash?.write) { sh('dd if=/dev/zero of=/sdcard/Large.bin bs=1048576 count=160'); await put('move', { place: 'box', paths: ['Large.bin'], to: uuid, into: '' }); const half = await until(async () => { const j = (await state()).files?.job; return j?.done > 0 && j; }, 10); note('pulled out at ' + JSON.stringify(half)); }
     sh(`sm unmount ${vol}`); check('pulled out under a film, the film ends', await until(async () => !(await playing()), 15), JSON.stringify(await playing()));
+    if (flash?.write) {
+      const job = await until(async () => (await state()).files?.job?.said, 40); check('and a move to it says so, and has lost nothing', job?.includes('گم نشده') && Number(quiet(() => sh('stat -c %s /sdcard/Large.bin'))) === 160 * 1048576, JSON.stringify([job, (await state()).files, sh('ls -l /sdcard')]));
+      await put('stop', {}); check('that can be put away', (await state()).files.job === null); sh('rm -f /sdcard/Large.bin');
+    }
     quiet(() => sh('sm set-virtual-disk false'));
   }
   await ask('tiles', { tiles: [...(await state()).tiles, { kind: 'films', label: 'فیلم‌ها', target: 'films', color: 1 }] });
