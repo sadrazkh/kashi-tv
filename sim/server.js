@@ -24,6 +24,7 @@ const box = {
   start: '',                                               // what is missing for Kashi to be there after a start: home, over
   old: false,                                              // a box from before 0.3: no clock, no Wi-Fi, an owner, the picture in JSON
   noLive: false,                                           // a box whose live TV has no page on the phones yet
+  noYoutube: false,                                        // a box that only opens YouTube on the TV
   noNow: false,                                            // a box from before 0.10: neither what is on now, nor what is not allowed yet
   media: null, lag: 0,                                     // what another app plays, and how long it takes to do as it is told
   dev: process.env.FRESH !== '1', usb: process.env.FRESH !== '1', over: process.env.FRESH !== '1', sees: process.env.FRESH !== '1', installs: process.env.FRESH !== '1', stays: process.env.FRESH !== '1',
@@ -335,6 +336,79 @@ async function television(what, q, o) {
   return null;
 }
 
+/* ---------- YouTube ---------- */
+/** The key this pretend Google knows, and one of a project where the API is not switched on. */
+const TUBE_KEY = 'pretend-key-that-works', TUBE_OFF = 'pretend-key-with-no-api', HOUR = 36e5;
+/** The @name | the channel | its videos, the newest first; the numbers: hours ago, minutes long (0: live now). */
+const TUBERS = `mehri|آشپزخانه‌ی مهری|قورمه‌سبزی، همان‌طور که مادرم می‌پخت:3:24|ته‌دیگ سیب‌زمینی که نمی‌سوزد:52:9|شیرینی کشمشی در نیم ساعت:200:31|آش رشته برای بیست نفر:420:46|ترشی لیته، از خرید تا شیشه:900:18
+baghche|باغچه‌ی پدربزرگ|قلمه زدن شمعدانی:27:12|هرس گل محمدی پیش از زمستان:75:16|چرا برگ لیمو زرد می‌شود؟:260:8|گلخانه‌ی کوچک با پنجره‌ی کهنه:1500:22
+asrane|موسیقی عصرانه|کنسرت زنده از تالار فرهنگ:1:0|سه‌تار و باران، یک ساعت بی‌کلام:98:61|تصنیف‌های قدیمی، بخش دوم:310:44|تصنیف‌های قدیمی، بخش اول:480:41
+nader|سفر با نادر|پیاده در جنگل‌های گیلان:6:38|یک شب در کویر مصر:125:29|جاده‌ی چالوس بی‌ترافیک:700:52
+ghesse|قصه‌های شب|قصه‌ی خاله پیرزن:20:14|کدو قلقله‌زن:44:11|روباه و زاغ:69:7
+trains|Slow Trains of Europe|Night train to the Alps, cab view:15:185|Lisbon tram 28, end to end:8800:42
+shiraz|شیراز امروز، تازه‌های شهر و حال‌وهوای محله‌های قدیمی|گزارشی بلند از بازار وکیل، از سرای مشیر تا راسته‌ی فرش‌فروش‌ها، با همه‌ی مغازه‌دارهایی که آنجا مانده‌اند:9:33`.split('\n').map((l, i) => {
+  const [at, name, ...all] = l.split('|'), id = 'UC' + at.padEnd(22, '0');
+  return { id, at, name, videos: all.map((v, n) => { const [, title, ago, long] = /^(.*):(\d+):(\d+)$/.exec(v); return { id: (at + '-' + n).padEnd(11, '_'), title, by: name, channel: id, at: Date.now() - ago * HOUR, length: long * 6e4 + (long && (i * 7 + n * 13) % 60 * 1e3), live: long === '0' }; }) };
+});
+const tuber = (id) => TUBERS.find((c) => c.id === id), VIDEOS = TUBERS.flatMap((c) => c.videos);
+/** [had]: the channels were read before, as after a start; [out]: there is no way to YouTube; [spent]: no more searches today; [slow]: how long it takes. */
+const tube = { key: '', channels: ['mehri', 'baghche', 'asrane', 'nader'], seen: ['ghesse-0___', 'mehri-3____'], had: true, readAt: 0, busy: 0, failed: false, spent: false, out: false, slow: 300, searches: 0, played: [] };
+const mineOf = (c) => tube.channels.includes(c.at), noTube = (said, tv) => ({ status: 409, out: { error: said, ...(tv && { tv: true }) } });
+const NO_TUBE = 'تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.';
+/** What the box would not know without a key is not told. */
+const shown = (v) => (tube.key ? v : { ...v, length: 0, live: false });
+async function youtube(what, q, o) {
+  const id = o.id ?? q.get('id'), c = tuber(id), v = VIDEOS.find((x) => x.id === id), t = Date.now();
+  switch (what) {
+    case 'GET /api/youtube': {
+      if (tube.busy && t > tube.busy) { tube.busy = 0; tube.failed = tube.out; if (!tube.out) { tube.readAt = t; tube.had = true; } }
+      else if (!tube.busy && tube.channels.length && t - tube.readAt > 9e5 && t - (tube.tried || 0) > 1e4) { tube.busy = t + tube.slow; tube.tried = t; }
+      const mine = TUBERS.filter(mineOf);
+      return { status: 200, out: { key: !!tube.key, channels: mine.map(({ id, name }) => ({ id, name })), fresh: tube.had ? mine.flatMap((x) => x.videos).sort((a, b) => b.at - a.at).slice(0, 40).map(shown) : [], seen: tube.seen.map((x) => ({ ...shown(VIDEOS.find((y) => y.id === x)), live: false })), busy: !!tube.busy, failed: tube.failed } };
+    }
+    case 'GET /api/youtube/search': {
+      const words = (q.get('q') || '').trim(); if (!words) return refuse(400, 'چیزی ننوشته‌ای');
+      if (!tube.key) return noTube('کلید جست‌وجو هنوز گذاشته نشده', true);
+      tube.searches++; await later(tube.slow);
+      if (tube.out) return noTube(NO_TUBE);
+      if (tube.spent) return noTube('جست‌وجوهای امروز تمام شد. فردا دوباره می‌شود.', true);
+      const has = (s) => words.split(/\s+/).every((w) => plain(s).includes(plain(w)));
+      return { status: 200, out: { videos: VIDEOS.filter((x) => has(x.title + x.by)).slice(0, 25), channels: TUBERS.filter((x) => has(x.name + x.at)).map((x) => ({ id: x.id, name: x.name, mine: mineOf(x) })) } };
+    }
+    case 'GET /api/youtube/channel': await later(tube.slow); return tube.out ? noTube(NO_TUBE) : !c ? noTube('این کانال پیدا نشد') : { status: 200, out: { id, name: c.name, mine: mineOf(c), videos: c.videos.map(shown) } };
+    case 'GET /api/youtube/picture': {
+      if (!v || tube.out) return refuse(404, 'تصویر ندارد');
+      const n = VIDEOS.indexOf(v), hue = n * 47 % 360;
+      return { status: 200, type: 'image/svg+xml', raw: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="hsl(${hue} 60% 72%)"/><circle cx="${60 + n * 53 % 200}" cy="${50 + n * 17 % 40}" r="26" fill="#fff8e0"/><path d="M0 ${120 + n % 3 * 10}Q80 ${60 + n % 4 * 12} 160 120T320 100V180H0z" fill="hsl(${hue + 40} 45% 42%)"/><path d="M0 150Q110 ${110 + n % 5 * 8} 200 150T320 140V180H0z" fill="hsl(${hue + 70} 50% 28%)"/></svg>`) };
+    }
+    case 'POST /api/youtube/play': {
+      if (!v) return noTube('این ویدیو پیدا نشد');
+      await later(Math.min(tube.slow, 1000));
+      tube.seen = [v.id, ...tube.seen.filter((x) => x !== v.id)].slice(0, 20); tube.played.push(v.id); shelf.playing = null; box.message = null; box.showing = 'https://www.youtube.com/watch?v=' + v.id;
+      setTimeout(() => { if (box.showing?.endsWith(v.id)) box.media = { pkg: 'yt', title: v.title, by: v.by, state: 'playing', at: 0, length: v.length, can: v.live ? ['toggle'] : ['toggle', 'seek'] }; }, tube.slow);
+      return OK;
+    }
+    case 'POST /api/youtube/channels': {
+      if (o.url === undefined) { if (!c) return noTube('این کانال پیدا نشد'); tube.channels = tube.channels.filter((x) => x !== c.at).concat(o.on ? c.at : []); if (o.on) tube.readAt = tube.tried = 0; return { status: 200, out: { id, name: c.name } }; }
+      const u = String(o.url).trim(), of = u.startsWith('@') || /^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be)\//.test(u); await later(tube.slow);
+      if (!of) return noTube('این نه لینک یوتیوب است و نه نام یک کانال با @');
+      if (tube.out) return noTube(NO_TUBE);
+      const x = TUBERS.find((y) => u.includes(y.id) || u.endsWith('@' + y.at) || y.videos.some((z) => u.includes(z.id)));
+      if (!x) return noTube(/@eu$/.test(u) ? 'کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده، یا اول کلید جست‌وجو را بگذار.' : 'این کانال پیدا نشد');
+      if (!mineOf(x)) { tube.channels.push(x.at); tube.readAt = tube.tried = 0; } return { status: 200, out: { id: x.id, name: x.name } };
+    }
+    case 'POST /api/youtube/key': {
+      const key = String(o.key || '').trim(); if (!key) { tube.key = ''; return OK; }
+      await later(tube.slow);
+      if (tube.out) return noTube(NO_TUBE);
+      if (key === TUBE_OFF) return noTube('این کلید هنوز به یوتیوب راه ندارد. در کنسول گوگل «YouTube Data API v3» را روشن کن و چند دقیقه بعد دوباره بزن.', true);
+      if (key !== TUBE_KEY) return noTube('کلید جست‌وجو درست نیست. از کنسول گوگل کامل کپی‌اش کن و دوباره بگذار.', true);
+      tube.key = key; return OK;
+    }
+  }
+  return null;
+}
+
 /* ---------- what is on now, and what is allowed ---------- */
 const OURS = 'ir.kashi.tv', NONE_ASKED = new URLSearchParams();
 /** What another app plays goes on by itself; whoever leaves the app leaves it. */
@@ -447,7 +521,7 @@ async function api(method, url, token, o, body) {
   const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'update/later', 'about', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (box.old && !me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home'), ...(box.noLive ? {} : { live: 1 }), ...(box.noNow ? {} : { now: onNow(), access: access().filter((x) => !x.ok).length }) }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE || '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
+    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home'), ...(box.noLive ? {} : { live: 1 }), ...(box.noYoutube ? {} : { youtube: 1 }), ...(box.noNow ? {} : { now: onNow(), access: access().filter((x) => !x.ok).length }) }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE || '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${ID}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
     case 'GET /api/icon': { const i = icon(url.searchParams.get('pkg')); return i ? { status: 200, type: 'image/svg+xml', raw: i } : refuse(404, 'آیکون پیدا نشد'); }
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
@@ -510,6 +584,7 @@ async function api(method, url, token, o, body) {
   }
   if (!box.old && /^\/api\/(films|files|player)(\/|$)/.test(url.pathname)) { live(); return films(what, url.searchParams, o, body) || refuse(404, 'پیدا نشد'); }
   if (!box.old && !box.noLive && url.pathname.startsWith('/api/live/')) return await television(what, url.searchParams, o) || refuse(404, 'پیدا نشد');
+  if (!box.old && !box.noYoutube && /^\/api\/youtube(\/|$)/.test(url.pathname)) return await youtube(what, url.searchParams, o) || refuse(404, 'پیدا نشد');
   if (!box.old && !box.noNow) switch (what) {
     case 'POST /api/now': return steer(o);
     case 'GET /api/access': return { status: 200, out: { dev: !!box.dev, usb: !!box.usb, adb: box.setup ? 'up' : 'none', list: [...access(), ...(box.more || [])] } };
@@ -630,10 +705,10 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/sim/icon') return send(200, 'image/svg+xml', icon(url.searchParams.get('pkg')) || '');
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys', 'noLive', 'noNow', 'media', 'lag', 'dev', 'usb', 'over', 'sees', 'installs', 'stays', 'more', 'volume']) if (k in o) box[k] = o[k]; Object.assign(telly, o.live); if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys', 'noLive', 'noYoutube', 'noNow', 'media', 'lag', 'dev', 'usb', 'over', 'sees', 'installs', 'stays', 'more', 'volume']) if (k in o) box[k] = o[k]; Object.assign(telly, o.live); Object.assign(tube, o.youtube); if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
         if (o.clock) box.slow += Date.parse(wall().slice(0, 11) + o.clock + 'Z') - Date.parse(wall() + 'Z'); }                    // «07:45»: what it shows from now on
       const { code, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, version } = box;
-      return send(200, 'application/json', JSON.stringify({ version, news: asksNews() && { ...box.update, at: box.newsAt }, code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing, live: { ...telly, ...onAir() }, now: onNow(), access: access(), muted: box.muted }));
+      return send(200, 'application/json', JSON.stringify({ version, news: asksNews() && { ...box.update, at: box.newsAt }, code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing, live: { ...telly, ...onAir() }, youtube: tube, now: onNow(), access: access(), muted: box.muted }));
     }
     if (url.pathname.startsWith('/api/')) {
       // a line that breaks: once before the piece was taken, once when only the answer was still missing

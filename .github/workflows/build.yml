@@ -211,8 +211,13 @@ jobs:
         run: node --test tests/parts.js
       - name: The relay
         run: node --test relay/test.js
+      # both at once, each with a box and a Chrome of its own; one that fails does not keep the other from telling
       - name: The page
-        run: node tests/page.js
+        run: |
+          node tests/page-youtube.js > "$RUNNER_TEMP/youtube.txt" 2>&1 & youtube=$!
+          code=0; node tests/page.js || code=1
+          wait "$youtube" || code=1
+          cat "$RUNNER_TEMP/youtube.txt"; exit "$code"
       - name: Pack the relay
         run: |
           mkdir -p pack/kashi-relay out

@@ -11,7 +11,7 @@ const check = (what, ok, more = '') => { told.push(`${ok ? 'pass' : 'FAIL'}  ${w
 /** Starts it. [pictures]: the folder of shot(). The answer opens tabs. */
 async function browser(debug, pictures, ...flags) {
   if (!chrome) throw new Error('no Chrome here; name it in CHROME');
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-chrome-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), `kashi-chrome-${process.pid}-`));
   const child = spawn(chrome, ['--headless=new', '--no-sandbox', `--remote-debugging-port=${debug}`, `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', ...flags, 'about:blank'], { stdio: 'ignore' });
   const version = await until(() => fetch(`http://127.0.0.1:${debug}/json/version`).then((r) => r.json()), 20);
 
@@ -50,12 +50,14 @@ async function browser(debug, pictures, ...flags) {
   return { page, profile, name: 'Chrome ' + String(version?.Browser).replace(/\D*(\d+).*/, '$1'), close() { child.kill(); } };
 }
 
+/** Another test that runs beside this one: its Chrome still needs its folder. */
+const runs = (pid) => { try { return !!pid && Number(pid) !== process.pid && process.kill(Number(pid), 0); } catch { return false; } };
 /** Says how it went and ends. A run's log needs a sign-in to read; its annotations do not, but only ten of a step are kept. */
 function done(title, end) {
   const lines = failed ? told.filter((l) => l.startsWith('FAIL')) : [`${told.length} checks passed`];
   if (process.env.GITHUB_ACTIONS) console.log(`::${failed ? 'error' : 'notice'} title=${title}::${(process.env.TELL ? told : lines).join('\n').replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
   end(); console.log(failed ? `${failed} failed` : 'all passed');
   // Chrome is still letting go of its folder
-  setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-/.test(d) && Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* the next run's */ } process.exit(failed ? 1 : 0); }, 700);
+  setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-/.test(d) && !runs(/^kashi-chrome-(\d+)-/.exec(d)?.[1]) && Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* the next run's */ } process.exit(failed ? 1 : 0); }, 700);
 }
 module.exports = { browser, check, done, sleep, until };

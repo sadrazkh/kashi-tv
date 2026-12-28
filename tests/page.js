@@ -655,7 +655,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('the remote works from another city', await O.sees(`document.querySelectorAll('.tile').length === 4 && document.getElementById('status').hidden`, 12));
   check('a remote theme change syncs with the phone at home', await O.js("chooseTheme(6).then(() => state.theme === 6)") && await I.sees("state.theme === 6", 12));
   await O.js("chooseTheme(9)");
-  await O.press('.tile'); check('a tile opens its app from there', await until(async () => (await tv()).showing === 'YouTube'));
+  await O.press('#tiles .tile:nth-child(2)'); check('a tile opens its app from there', await until(async () => (await tv()).showing === 'فیلیمو'));
   check('every app is listed there too', await O.sees(`document.querySelectorAll('#allApps button').length > 3`));
   await O.js(`go('keys')`); check('the TV\'s picture goes that far', await O.sees(`!document.getElementById('live').hidden && document.getElementById('live').dataset.drawn > 0`, 12));
   await O.js(`go('films')`); check('a film cannot be sent by the relay alone, and it says why', await O.sees(`document.querySelectorAll('#filmList li').length > 3 && $('filmFromPhone').hidden && !$('sendNot').hidden`)); await O.shot('films-relay.png', process.env.SHOTS);
