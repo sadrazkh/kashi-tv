@@ -120,7 +120,7 @@ function tileButton(tile, i, theme, focus) {
 }
 let last = '';
 function draw(s) {
-  const now = JSON.stringify({ ...s, films: 0, playing: 0 }); if (now === last) return; last = now;
+  const now = JSON.stringify({ ...s, films: 0, playing: 0, live: 0 }); if (now === last) return; last = now;
   const wall = new Date(s.wall + 'Z'), time = wall.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const theme = s.theme ?? 9;
   const layout = [1, 6, 9].includes(theme) ? 'cards' : [3, 4, 8].includes(theme) ? 'list' : 'row';

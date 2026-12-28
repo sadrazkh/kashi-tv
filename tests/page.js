@@ -51,7 +51,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   // a box from before 0.4
   await some({ old: true }); await P.sees(`!('clock' in state)`); await P.js(`go('more')`);
   check('an older box keeps them for its owner', !(await get('/api/state', family)).owner && await P.js(`tab === 'more'`));
-  check('and is asked for nothing it does not know', await P.sees(`document.querySelectorAll('#reminders li').length === 1 && document.querySelectorAll('#reminders button').length === 1 && ['clock', 'wifi', 'invite', 'sayAbroad', 'filmsTab'].every((id) => document.getElementById(id).hidden)`));
+  check('and is asked for nothing it does not know', await P.sees(`document.querySelectorAll('#reminders li').length === 1 && document.querySelectorAll('#reminders button').length === 1 && ['clock', 'wifi', 'invite', 'sayAbroad', 'filmsTab', 'channelsTab'].every((id) => document.getElementById(id).hidden)`));
   await P.shot('old-settings.png', process.env.SHOTS);
   await P.fill({ say: 'سلام', sayTime: '23:58' }); await P.press('#sayLater'); check('its reminder is for every day', await P.sees(`document.querySelectorAll('#reminders li').length === 2`) && (await P.js(`document.getElementById('reminders').textContent.includes('هر روز')`)) === false);
   await P.fill({ say: 'سلام' }); await P.press('#sayNow'); check('and its message as before', await until(async () => (await tv()).message?.text === 'سلام') && !(await tv()).message.ring);
@@ -369,6 +369,95 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('Kashi is not removed without a yes', (await I.js(`window.asked`))?.includes('حذف شود') && (await tv()).showing === 'تنظیمات');
   await I.js(`window.confirm = () => true`); await I.press('#remove'); check('and with one the TV asks too', await until(async () => (await tv()).showing === 'حذف کاشی؟'));
   await post('/api/key', { key: 'home' }, token);
+
+  // ---- the live TV: a page of its own
+  {
+    const L = await page(390, 844, 2, true, `${BOX}/#k=${token}`, `localStorage.setItem('token', '${token}')`), live = async () => (await tv()).live, on = (o) => post('/api/live/do', o, token);
+    const text = (id) => L.js(`$('${id}').textContent`), first = () => L.js(`document.querySelector('#channelList li')?.dataset.id`), row = (id) => `document.querySelector('#channelList [data-id="${id}"]')`, times = (p) => L.js(`calls.filter((c) => c.startsWith('${p}')).length`);
+    await L.js(`window.calls = []; window.open = 0; window.most = 0; window.lag = 0; { const go = way.request.bind(way); way.request = async (p, o) => { const now = p.startsWith('live/now'); calls.push(p); if (now) most = Math.max(most, ++open); try { if (lag) await nap(lag); return await go(p, o); } finally { if (now) open--; } }; }`);
+    await L.sees(`document.querySelectorAll('.tile').length === 4 && !$('channelsTab').hidden`);
+    check('nothing asks what is on while its page is closed, and the live TV is not begun', await times('live/') === 0 && (await live()).runs === false && JSON.stringify(await get('/api/live/now', token)) === '{"open":false,"state":"stopped","channel":null}');
+    for (const [w, h] of [[320, 568], [375, 667], [430, 932]]) {
+      await L.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
+      check(`five tabs fit on ${w} pixels`, await L.js(`[...document.querySelectorAll('nav button')].filter((b) => !b.hidden && b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().height >= 44).length === 5 && document.documentElement.scrollWidth <= innerWidth`));
+    }
+    await L.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await L.press('#allApps button:nth-child(' + ((await tv()).apps.findIndex((a) => a.pkg === 'ir.kashi.live') + 1) + ')');
+    check('its button opens it on the TV, and its page here', await L.js(`tab === 'channels' && !$('channels').hidden`) && await until(async () => (await tv()).showing === 'کاشی لایو'));
+    check('without favourites it begins with the Persian ones', await L.sees(`document.querySelectorAll('#channelList li').length === 30`) && await L.js(`document.querySelector('#groups [aria-pressed=true]').textContent`) === 'فارسی' && await L.js(`$('groups').querySelector('[data-id=favorites]').hidden`));
+    check('those used most stand first', await L.js(`[...$('groups').children].slice(0, 4).map((b) => b.dataset.id).join()`) === 'favorites,recent,fas,');
+    check('with nothing on it says so', await L.sees(`$('airIdle').textContent.includes('باز است') && $('airOpen').hidden && !$('onAir').classList.contains('on')`));
+    await L.shot('live-idle.png', process.env.SHOTS);
+
+    // choosing one
+    const under = () => L.js(`$('findForm').getBoundingClientRect().top + $('channels').scrollTop`), was = await under(), third = await L.js(`document.querySelectorAll('#channelList li')[1].dataset.id`);
+    await L.js(`window.kept = ${row(third)}; kept.querySelector('.channel').focus(); kept.querySelector('.channel').click()`);
+    check('the one pressed says at once that it is on its way', await L.js(`kept.querySelector('small').textContent === 'دارد باز می‌شود…' && kept.querySelector('.channel').hasAttribute('aria-current') && $('onAir').classList.contains('loading') && $('airName').textContent === kept.querySelector('b').textContent`));
+    check('the TV plays it', await until(async () => { const l = await live(); return l.state === 'playing' && l.channel.id === third; }));
+    check('and the page shows its programme and what is left of it', await L.sees(`!$('onAir').classList.contains('loading') && /مانده$/.test($('airLeft').textContent) && !$('airMeter').classList.contains('none')`), await text('airLeft'));
+    check('nothing moved, and the focus and the row are the same ones', await under() === was && await L.js(`kept.isConnected && document.activeElement === kept.querySelector('.channel')`), `${was} ${await under()}`);
+    await L.js(`document.activeElement.blur()`); await L.shot('phone-channels.png'); await L.shot('live-on.png', process.env.SHOTS);
+    await L.js(`go('home')`); await L.press('#channelsTab'); check('its tab opens it as it was left', await L.js(`tab === 'channels' && !$('channels').hidden && $('channelsTab').hasAttribute('aria-current') && kept.isConnected`));
+    await L.js(`$('onAir').scrollIntoView()`); await L.press('#airNext'); const order = await L.js(`[...document.querySelectorAll('#channelList li')].map((n) => n.dataset.id)`);
+    check('the next one is its neighbour in the list it was chosen from', await L.sees(`air.channel?.id === '${order[2]}' && air.state === 'playing'`)); await L.press('#airPrev'); await L.sees(`air.channel?.id === '${third}' && air.state === 'playing'`);
+    await L.press('#airPrev'); check('so is the one before', await L.sees(`air.channel?.id === '${order[0]}' && air.state === 'playing'`)); await L.press('#airLast'); check('and the last one seen is one press away', await L.sees(`air.channel?.id === '${third}' && air.state === 'playing'`));
+    await L.press('#airToggle'); check('it is held', await until(async () => (await live()).paused) && await L.sees(`$('airToggle').textContent === 'ادامه' && $('airSaid').textContent === 'نگه داشته شده'`)); await L.press('#airToggle'); check('and goes on', await until(async () => !(await live()).paused) && await L.sees(`$('airToggle').textContent === 'نگه‌دار'`));
+    await L.press('#airSource'); check('another source is counted', await L.sees(`$('airSources').textContent === '۲ از ۲'`) && (await live()).source === 2, await text('airSources'));
+    await L.press('#airGuide'); check('its programmes are listed, from the one on now', await L.sees(`document.querySelectorAll('#programmes li').length === 9`) && await L.js(`document.querySelector('#programmes b').textContent === 'الان' && $('airGuide').getAttribute('aria-expanded') === 'true'`)); await L.press('#airGuide'); check('and put away', await L.js(`$('programmes').hidden`));
+
+    // favourites
+    await L.press('#airFav'); check('a favourite is kept by the TV, and shows on both stars', await until(async () => (await live()).favs.join() === third) && await L.js(`$('airFav').getAttribute('aria-pressed') === 'true' && ${row(third)}.querySelector('.star').getAttribute('aria-pressed') === 'true'`));
+    check('with the first one their group comes', await L.sees(`!$('groups').querySelector('[data-id=favorites]').hidden`));
+    await L.js(`pickGroup('favorites')`); check('and has it', await L.sees(`document.querySelectorAll('#channelList li').length === 1`) && await first() === third);
+    await L.js(`window.fine = way.request; way.request = (p, o) => (p === 'live/fav' ? Promise.reject(new Error()) : fine(p, o)); ${row(third)}.querySelector('.star').click()`); check('a star that did not reach the TV goes back', await L.sees(`!$('toast').hidden && ${row(third)}.querySelector('.star').getAttribute('aria-pressed') === 'true'`)); await L.js(`way.request = fine`);
+
+    // finding one
+    const write = (v) => L.js(`$('channelFind').value = '${v}'; $('channelFind').dispatchEvent(new Event('input'))`);
+    await L.js(`calls.length = 0`); for (const v of ['a', 'al', 'alj']) await write(v);
+    check('one asks when the writing pauses, in all of them', await until(async () => await first() === 'AlJazeera.qa') && await L.js(`where() === '' && document.querySelectorAll('#channelList li').length === 2`), await first()); check('once', await times('live/channels') === 1, await L.js(`calls.join()`));
+    await L.js(`lag = 700`); await write('trt'); await sleep(450); await write('sky'); await sleep(450); await L.js(`lag = 0`); await L.sees(`!filling`); check('the newest words win on a slow line', await first() === 'SkyNews.uk' && await L.js(`document.querySelectorAll('#channelList li').length === 1`), await first());
+    await L.js(`$('channelFind').focus()`); await L.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 460, screenWidth: 390, screenHeight: 844, deviceScaleFactor: 2, mobile: true });
+    check('beside the phone\'s keyboard there is what is found, and no more', await L.sees(`document.documentElement.hasAttribute('data-finding') && $('strip').offsetParent === null && $('findForm').getBoundingClientRect().top < 40 && ${row('SkyNews.uk')}.getBoundingClientRect().bottom < 460`)); await L.shot('live-keyboard.png', process.env.SHOTS);
+    await L.js(`$('channelFind').blur()`); await L.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }); check('without it all is back', await L.sees(`!document.documentElement.hasAttribute('data-finding') && $('strip').offsetParent !== null`));
+    await write('نیست‌درجهان'); check('nothing found is said', await L.sees(`!document.querySelector('#channelList li') && $('listSaid').textContent.includes('پیدا نشد')`));
+    await L.press('#findGo'); check('emptied, the group from before is there again', await L.sees(`document.querySelectorAll('#channelList li').length === 1`) && await first() === third);
+    await L.js(`$('channelFind').blur(); $('country').value = 'TR'; $('country').onchange()`); check('those of one country', await L.sees(`document.querySelectorAll('#channelList li').length === 6`) && (await first()).endsWith('.tr'));
+
+    // more of them, and their pictures
+    await L.js(`pickGroup('fas')`); await L.sees(`document.querySelectorAll('#channelList li').length === 30`); await L.js(`$('channels').scrollTo(0, 1e6)`);
+    const all = await L.sees(`document.querySelectorAll('#channelList li').length > 30 && !listed.more`); const at = await L.js(`$('channels').scrollTop`); await L.js(`fill()`); await sleep(500);
+    check('more come as one scrolls, each once', all && await L.js(`new Set([...document.querySelectorAll('#channelList li')].map((n) => n.dataset.id)).size === document.querySelectorAll('#channelList li').length`)); check('news of them leaves the page where it is', at > 1000 && await L.js(`$('channels').scrollTop`) === at);
+    check('a channel without a picture has its letters', await L.sees(`document.querySelectorAll('#channelList .logo img').length > 5 && [...document.querySelectorAll('#channelList .logo')].some((n) => !n.firstElementChild && n.textContent)`));
+    await L.js(`${row('Silent.tv')}.querySelector('.channel').click()`); check('one that does not play says why', await L.sees(`$('toast').textContent.includes('پخش نمی‌شود') && !$('toast').hidden`, 12)); await L.js(`$('channels').scrollTo(0, 0)`);
+    await L.js(`tune(strips.get('${third}').channel, listed)`); await L.sees(`air.channel?.id === '${third}' && air.state === 'playing'`);
+
+    // how often it asks
+    await L.js(`calls.length = 0; most = 0; lag = 3000`); await sleep(5000); check('on a slow line one question waits for its answer', await L.js(`most`) === 1 && await times('live/now') <= 2, await times('live/now')); await L.js(`lag = 0`);
+    await sleep(3500); await L.js(`go('home'); calls.length = 0`); await sleep(3000); check('and none is asked with the page closed', await times('live/now') <= 1); await L.js(`calls.length = 0`); await sleep(2500); check('not one', await times('live/now') === 0);
+
+    // on the TV itself
+    await L.js(`go('channels')`); await L.sees(`air?.channel`); await L.press('#airRecord'); check('to record is asked on the TV, with the arrows at hand', await until(async () => (await tv()).showing?.includes('ضبط کنم؟')) && await L.sees(`tab === 'keys'`));
+    for (const [id, name] of [['liveRecordings', 'ضبط‌ها'], ['liveGuide', 'جدول پخش'], ['liveSettings', 'تنظیمات']]) { await L.js(`go('channels')`); await L.press('#' + id); check('on the TV: ' + name, await until(async () => (await tv()).showing?.includes(name)) && await L.sees(`tab === 'keys'`)); }
+    check('the box is as strict as it is written', (await on({ what: 'dance' })).status === 400 && (await on({ what: 'next' })).status === 409 && (await post('/api/live/play', { id: 'none', in: '', q: '' }, token)).status === 404 && (await post('/api/live/fav', { id: third, on: 1 }, token)).status === 400);
+
+    // small phones, all themes
+    await L.js(`go('channels'); tune({ id: 'RTA.af', name: 'رادیو تلویزیون ملی افغانستان، بخش فارسی دری', country: 'AF', fav: false, now: null, next: null }, { in: '', q: '' })`); await L.sees(`air?.channel?.id === 'RTA.af' && air.state === 'playing'`);
+    for (const [w, h] of [[320, 568], [375, 667], [430, 932], [844, 390]]) {
+      await L.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(300);
+      const poor = await L.js(`[...document.querySelectorAll('#channels :is(button, input, select)')].filter((b) => b.offsetParent && getComputedStyle(b).visibility !== 'hidden').filter((b) => { const r = b.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5 || (b.tagName === 'BUTTON' && b.scrollWidth > b.clientWidth + 1); }).map((b) => (b.id || b.className || b.textContent) + ' ' + b.getBoundingClientRect().width + '×' + b.getBoundingClientRect().height).join()`);
+      check(`its buttons are for a finger, and nothing is wider than ${w} pixels`, !poor && await L.js(`document.documentElement.scrollWidth <= innerWidth && $('channels').scrollWidth <= $('channels').clientWidth`), poor);
+      await L.shot(`live-${w}.png`, process.env.SHOTS);
+    }
+    await L.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    check('every button has a name', await L.js(`[...document.querySelectorAll('#channels :is(button, input, select)')].every((b) => b.getAttribute('aria-label') || b.textContent.trim())`));
+
+    // what is kept, the TV's home, and an older box
+    await L.js(`pickGroup('news')`); await L.js(`location.reload()`); await sleep(900); await L.js(`go('channels')`); check('the group is kept on the phone', await L.sees(`listed?.in === 'news'`));
+    await post('/api/key', { key: 'home' }, token); check('with the TV at home it says that nothing is on', await L.sees(`$('airIdle').textContent.includes('پخش نمی‌شود') && !$('airOpen').hidden`)); await L.press('#airOpen'); check('and opens it again', await until(async () => (await tv()).showing === 'کاشی لایو'));
+    await set({ noLive: true }); check('a box without it takes the page away', await L.sees(`$('channelsTab').hidden && tab === 'home'`, 12)); await post('/api/key', { key: 'home' }, token);
+    await L.press('#allApps button:nth-child(' + ((await tv()).apps.findIndex((a) => a.pkg === 'ir.kashi.live') + 1) + ')'); check('there its button opens it on the TV, as before', await until(async () => (await tv()).showing === 'کاشی لایو') && await L.js(`tab === 'home'`));
+    await set({ noLive: false, live: { favs: [], seen: [], at: null, runs: false } }); await post('/api/key', { key: 'home' }, token); await L.js(`localStorage.removeItem('kashi-group')`); await L.close();
+  }
 
   // ---- a newer Kashi: the TV and every phone ask, and either may answer
   const T2 = await page(960, 540, 1.5, false, BOX + '/tv'), says = (id) => I.js(`document.getElementById('${id}').textContent`), asks = `!document.getElementById('newer').hidden`;
