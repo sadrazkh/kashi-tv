@@ -92,7 +92,7 @@ object BackupFile {
         init {
             val head = ByteArray(HEAD)
             if (left < TAG || !fill(head, HEAD) || MAGIC.indices.any { head[it] != MAGIC[it] }) throw Trouble(NOT_ONE)
-            if (head[MAGIC.size].toInt() and 255 > FORMAT) throw Trouble(NEWER)
+            when (head[MAGIC.size].toInt() and 255) { FORMAT -> {}; 0 -> throw Trouble(NOT_ONE); else -> throw Trouble(NEWER) }
             if (ByteBuffer.wrap(head).getInt(MAGIC.size + 1) !in ROUNDS..MOST_ROUNDS) throw Trouble(BROKEN)
             if (code.length != DIGITS) throw Trouble(CODE)
             lock = Lock(code, head)

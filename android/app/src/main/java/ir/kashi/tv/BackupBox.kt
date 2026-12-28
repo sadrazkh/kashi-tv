@@ -100,7 +100,7 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
     }
 
     @Synchronized override fun piece(at: Long, b: ByteArray): JSONObject {
-        if (size == 0L || !coming.exists()) return no(GONE)
+        if (size == 0L || !coming.exists()) return no(GONE).put("gone", true)
         keep()
         val got = coming.length()
         if (at == got) {
@@ -112,7 +112,7 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
 
     @Synchronized override fun open(code: String): JSONObject {
         if (done != null) return no(SOON)
-        if (size == 0L || coming.length() != size) return no(GONE)
+        if (size == 0L || coming.length() != size) return no(GONE).put("gone", true)
         return trying {
             val next = File(dir, "opening")
             opened.deleteRecursively(); next.deleteRecursively(); next.mkdirs()
@@ -127,7 +127,7 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
 
     @Synchronized override fun restore(by: Pairing.Device): JSONObject {
         done?.let { return it }
-        if (!opened.exists()) return no(GONE)
+        if (!opened.exists()) return no(GONE).put("gone", true)
         return trying {
             // held until this process is no more: what of Kashi starts meanwhile waits at arrive()
             lock = RandomAccessFile(File(ctx.filesDir, LOCK), "rw").channel.lock()

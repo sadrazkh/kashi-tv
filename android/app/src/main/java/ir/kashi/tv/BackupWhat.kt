@@ -115,10 +115,10 @@ object BackupWhat {
             .put("apps", JSONArray(apps.map { (pkg, name) -> JSONArray().put(pkg).put(name) }))
             .put("files", JSONArray(files.map { (name, f) -> JSONArray().put(name).put(f.length()) }))
             // what could not be brought back is found while the box is still there, not when it is gone
-            .also { prefs(it); files(it) }
+            .also { prefs(it); listed(it) }
     }
 
-    private fun files(what: JSONObject): List<Pair<String, Long>> {
+    private fun listed(what: JSONObject): List<Pair<String, Long>> {
         val a = what.opt("files") as? JSONArray ?: broken()
         if (a.length() > MAX_FILES) broken()
         val all = (0 until a.length()).map { i ->
@@ -138,7 +138,7 @@ object BackupWhat {
         if (b.size > MAX_WHAT) throw IOException("${b.size} bytes")
         to.write(ByteBuffer.allocate(4).putInt(b.size).array())
         to.write(b)
-        for ((f, size) in files.zip(files(what).map { it.second })) if (f.inputStream().use { it.copyTo(to, 65_536) } != size) throw IOException("changed meanwhile")
+        for ((f, size) in files.zip(listed(what).map { it.second })) if (f.inputStream().use { it.copyTo(to, 65_536) } != size) throw IOException("changed meanwhile")
     }
 
     /** Puts all of it into [dir], a new one, as it was; [WHAT] is there last. [mine]: this Kashi's version. */
@@ -151,7 +151,7 @@ object BackupWhat {
         if (Installer.isNewer(version, mine)) throw BackupFile.Trouble(BackupFile.NEWER)
         prefs(what)
         File(dir, PHOTOS).mkdirs()
-        for ((name, n) in files(what)) {
+        for ((name, n) in listed(what)) {
             val f = File(dir, name)
             f.outputStream().use { to ->
                 var left = n; val b = ByteArray(65_536)
@@ -200,7 +200,7 @@ object BackupWhat {
         return JSONObject().put("at", what.optLong("at")).put("version", what.optString("version")).put("model", what.optString("model").take(60))
             .put("phones", JSONArray(Pairing(kashi["devices"] as? String, {}).devices().map { it.name }))
             .put("tiles", n(kashi["tiles"])).put("reminders", n(kashi["reminders"])).put("servers", n(all["irnetfree"]?.get("servers")))
-            .put("photos", files(what).count { it.first.startsWith(PHOTOS) })
+            .put("photos", listed(what).count { it.first.startsWith(PHOTOS) })
             .put("away", if (relay == null || secret == null || !Away.allowed(relay)) "" else Away.address(relay, secret))
             .put("missing", JSONArray(apps.filter { it.first.isNotEmpty() && it.second.isNotBlank() && it.first !in here }.map { JSONObject().put("pkg", it.first).put("name", it.second) }))
     }

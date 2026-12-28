@@ -50,7 +50,8 @@ class BackupTest {
 
     @Test fun nothingInItCanBeAnother() {
         val b = Random(1).nextBytes(2 * RECORD + 100); val f = locked(b); val one = RECORD + TAG
-        fun part(i: Int) = f.copyOfRange(HEAD + i * one, minOf(f.size, HEAD + (i + 1) * one)); val head = f.copyOf(HEAD)
+        fun part(i: Int) = f.copyOfRange(HEAD + i * one, minOf(f.size, HEAD + (i + 1) * one))
+        val head = f.copyOf(HEAD)
         fun changed(at: Int) = f.clone().also { it[at] = (it[at] + 1).toByte() }
         assertArrayEquals(b, open(head + part(0) + part(1) + part(2)))
         trouble("cut off in a record", BackupFile.BROKEN) { open(f.copyOf(f.size - 1)) }
@@ -73,6 +74,7 @@ class BackupTest {
         val f = locked(ByteArray(3)); val began = System.nanoTime()
         for (b in listOf(ByteArray(0), ByteArray(500), "PK".toByteArray() + ByteArray(90), f.copyOf(HEAD), f.copyOf(HEAD + TAG - 1))) trouble("${b.size} bytes", BackupFile.NOT_ONE) { open(b) }
         trouble("another format", BackupFile.NEWER) { open(f.clone().also { it[5] = 2 }) }; trouble("a much later one", BackupFile.NEWER) { open(f.clone().also { it[5] = -1 }) }
+        trouble("format nothing", BackupFile.NOT_ONE) { open(f.clone().also { it[5] = 0 }) }
         for (rounds in listOf(0, -1, 1, 599_999, Int.MAX_VALUE)) trouble("$rounds rounds", BackupFile.BROKEN) { open(f.clone().also { ByteBuffer.wrap(it).putInt(6, rounds) }) }
         assertTrue((System.nanoTime() - began) / 1_000_000 < 200)
     }
