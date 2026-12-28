@@ -78,7 +78,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
                 .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))
             .put("vpn", JSONObject().put("wanted", parts.vpnWanted).put("state", VpnState.state.value.name.lowercase())
-                .put("label", VpnState.label.value).put("error", VpnState.lastError.value)
+                .put("label", servers.label()).put("error", Discreet.text(VpnState.lastError.value))
                 .put("config", hasConfig()).put("allowed", Access.vpn(ctx)))
     }
 
@@ -353,14 +353,13 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override fun vpn(on: Boolean): String? {
         if (!on) {
-            parts.vpnWanted = false
-            return Kashi.onMain { XrayVpnService.disconnect(ctx) }
+            parts.vpnWanted = false; servers.stop()
+            return Kashi.onMain { XrayVpnService.disconnect(ctx) }?.let { Discreet.text(it) }
         }
         if (!hasConfig()) return "هنوز کانفیگی اضافه نشده"
         parts.vpnWanted = true
         if (VpnService.prepare(ctx) != null) {
-            askConsent()?.let { return it }
-            return "روی تلویزیون یک بار «تأیید» را بزن"
+            return askConsent() ?: CONSENT
         }
         val state = VpnState.state.value                // the word of this moment: the keeper goes on from here
         if (state == ConnState.CONNECTED || state == ConnState.CONNECTING) return null
@@ -377,7 +376,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     fun connect(): String? = Kashi.onMain {
         // with this Android takes Kashi for the one whose VPN is to come, and ends another's
         if (VpnService.prepare(ctx) != null) return@onMain "اندروید هنوز اجازه‌ی وی‌پی‌ان را نداده"
-        try { XrayVpnService.connect(ctx, Store.get(ctx)); null } catch (e: Exception) { e.message ?: "وصل نشد" }
+        try { XrayVpnService.connect(ctx, Store.get(ctx)); null } catch (e: Exception) { Discreet.text(e.message.orEmpty()).ifEmpty { "وصل نشد" } }
     }
 
     /** IRNetFree's own import: it shows what the link holds on the TV and asks there before it adds anything. */
@@ -600,6 +599,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     companion object {
+        const val CONSENT = "روی تلویزیون یک بار «تأیید» را بزن"
         private const val NOT_ALLOWED = "اول اجازه‌ی دکمه‌ها را روی تلویزیون بده، یا با کنترل برو به خانه"
         private const val NO_PAGE = "این تلویزیون صفحه‌ای برای این کار ندارد. در گوشی، «بیشتر» و بعد «دسترسی‌ها»، «همه را بده» همین را درست می‌کند."
         private val HOME = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)

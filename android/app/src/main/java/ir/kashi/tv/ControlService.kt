@@ -48,6 +48,7 @@ class ControlService : Service() {
         scope.launch(Dispatchers.IO) { keepHome() }
         scope.launch { serve() }
         scope.launch { keepVpn() }
+        scope.launch(Dispatchers.IO) { keepSubs() }
         scope.launch(Dispatchers.IO) { keepAway() }
         scope.launch(Dispatchers.IO) { keepKeys() }
         scope.launch(Dispatchers.IO) { keepLink() }
@@ -112,6 +113,7 @@ class ControlService : Service() {
         var lastTry = 0L
         var tries = 0
         var asked = false
+        runCatching { parts.box.servers.comeBack() }.onFailure { Log.w(TAG, "vpn", it) }
         while (true) {
             try {
                 val now = SystemClock.elapsedRealtime()
@@ -121,12 +123,12 @@ class ControlService : Service() {
                 if (allowed) asked = false
                 else if (parts.vpnWanted && !asked && HomeActivity.live != null && Kashi.message.value == null) { asked = true; parts.box.askConsent() }
                 networkSince = if (AndroidBox.hasNetwork(this)) networkSince ?: now else null
-                val state = VpnState.state.value
-                if (state == ConnState.CONNECTED || !parts.vpnWanted) tries = 0
+                val state = VpnState.state.value; val trying = parts.box.servers.trying
+                if (state == ConnState.CONNECTED || !parts.vpnWanted || trying) tries = 0
                 val step = VpnKeeper.next(VpnKeeper.Now(
                     wanted = parts.vpnWanted,
                     ready = allowed && Kashi.onMain { Store.get(this).selectionResolves() },
-                    up = state == ConnState.CONNECTED || state == ConnState.CONNECTING,
+                    up = state == ConnState.CONNECTED || state == ConnState.CONNECTING || trying,
                     networkForMs = networkSince?.let { now - it },
                     clockOk = System.currentTimeMillis() >= BuildConfig.BUILT_AT,
                     sinceTryMs = now - lastTry,
@@ -139,6 +141,15 @@ class ControlService : Service() {
                 }
             } catch (e: Exception) { Log.w(TAG, "vpn keeper", e) }
             delay(3_000)
+        }
+    }
+
+    /** IRNetFree brings its subscriptions up to date only while its own screen is open. */
+    private suspend fun keepSubs() {
+        val parts = Kashi.of(this)
+        while (true) {
+            delay(600_000)
+            try { parts.box.servers.keepFresh() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "subscriptions", e) }
         }
     }
 

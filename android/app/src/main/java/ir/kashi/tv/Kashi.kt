@@ -95,6 +95,12 @@ object Kashi {
             get() = prefs.getBoolean("vpnWanted", false)
             set(v) { prefs.edit().putBoolean("vpnWanted", v).apply() }
 
+        /** What the VPN goes back to if the server on trial comes to nothing ([Trials]); null: none is on trial. */
+        var vpnBack: String?
+            get() = prefs.getString("vpnBack", null)
+            // set before the choice is written, and cleared after it: the power may go between the two
+            set(v) { prefs.edit().putString("vpnBack", v).run { if (v != null) commit() else apply() } }
+
         /** A new version that nobody answered about is put on at night, where Android asks nothing on the TV for it. */
         var autoUpdate: Boolean
             get() = prefs.getBoolean("autoUpdate", true)
