@@ -23,18 +23,23 @@ class HomeKeeper {
         /** There is a sound: somebody watches something, also where it cannot be told what is in front. */
         val playing: Boolean,
         /** Something on this box may open a screen. */
-        val way: Boolean
+        val way: Boolean,
+        /** How often Kashi's screen has come so far. A launcher may be over it again before anybody looks here. */
+        val comes: Int
     )
 
     private var there = false
     private var tried: Long? = null
+    private var comes: Int? = null
     /** How often something came over Kashi in this start. */
     var covered = 0
         private set
 
     fun next(n: Now): Step {
-        if (n.front == Front.KASHI || n.front == Front.QUESTION) there = true
-        else if (there && n.front != Front.APP) { there = false; covered++ }
+        val shows = n.front == Front.KASHI || n.front == Front.QUESTION
+        if (shows || n.comes != (comes ?: n.comes)) there = true
+        comes = n.comes
+        if (!shows && there && n.front != Front.APP) { there = false; covered++ }
         return when {
             n.used || n.ms > WATCH_MS || covered > (if (n.front == Front.UNKNOWN) BACK_UNSEEN else BACK) -> Step.DONE
             there || n.front == Front.APP || n.playing || !n.way -> Step.WAIT

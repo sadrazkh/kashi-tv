@@ -279,7 +279,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     /** What HomeKeeper goes by, [ms] after the start. The ADB line may put a question on the TV: where the key service is given, it has a while to come first. */
     fun seen(ms: Long) = HomeKeeper.Now(ms, front(), Kashi.left || Kashi.used, audio.isMusicActive,
-        starter() != null || isHome() || (parts.shell.known && (ms > 15_000 || !RemoteKeys.given(ctx))))
+        starter() != null || isHome() || (parts.shell.known && (ms > 15_000 || !RemoteKeys.given(ctx))), HomeActivity.comes)
 
     private fun front(): HomeKeeper.Front {
         if (HomeActivity.live != null) return HomeKeeper.Front.KASHI

@@ -59,7 +59,8 @@ const seek = (is) => until(async () => (await screen()).nodes.find(is), 25);
 const top = () => (sh('dumpsys activity activities').match(/(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:].*? ([\w.]+\/[\w.$]+)/) || [])[1] || '';
 const latin = (s) => s.replace(/[۰-۹]/g, (d) => d.charCodeAt(0) & 15);
 async function tap(re) {
-  const node = await until(async () => (await screen()).nodes.find((d) => re.test(d.text)), 25);
+  // Android puts marks that nobody sees around a Persian name in its own questions
+  const node = await until(async () => (await screen()).nodes.find((d) => re.test(d.text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ''))), 25);
   if (!node) return false;
   press(node); return true;
 }
@@ -620,8 +621,8 @@ const socks = net.createServer((c) => {
       const next = await turn('next'), n1 = await on(), prev = [await turn('prev'), await turn('prev')], n2 = await on();
       check('the next and the previous one are its neighbours in that list', next.status === 200 && n1 === fas.channels[at + 1].id && prev.every((r) => r.status === 200) && n2 === fas.channels[at - 1].id, `${n1} ${n2} ${JSON.stringify([next, prev])}`);
       const back = await turn('last'); check('and back to the one before', back.status === 200 && await on() === BBC, `${await on()} ${JSON.stringify(back)}`);
-      const alone = await tv('play', { id: BBC, in: '', q: 'بی بی سی فارسی' }), hit2 = await turn('next'), n3 = await on();
-      check('after a search the next one is the next found', alone.status === 200 && (hits.channels.length > 1 ? hit2.status === 200 && n3 === hits.channels[1].id : hit2.status === 409), `${n3} ${JSON.stringify([alone, hit2, hits.channels.map((c) => c.id)])}`);
+      const some = (await tv('channels?q=bbc')).channels.map((c) => c.id), sought = await tv('play', { id: some[8], in: '', q: 'bbc' }), after = await turn('next'), n3 = await on();
+      check('after a search the next one is the next found', sought.status === 200 && after.status === 200 && some[9] && n3 === some[9], `${n3} ${JSON.stringify([sought, after, some])}`);
       await tv('play', { id: BBC, in: 'fas', q: '' }); const runs = await until(async () => { const s = await tv('now'); return s.state === 'playing' && s; }, 20) || await tv('now'); shot('live-phone'); note(`the picture: ${runs.state} ${runs.said}`);
       const halt = await turn('toggle'), held = await tv('now'); if (runs.state === 'stopped') note('there was nothing to pause'); else check('it is paused', halt.status === 200 && held.state === 'paused', JSON.stringify([halt, held]));
       check('a favourite of the phone\'s is one on the TV', (await tv('fav', { id: BBC, on: true })).status === 200 && (await tv('now')).channel?.fav === true && (await tv('channels?in=favorites')).channels?.[0]?.id === BBC);
@@ -821,8 +822,13 @@ const socks = net.createServer((c) => {
     check('there the TV asks whether Kashi is to be the home screen', await within(asksHome, 20), (await screen()).text + JSON.stringify((await ask('about', null, BOX, token, 40)).homes)); await sleep(1200); shot('ask-home');
     check('and so does the phone', (await state()).start === 'home', JSON.stringify((await state()).start));
     await tap(/^بله$/); const which = await within(async () => { const s = await screen(); return !s.text.includes('این باکس باشد') && s.text; }, 15); shot('which-home'); note(`Android asks: ${top()} ${String(which).slice(0, 200)}`);
-    await tap(/^کاشی$/); await sleep(800); await tap(/^(always|set as default)$/i);
-    check('one answer to Android\'s own question makes it that', await within(async () => (await ask('about', null, BOX, token, 40)).home === true, 20), top() + (await screen()).text);
+    await tap(/^کاشی$/); await sleep(1500);
+    if (sdk < 29) {                                         // with another one chosen the last time, that opens it for this once only
+      const left = await within(async () => { const { text } = await screen(); return text.includes('باکس باشد؟') && text; }, 12); shot('once-only');
+      check('where Android took it for once, the TV says what is left to do', /یک قدم مانده/.test(left), `${top()} ${left}`); await tap(/^بله$/); await sleep(1500); shot('always');
+    }
+    await tap(/^(always|set as default)$/i);
+    check('the answer to Android\'s own question makes it that', await within(async () => (await ask('about', null, BOX, token, 40)).home === true, 20), top() + (await screen()).text);
     check('and nothing is asked any more', await within(async () => top().startsWith(PKG) && (await screen()).text.includes('کنترل با گوشی'), 15) && (await state()).start === 'nothing', (await screen()).text); shot('is-home');
     const out2 = await ask('setup', { what: 'leave' }); check('the way out is still there', out2.status === 200 && await until(() => top().startsWith(SELF), 10), JSON.stringify(out2) + top());
     sh('input keyevent HOME'); await sleep(3500); check('and Home stays out there', top().startsWith(SELF), top());

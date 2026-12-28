@@ -11,9 +11,10 @@ import org.junit.Test
 class HomeKeeperTest {
     private val keeper = HomeKeeper()
     private var ms = 0L
+    private var comes = 7
     private fun step(front: Front, after: Long = 1_000, used: Boolean = false, playing: Boolean = false, way: Boolean = true): Step {
         ms += after
-        return keeper.next(HomeKeeper.Now(ms, front, used, playing, way))
+        return keeper.next(HomeKeeper.Now(ms, front, used, playing, way, comes))
     }
 
     @Test fun kashiComesOverTheBoxesOwnLauncherAtOnce() {
@@ -38,6 +39,11 @@ class HomeKeeperTest {
             assertEquals(Step.COME, step(Front.LAUNCHER, HomeKeeper.AGAIN_MS))
             assertEquals(Step.WAIT, step(Front.KASHI))
         }
+        assertEquals(Step.DONE, step(Front.LAUNCHER, HomeKeeper.AGAIN_MS)); assertEquals(4, keeper.covered)
+    }
+
+    @Test fun aLauncherThatIsBackBeforeAnybodyLooksCountsToo() {
+        repeat(HomeKeeper.BACK + 1) { assertEquals(Step.COME, step(Front.LAUNCHER, HomeKeeper.AGAIN_MS)); comes++ }
         assertEquals(Step.DONE, step(Front.LAUNCHER, HomeKeeper.AGAIN_MS)); assertEquals(4, keeper.covered)
     }
 

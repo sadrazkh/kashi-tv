@@ -114,6 +114,8 @@ class HomeActivity : ComponentActivity() {
     private var askSoon = false
     /** Android's own question for it was refused: the next press takes the other way. */
     private var refused = false
+    /** Android's "which home?" is on the TV. */
+    private var choosing = false
     /** Since when something else has the keys. */
     private var away = 0L
     private val role = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -153,10 +155,12 @@ class HomeActivity : ComponentActivity() {
 
     override fun onStart() { super.onStart(); shown = true }
     override fun onResume() {
-        super.onResume(); live = this; turn.intValue++
+        super.onResume(); live = this; comes++; turn.intValue++
         Kashi.of(this).run {
             inFront = true
             starts.came(intent.getStringExtra(BY)?.takeIf { it in WAYS } ?: if (intent.hasCategory(Intent.CATEGORY_HOME)) "home" else "hand")
+            // with another one chosen the last time, Android opens the one pressed now for this once, and has "always" for it only when it asks again
+            if (choosing) { choosing = false; if (!box.isHome()) Kashi.homeTrouble.value = "یک قدم مانده: دوباره «بله» را بزن و این بار برای «کاشی»، «Always» یا «همیشه» را انتخاب کن." }
         }
     }
     override fun onPause() { if (live === this) live = null; super.onPause() }
@@ -196,7 +200,11 @@ class HomeActivity : ComponentActivity() {
         }
         chooseHome()
     }
-    private fun chooseHome() { Kashi.homeTrouble.value = Kashi.of(this).box.chooseHome(this) }
+    private fun chooseHome() {
+        val trouble = Kashi.of(this).box.chooseHome(this)
+        Kashi.homeTrouble.value = trouble
+        choosing = trouble == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+    }
 
     /** Up to Android 10; later ones ask it on a page of their settings (AndroidBox). */
     private fun askFiles(i: Intent?) {
@@ -238,6 +246,9 @@ class HomeActivity : ComponentActivity() {
         fun intent(ctx: Context, way: String) = Intent(ctx, HomeActivity::class.java).putExtra(BY, way)
         /** The screen while it is the one showing. */
         @Volatile var live: HomeActivity? = null
+            private set
+        /** How often it came to the front. */
+        @Volatile var comes = 0
             private set
         /** It can be seen, also under a small window of somebody else's. */
         @Volatile var shown = false
