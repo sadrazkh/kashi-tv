@@ -114,8 +114,6 @@ class HomeActivity : ComponentActivity() {
     private var askSoon = false
     /** Android's own question for it was refused: the next press takes the other way. */
     private var refused = false
-    /** Android's "which home?" is on the TV. */
-    private var choosing = false
     /** Since when something else has the keys. */
     private var away = 0L
     private val role = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -247,6 +245,8 @@ class HomeActivity : ComponentActivity() {
         /** The screen while it is the one showing. */
         @Volatile var live: HomeActivity? = null
             private set
+        /** Android's "which home?" is on the TV. Not each screen's own: as the home screen Android makes another one of these. */
+        private var choosing = false
         /** How often it came to the front. */
         @Volatile var comes = 0
             private set
