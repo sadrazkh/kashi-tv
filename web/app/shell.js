@@ -10,14 +10,16 @@ function ownScreen(id) {
 }
 /** The page goes over to the TV that is open now: what it said last is there at once, and its live word follows. */
 function goOver() {
-  closeEye(); noWay = false;
+  closeEye(); noWay = false; lay('own', false);
   try { another(way.box?.state || null); } catch { another(null); }
   drawWhich(); ownScreen(null); show();
 }
 /** Back from one of them to what is behind it. */
-function goBack() { ownScreen(null); if (token && noWay) way.lost(true); else show(); }
+function goBack() { closeEye(); lay('own', false); ownScreen(null); if (!token) show(); else if (noWay) way.lost(true); else $('app').hidden = false; }
+/** The list of TVs, and the camera behind it, lie over the remote: the phone's own back leaves them, too. */
+OVER.own = (on) => { if (on) { drawTvs(); ownScreen('tvs'); } else if (!$('tvs').hidden || !$('scan').hidden) goBack(); };
 /** This page's address was read: opened again later, it must not go back to that TV. An iPhone's is seen to by show(). */
-const bareAddress = () => { if (!('standalone' in navigator)) history.replaceState(null, '', location.pathname); };
+const bareAddress = () => { if (!('standalone' in navigator)) history.replaceState(history.state, '', location.pathname); };
 
 /* ---------- pairing ---------- */
 /** Takes what a QR code or an address says. */
@@ -60,7 +62,7 @@ $('pairForm').onsubmit = async (e) => {
 /* ---------- finding the TV ---------- */
 let eye = null;
 async function lookForTv() {
-  $('scanSaid').hidden = true; $('scanStop').hidden = !way.box; ownScreen('scan');
+  $('scanSaid').hidden = true; $('scanStop').hidden = !way.box; ownScreen('scan'); if (token) lay('own', true);
   const said = (text) => { $('scanSaid').textContent = text; $('scanSaid').hidden = !text; };
   try {
     eye = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
@@ -96,7 +98,7 @@ async function reader() {
   return async (c, g) => jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'dontInvert' })?.data;
 }
 $('scanStart').onclick = $('rescan').onclick = $('tvScan').onclick = lookForTv;
-$('scanStop').onclick = () => { closeEye(); goBack(); };
+$('scanStop').onclick = goBack;
 // an iPhone opens every link in Safari, never in the app on its home screen
 $('pasteForm').hidden = !navigator.standalone;
 $('pasteForm').onsubmit = (e) => {
@@ -118,7 +120,7 @@ function drawWhich() {
   if (!way.box) return;
   const { name } = way.box, several = way.tvs.length > 1;
   $('app').classList.toggle('several', several);
-  const b = el('button', { textContent: several ? name : 'متصل به ' + name, onclick: () => { drawTvs(); ownScreen('tvs'); } });
+  const b = el('button', { textContent: several ? name : 'متصل به ' + name, onclick: () => go('own') });
   b.setAttribute('aria-label', name + '، فهرست تلویزیون‌ها'); $('which').replaceChildren(b);
 }
 const tvRow = (b) => { const r = el('button', { className: 'tv', onclick: () => openTv(b.print) }, el('span', { textContent: b.name })); r.toggleAttribute('aria-current', b.print === way.box?.print); return r; };
@@ -130,7 +132,7 @@ function drawTvs(edit = false) {
     return el('div', { className: 'line' }, name, el('button', { textContent: 'بردار', onclick: () => {
       const open = b.print === way.box?.print; if (!removeTv(b)) return;
       if (open) goOver(); else drawWhich();
-      if (way.box) { drawTvs(true); ownScreen('tvs'); }
+      if (way.box) { lay('own', true); drawTvs(true); ownScreen('tvs'); }
     } }));
   }));
   $('tvScan').hidden = $('tvBack').hidden = edit;
@@ -138,8 +140,8 @@ function drawTvs(edit = false) {
 }
 $('tvBack').onclick = goBack;
 // where the page has no room for the name at its top, and for who looks for it here
-$('hideMore').closest('section').before(el('section', {}, el('button', { id: 'moreTvs', className: 'small', textContent: 'تلویزیون‌های این گوشی', onclick: () => { drawTvs(); ownScreen('tvs'); } })));
-$('lostTvs').onclick = () => { drawTvs(); ownScreen('tvs'); };
+$('hideMore').closest('section').before(el('section', {}, el('button', { id: 'moreTvs', className: 'small', textContent: 'تلویزیون‌های این گوشی', onclick: () => go('own') })));
+$('lostTvs').onclick = () => go('own');
 
 /* ---------- no way to the TV ---------- */
 let noWay = false;

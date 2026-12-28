@@ -155,6 +155,14 @@ function serve() {
   const loud = async () => [(await A.tv()).volume, (await B.tv()).volume], was = (await loud()).join(); await P.js(`press('volup')`);
   check('its keys go to the open one only', await until(async () => { const [a, b] = await loud(); return `${a},${b - 1}` === was; }), was);
 
+  // ---- what is on one TV is not said of the other, and the phone's own back works here too
+  await A.tv({ media: { pkg: 'yt', title: 'آواز', state: 'playing', at: 6e4, length: 6e5, can: ['toggle', 'seek'] } }); await P.js(`openTv('${A.print}')`); await P.sees(`${on(A)} && $('nowTitle').textContent === 'آواز' && !$('nowOpen').hidden`, 15);
+  await P.js(`go('more'); go('vpnPage'); go('now')`); await P.sees(`!moving && !$('large').hidden`); await P.js(`openTv('${B.print}')`);
+  check('another TV begins at home, without what is on the one before', await P.sees(`${on(B)} && !moving && tab === 'home' && $('large').hidden && $('nowOpen').hidden && !$('strip').inert && history.state.trail.join() === 'home'`, 15), await P.js(`JSON.stringify([tab, trail, history.state])`));
+  await A.tv({ media: null });
+  await P.press('[data-tab=more]'); await P.press('#moreTvs'); await P.sees(`!moving && !$('tvs').hidden && history.state.trail.join() === 'home,more,own'`); await P.js(`history.back()`);
+  check('the phone\'s back leaves the list for the page before it', await P.sees(`!moving && $('tvs').hidden && !$('app').hidden && tab === 'more' && trail.join() === 'home,more'`)); await P.js(`history.back()`); await P.sees(`!moving && tab === 'home'`);
+
   // ---- the list of them
   await P.press('#which button'); check('the list has both, and says which is open', await P.js(`!$('tvs').hidden && $('app').hidden && [...document.querySelectorAll('#tvs .tv')].map((r) => r.textContent + r.hasAttribute('aria-current')).join() === 'تلویزیونfalse,خانه‌ی خالهtrue'`)); await P.shot('app-tvs.png');
   check('one opens at once, as it was last seen', await P.js(`window.late = 400; document.querySelector('#tvs .tv').click(); ${HOME} && state.version === '${VERSION[A.print]}' && document.documentElement.dataset.theme === '9'`));
@@ -189,7 +197,7 @@ function serve() {
     // tests/far.js has the real modems; here is what the app makes of such a line
     await P.js(`window.abroad = true; way.again(); 1`);
     check('from afar it has a line of its own to the TV', await P.sees(`way.away && way.line?.far && way.line.up && misses === 0 && way.how().then((h) => h === 'straight')`, 20), await P.js(`way.how()`));
-    await P.js(`go('settings')`); check('and says so', await P.sees(`document.getElementById('awayText').textContent === FAR.straight && !document.getElementById('fromPhone').hidden && document.getElementById('awayOff').hidden`)); await P.shot('app-far.png');
+    await P.js(`go('phonesPage')`); check('and says so', await P.sees(`document.getElementById('awayText').textContent === FAR.straight && !document.getElementById('fromPhone').hidden && document.getElementById('awayOff').hidden`)); await P.shot('app-far.png');
     await P.js(`go('home'); window.abroad = false; dispatchEvent(new Event('online'))`);
     check('back home it takes the way at home, and no request is lost', await P.sees(`!way.away && way.line?.up && !way.line.far && misses === 0`, 20));
   }

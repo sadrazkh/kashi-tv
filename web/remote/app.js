@@ -153,7 +153,7 @@ async function look() {
 let full = false, awake = null;
 async function grow(on) {
   if (full === on) return;
-  full = on;
+  full = on; lay('full', on);
   $('app').classList.toggle('full', on);
   if (!on) { awake?.release(); awake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return; }
   navigator.wakeLock?.request('screen').then((l) => { if (full) awake = l; else l.release(); }).catch(() => {});
@@ -305,13 +305,13 @@ let savingTheme = false, themeRevision = 0;
 function drawTheme() {
   const available = Number.isInteger(state.theme) && state.theme >= 1 && state.theme <= THEMES.length;
   const theme = available ? state.theme : 9;
-  $('themePicker').hidden = !state.owner || !available;
+  rowOf('themePage').hidden = !state.owner || !available;
   const root = document.documentElement;
   if (root.dataset.theme !== String(theme)) {
     root.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue('--night').trim();
   }
-  if ($('themePicker').hidden) return;
+  if (rowOf('themePage').hidden) return;
   if (!$('themes').childElementCount) {
     THEMES.forEach((name, i) => {
       const id = i + 1;
@@ -373,6 +373,14 @@ function drawTiles() {
   }));
 }
 
+/** What has a page here and no tile on the TV has a way of its own. */
+function drawWays() {
+  const live = !hasLive() || state.tiles.some((t) => t.target === LIVE), films = !hasFilms() || (state.tiles.some((t) => t.kind === 'films') && !onItsWay());
+  $('liveWay').hidden = live; $('filmsWay').hidden = films; $('ways').hidden = live && films;
+}
+$('liveWay').onclick = () => go('channels');
+$('filmsWay').onclick = () => go('films');
+
 /** Every app of the TV, for each phone: the same names, icons and order as on the TV itself. Read again when the box says they are others. */
 let drawnApps = null;
 async function loadApps() {
@@ -387,13 +395,13 @@ async function loadApps() {
     whenSeen(b, () => icon(a.pkg).then((src) => { if (src) { img.className = 'installed'; img.src = src; } }));
     return b;
   }));
-  if (tab === 'more') drawApps();
+  if (tab === 'appsPage') drawApps();
 }
 
 function trouble() {
   const v = state.vpn;
   if (!state.network) return 'تلویزیون به اینترنت وصل نیست';
-  if (v.wanted && v.config && !v.allowed) return 'فیلترشکن روی تلویزیون یک اجازه می‌خواهد. در تنظیمات روشنش کن و روی تلویزیون تأیید کن.';
+  if (v.wanted && v.config && !v.allowed) return 'فیلترشکن روی تلویزیون یک اجازه می‌خواهد. در «بیشتر»، «فیلترشکن» روشنش کن و روی تلویزیون تأیید کن.';
   if (v.wanted && v.state === 'connecting') return 'اینترنت آزاد دارد وصل می‌شود';
   if (v.wanted && v.state !== 'connected') return 'اینترنت آزاد وصل نیست، تلویزیون دوباره امتحان می‌کند';
   return '';
@@ -407,42 +415,38 @@ const autoUndone = () => !state.home || !state.keys || !state.realKeys || state.
 let drawnSetup = '';
 function drawMore() {
   const v = state.vpn;
-  $('vpnText').textContent = !v.config ? 'هنوز کانفیگی ندارد' : v.state === 'connected' ? 'روشن است: ' + v.label : v.state === 'connecting' ? 'دارد وصل می‌شود' : v.state === 'error' && v.wanted ? 'وصل نشد: ' + v.error : 'خاموش است';
+  $('vpnText').textContent = $('vpnNow').textContent = !v.config ? 'هنوز کانفیگی ندارد' : v.state === 'connected' ? 'روشن است: ' + v.label : v.state === 'connecting' ? 'دارد وصل می‌شود' : v.state === 'error' && v.wanted ? 'وصل نشد: ' + v.error : 'خاموش است';
   $('vpnSwitch').setAttribute('aria-checked', String(v.wanted));
   $('installSaid').textContent = state.install; $('installSaid').hidden = !state.install;
   $('autoRow').hidden = !('autoUpdate' in state); $('autoUpdate').setAttribute('aria-checked', String(!!state.autoUpdate));
-  if (!v.config && drawnSetup === '') $('vpnMore').open = true;
   drawAway(); drawClock(); drawWifiState(); drawNews();
-  const now = [state.home, state.start, state.keys, state.realKeys, state.screen, state.fast, state.volume.fixed].join();
+  const now = [state.home, state.start, state.keys, state.realKeys, state.screen, state.fast, state.volume.fixed, knowsAccess()].join();
   if (now === drawnSetup) return;
   drawnSetup = now;
-  const needs = [];
+  const needs = [], fixed = state.volume.fixed ? [el('div', { className: 'need' }, el('p', { textContent: 'صدای این باکس ثابت است. صدا با کنترل خود تلویزیون کم و زیاد می‌شود.' }))] : [];
+  // a newer box has a page for what it is not allowed yet (access.js)
+  if (knowsAccess()) { $('accessPage').append($('setup')); return $('setup').replaceChildren(...fixed); }
+  $('more').prepend($('setup'));
   if (autoUndone()) needs.push(el('div', { className: 'need' },
-    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش \u2068Developer options\u2069، «\u2068USB debugging\u2069» را روشن کن (اگر «\u2068Network debugging\u2069» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون روان روی گوشی می‌آید.' }),
-    el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) { await refresh(); if ($('wifi').open) lookForWifi(); } } })));
+    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش «گزینه‌های برنامه‌نویسان» (\u2068Developer options\u2069)، «اشکال‌زدایی \u2068USB\u2069» (\u2068USB debugging\u2069) را روشن کن (اگر «\u2068Network debugging\u2069» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون روان روی گوشی می‌آید.' }),
+    el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) refresh(); } })));
   const start = state.start || (state.home ? '' : 'home');                    // an older box does not say what is missing
   if (start === 'home') needs.push(need('هنوز وقتی باکس روشن می‌شود، صفحه‌ی خودش می‌آید. دکمه را بزن و روی تلویزیون «کاشی» را به‌عنوان صفحه‌ی اصلی انتخاب کن.', 'انتخاب صفحه‌ی اصلی روی تلویزیون', 'home'));
   if (start === 'over') needs.push(need('هنوز وقتی باکس روشن می‌شود، صفحه‌ی خودش می‌آید و کاشی اجازه ندارد روی آن بیاید. دکمه را بزن و روی تلویزیون «کاشی» را روشن کن.', 'دادن اجازه روی تلویزیون', 'over'));
   if (!state.keys) needs.push(need('برای کار کردن دکمه‌ها داخل یوتیوب و بقیه‌ی برنامه‌ها، یک بار «دکمه‌های کاشی» را روی تلویزیون روشن کن.', 'باز کردن تنظیمات روی تلویزیون', 'keys'));
   if (!state.realKeys) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'اندروید این باکس ' + state.android + ' است. تا «تنظیم خودکار» انجام نشود، جهت‌نما در بعضی برنامه‌ها، مثل یوتیوب تلویزیون، کار نمی‌کند.' })));
-  if (state.volume.fixed) needs.push(el('div', { className: 'need' }, el('p', { textContent: 'صدای این باکس ثابت است. صدا با کنترل خود تلویزیون کم و زیاد می‌شود.' })));
-  $('setup').replaceChildren(...needs);
+  $('setup').replaceChildren(...needs, ...fixed);
 }
 
 const toggle = (label, on, onclick) => { const b = el('button', { className: 'small', textContent: label, onclick }); b.setAttribute('aria-pressed', String(on)); return b; };
 
-async function loadMore() {
+/** What a page shows is asked for each time it is opened. */
+async function fetchFor(what, draw) {
   const asked = token;
-  if ($('wifi').open) lookForWifi();
-  try {
-    const [a, d, r, p, l] = await Promise.all(['apps', 'devices', 'reminders', 'photos', 'links'].map((x) => ask(x)));
-    if (asked !== token) return;
-    apps = a.apps; reminders = r.reminders; photos = p.photos;
-    drawApps(); drawReminders(); drawPhotos(); drawLinks(l.links);
-    $('devices').replaceChildren(...d.devices.map((p) => el('li', {}, el('span', { textContent: p.name + (p.me ? ' (همین گوشی)' : p.owner && !newer() ? ' (مدیر)' : '') }),
-      ...(p.me ? [] : [el('button', { className: 'small', textContent: 'قطع کن', onclick: async () => { if (await tell('devices/remove', { id: p.id })) loadMore(); } })]))));
-  } catch (e) { toast(why(e)); }
+  try { const r = await ask(what); if (asked === token) draw(r); } catch (e) { toast(why(e)); }
 }
+const loadPhones = () => fetchFor('devices', (d) => $('devices').replaceChildren(...d.devices.map((p) => el('li', {}, el('span', { textContent: p.name + (p.me ? ' (همین گوشی)' : p.owner && !newer() ? ' (مدیر)' : '') }),
+  ...(p.me ? [] : [el('button', { className: 'small', textContent: 'قطع کن', onclick: async () => { if (await tell('devices/remove', { id: p.id })) loadPhones(); } })])))));
 
 function drawApps() {
   $('apps').replaceChildren(...apps.map((a) => {
@@ -495,7 +499,7 @@ function drawNews() {
   const u = state.update, going = u?.own === 'going', said = u && u.own !== 'no' ? state.install : '';
   $('newer').hidden = !u || !(u.ask || going); $('newerKeys').hidden = going;
   $('newerText').textContent = !u ? '' : going ? 'کاشی دارد به‌روز می‌شود. ' + said : `نسخه‌ی ${tag(u.latest)} کاشی آمده. ` + (said || 'الان روی تلویزیون نصب شود؟');
-  $('version').textContent = tag(state.version); $('partsText').replaceChildren(...versions().flatMap(([k, v], i) => [i ? ' · ' : '', el('bdi', { textContent: k + ' ' + tag(v), dir: k === 'VPN' ? 'ltr' : 'rtl' })]));
+  $('version').textContent = u?.latest ? `نسخه‌ی ${tag(u.latest)} آمده` : 'نسخه‌ی ' + tag(state.version); $('partsText').replaceChildren(...versions().flatMap(([k, v], i) => [i ? ' · ' : '', el('bdi', { textContent: k + ' ' + tag(v), dir: k === 'VPN' ? 'ltr' : 'rtl' })]));
   $('newsText').textContent = said; $('newsText').hidden = !said;
   $('latest').textContent = !u ? '' : u.latest ? `نسخه‌ی ${tag(u.latest)} آمده` : 'نسخه‌ی تازه‌ای پیدا نشده'; $('update').disabled = going;
   if (!u) $('autoText').textContent = 'کاشی خودش شب‌ها به‌روز شود';          // a box from before 0.8 asks nobody
@@ -583,11 +587,11 @@ function drawClock() {
   $('clock').hidden = !newer(); $('sayAbroad').hidden = !newer() || !(abroad() || wrongClock());
   if (!newer()) return;
   const now = Date.now(), { zone } = state.clock, day = date(now);
-  $('clockNow').textContent = wrongClock() ? 'اشتباه است' : (abroad() ? cityOf(zone) + ' ' : '') + hour(now);
+  $('clockNow').classList.toggle('left', wrongClock()); $('clockNow').textContent = wrongClock() ? 'ساعت اشتباه است' : (abroad() ? cityOf(zone) + ' ' : '') + hour(now);
   $('clockTime').textContent = hour(now + ahead); $('clockDay').textContent = date(now + ahead);
   $('clockSaid').textContent = wrongClock() ? 'این ساعت اشتباه است. الان ' + (day === date(now + ahead) ? '' : day + '، ') + 'ساعت ' + hour(now) + ' است.'
     : abroad() ? 'تلویزیون به وقت ' + cityOf(zone) + ' است، نه به وقت این گوشی. اگر خودش هم آنجاست، درست است؛ وگرنه دکمه‌ی پایین را بزن.' : 'درست است.';
-  $('sayAbroad').textContent = 'به ساعت تلویزیون، که الان ' + hour(now + ahead) + ' است. اگر این درست نیست، پایین همین صفحه «ساعت تلویزیون» را درست کن.';
+  $('sayAbroad').textContent = 'به ساعت تلویزیون، که الان ' + hour(now + ahead) + ' است. اگر این درست نیست، در «بیشتر»، «وای‌فای و ساعت» درستش کن.';
   if ($('clockZone').dataset.at === zone) return;
   $('clockZone').dataset.at = zone;
   $('clockZone').replaceChildren(...[...new Set([...Object.keys(CITIES), zone, ZONE])].map((z) => el('option', { value: z, textContent: cityOf(z) + (z === ZONE ? ' (این گوشی)' : ''), selected: z === zone })));
@@ -653,7 +657,7 @@ $('sayLater').onclick = async () => {
 /* ---------- the TV's Wi-Fi ---------- */
 let wifi = null, looksForWifi = null;                    // the TV that is looking, by its token
 function drawWifiState() {
-  $('wifi').hidden = !('wifi' in state);
+  $('wifi').hidden = !('wifi' in state); rowOf('netPage').hidden = $('wifi').hidden && $('clock').hidden;
   $('wifiNow').textContent = state.wifi?.wired ? 'با کابل' : wifi?.ssid ? '\u2068' + wifi.ssid : '';
 }
 async function lookForWifi() {
@@ -670,7 +674,7 @@ const quoted = (ssid) => '«\u2068' + ssid + '\u2069»';     // a Latin name kee
 function drawWifi() {
   const { on, ssid, wired, can, nets } = wifi, list = can === 'list';
   const how = ssid ? 'تلویزیون به وای‌فای ' + quoted(ssid) + ' وصل است' + (wired ? '، با کابل هم.' : '.') : wired ? 'تلویزیون با کابل وصل است.' : on ? 'تلویزیون به هیچ وای‌فایی وصل نیست.' : 'وای‌فای تلویزیون خاموش است.';
-  const then = !can ? 'این تلویزیون نمی‌گذارد وای‌فایش را از اینجا تنظیم کنی. روی خود تلویزیون تنظیمش کن.' + (autoUndone() ? ' اگر «تنظیم خودکار» را بزنی، از اینجا هم می‌شود.' : '')
+  const then = !can ? 'این تلویزیون نمی‌گذارد وای‌فایش را از اینجا تنظیم کنی. روی خود تلویزیون تنظیمش کن.' + (!autoUndone() ? '' : knowsAccess() ? ' اگر در «دسترسی‌ها» «همه را بده» را بزنی، از اینجا هم می‌شود.' : ' اگر «تنظیم خودکار» را بزنی، از اینجا هم می‌شود.')
     : !list ? 'فهرست وای‌فای‌ها نیامد. اسم و رمزش را بنویس.' : nets.length ? (ssid ? 'برای عوض کردنش یکی را بزن.' : 'برای وصل شدن به وای‌فای، یکی را بزن.') : 'هیچ وای‌فایی پیدا نشد.';
   $('wifiSaid').textContent = how + ' ' + then;
   $('wifiAgain').hidden = !can;
@@ -743,7 +747,11 @@ function joinForm(n, secret, later) {
   };
   return f;
 }
-$('wifi').ontoggle = () => { if ($('wifi').open) lookForWifi(); else if (!$('wifiAll').disabled) { $('nets').replaceChildren(); $('wifiKept').hidden = true; $('given').replaceChildren(); } };
+/** Its page is closed: a password is not left behind. */
+function leaveWifi() {
+  for (const i of $('wifiAll').querySelectorAll('input')) i.value = '';
+  if (!$('wifiAll').disabled) { $('nets').replaceChildren(); $('wifiKept').hidden = true; $('given').replaceChildren(); }
+}
 $('wifiAgain').onclick = lookForWifi;
 $('wifiThere').onclick = () => tell('setup', { what: 'wifi' }, 'روی تلویزیون باز شد');
 
@@ -799,7 +807,7 @@ function drawAway() {
   else $('awayText').textContent = !w.url ? 'با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.'
     : !w.up ? 'رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.' : way.away ? 'رله وصل است و این گوشی همین حالا از همان راه وصل است.' : 'رله وصل است. از شهر دیگر هم کار می‌کند.';
   $('awayVersion').hidden = !('version' in w) || !w.up; $('awayVersion').textContent = 'نسخه‌ی رله: ' + relayIs();
-  $('awayNow').textContent = w.url ? (w.up ? 'وصل است' : 'جواب نمی‌دهد') : '';
+  $('awayNow').textContent = w.url ? (w.up ? 'رله وصل است' : 'رله جواب نمی‌دهد') : 'دعوت گوشی دیگر، کنترل از شهر دیگر';
   $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url;
   $('fromPhone').hidden = way.away && !way.line?.up;     // too large for the relay itself
   const a = state.app || {};
@@ -867,34 +875,82 @@ $('tvSettings').onclick = () => tell('setup', { what: 'settings' }, 'روی تل
 $('remove').onclick = () => { if (confirm('کاشی از باکس حذف شود؟ کانفیگ فیلترشکن، کاشی‌ها، عکس‌ها و گوشی‌های وصل‌شده هم پاک می‌شوند.')) tell('setup', { what: 'remove' }, 'روی تلویزیون تأیید کن'); };
 $('vpnSwitch').onclick = async () => { await tell('vpn', { on: !state.vpn.wanted }); refresh(); };
 
-/* ---------- screens ---------- */
+/* ---------- pages ---------- */
 /** The settings are everybody's; who has no use for them hides them on the phone in the hand. */
 const settings = () => !!state?.owner && !localStorage.getItem('kashi-plain');
 function drawTabs() {
   $('moreTab').hidden = !settings(); $('showMore').hidden = !state?.owner || settings();
-  if (!settings() && tab === 'more') go('home');
+  if (!may(tab)) go('home');
 }
 $('hideMore').onclick = () => { localStorage.setItem('kashi-plain', '1'); drawTabs(); toast('تنظیمات روی این گوشی پنهان شد'); };
 $('showMore').onclick = () => { localStorage.removeItem('kashi-plain'); drawTabs(); go('more'); };
 
-let tab = 'home';
-/** The long pages need the room of the masthead. */
-const plain = () => ['channels', 'films', 'more'].includes(tab);
+const TABS = ['home', 'keys', 'more'];
+/** What a page asks the box for when it is opened, and what it does when it is left. */
+const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => loadLive(), sayPage: () => readReminders().catch((e) => toast(why(e))), photosPage: () => fetchFor('photos', (r) => { photos = r.photos; drawPhotos(); }),
+  accessPage: () => watchAccess(), netPage: () => { if ('wifi' in state) lookForWifi(); }, appsPage: () => fetchFor('apps', (r) => { apps = r.apps; drawApps(); }), phonesPage: () => { loadPhones(); fetchFor('links', (r) => drawLinks(r.links)); } };
+const LEAVES = { keys: () => writing(false), netPage: () => leaveWifi() };
+/** What can lie over a page: the picture on the whole phone, and what now.js and the app (shell.js) add. */
+const OVER = { full: (on) => grow(on) }, lies = new Set();
+const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'accessPage' ? settings() && knowsAccess() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
+const rowOf = (page) => document.querySelector(`#more [data-page="${page}"]`);
+
+/**
+ * The page that is seen, and before it those its way back leads through. The phone's own back goes the same way: the
+ * browser's history has an entry for each of them, with all up to it in its state. [made]: what that has by now; it moves
+ * back a moment after it is told to, [moving].
+ */
+let tab = 'home', trail = ['home'], made = null, moving = false;
+/** One page further; one that was passed on the way here is gone back to. */
 function go(name) {
-  if ((name === 'more' && !settings()) || (name === 'films' && !hasFilms()) || (name === 'channels' && !hasLive())) return;
-  if (name !== 'keys') { writing(false); grow(false); }
-  if (name !== 'more') for (const i of $('nets').querySelectorAll('input')) i.value = '';     // a password is not left behind
-  tab = name;
-  $('masthead').hidden = !state || plain() || misses >= 2;
-  for (const t of ['home', 'keys', 'channels', 'films', 'more']) $(t).hidden = t !== name;
-  for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === name);
-  if (name === 'more') loadMore();
-  if (name === 'films') loadFilms();
-  if (name === 'channels') loadLive();
-  showLive();
-  if (name === 'keys') look();
+  if (!may(name)) return;
+  const i = trail.indexOf(name);
+  trail = i < 0 ? [...trail.filter((p) => !OVER[p] || OVER[name]), name] : trail.slice(0, i + 1);
+  turn(!OVER[name]);
 }
-document.querySelector('nav').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
+const back = () => { if (trail.length > 1) { trail = trail.slice(0, -1); turn(); } };
+/** Something comes to lie over the page, or goes. */
+function lay(name, on) {
+  if (on) lies.add(name); else lies.delete(name);
+  if (trail.includes(name) !== on) { trail = on ? [...trail, name] : trail.filter((p) => p !== name); settle(); }
+}
+/** Shows where the trail ends. [anew]: the page is opened, though it may be the one that is there. */
+function turn(anew) {
+  const was = tab; tab = trail.filter((p) => !OVER[p]).pop();
+  for (const [name, show] of Object.entries(OVER)) { const on = trail.includes(name); if (on !== lies.has(name)) { lay(name, on); show(on); } }
+  if (was !== tab) LEAVES[was]?.();
+  $('masthead').hidden = !state || plain() || misses >= 2;
+  for (const m of document.querySelectorAll('#app > main')) m.hidden = m.id !== tab;
+  const under = trail.filter((p) => TABS.includes(p)).pop();
+  for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === under);
+  $('top').hidden = TABS.includes(tab); $('topName').textContent = { films: 'فیلم', channels: 'زنده' }[tab] || rowOf(tab)?.querySelector('b').textContent || '';
+  showLive(); drawNow();
+  if (was !== tab) { if (rowOf(tab)) $(tab).scrollTop = 0; (rowOf(was) && tab === 'more' ? rowOf(was) : $('topName')).focus({ preventScroll: true }); }
+  if (was !== tab || anew) OPENS[tab]?.();
+  settle();
+}
+/** The browser's history is made the same. */
+function settle() {
+  made ??= history.state?.trail || [];
+  if (moving) return;
+  let same = 0; while (same < made.length && made[same] === trail[same]) same++;
+  const to = Math.min(same + 1, trail.length);
+  if (made.length > to) { moving = true; return history.go(to - made.length); }
+  if (made.length > same || !made.length) { made = trail.slice(0, to); history.replaceState({ trail: made }, ''); }
+  while (made.length < trail.length) { made = trail.slice(0, made.length + 1); history.pushState({ trail: made }, ''); }
+}
+window.addEventListener('popstate', (e) => {
+  made = e.state?.trail || []; keepAddress();
+  if (moving) { moving = false; return settle(); }
+  if ($('app').hidden && !lies.size) return;
+  trail = made.filter(may); if (trail[0] !== 'home') trail = ['home'];
+  turn();
+});
+$('topBack').onclick = back;
+$('more').onclick = (e) => { const b = e.target.closest('[data-page]'); if (b) go(b.dataset.page); };
+document.querySelector('nav').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { trail = b.dataset.tab === 'home' ? ['home'] : ['home', b.dataset.tab]; turn(true); } };
+/** The long pages need the room of the masthead. */
+const plain = () => !['home', 'keys'].includes(tab);
 
 let misses = 0;
 /** The app goes over to another box: nothing of the one before stays on the page. [seen]: what this one said last, or null. */
@@ -904,15 +960,15 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); $('filmsTab').hidden = !hasFilms(); otherLive();
+  otherFilms(); otherLive(); otherNow(); otherAccess();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
-  for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets']) $(id).replaceChildren();
-  if (state) { drawTheme(); drawTiles(); }
+  for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
+  if (state) { drawTheme(); drawTiles(); drawWays(); }
 }
 async function refresh() {
   if (!token || document.hidden) return;
-  const revision = themeRevision, asked = token, sent = Date.now();
+  const revision = themeRevision, asked = token, sent = Date.now(), before = acts;
   try {
     const next = await ask('state');
     if (asked !== token) return;                         // the answer of the box before this one
@@ -923,10 +979,10 @@ async function refresh() {
     misses = 0;
     if (newer()) readClock(sent);
     if (APP) { way.saw(state); way.lost(false); }
-    drawTheme(); drawTiles(); drawMore(); loadApps();
-    drawTabs(); sawFilms(); sawLive();
+    drawTheme(); drawTiles(); drawWays(); drawMore(); loadApps();
+    drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
     // who sent one waits for its «دیدم»
-    if (tab === 'more' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
+    if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();
     look();
   } catch (e) {
@@ -940,8 +996,13 @@ async function refresh() {
   $('masthead').hidden = plain() || misses >= 2;
 }
 
+/** Safari makes a home-screen icon out of the address: this phone's key is in it, on whatever page. */
+function keepAddress() {
+  const at = APP ? way.address(token) : token ? '#k=' + token : '';
+  if (navigator.standalone === false && location.hash !== at) history.replaceState(history.state, '', location.pathname + at);
+}
 function show() {
-  if (navigator.standalone === false) history.replaceState(null, '', location.pathname + (APP ? way.address(token) : token ? '#k=' + token : ''));
+  keepAddress();
   // without a code of the TV's there is nothing to pair with: it is looked for again
   if (APP && !token && !(way.box && $('code').value)) return way.find();
   $('pair').hidden = !!token;
@@ -956,10 +1017,10 @@ if (saved && !token) keepToken(saved[1]);
 const scanned = saved || APP ? '' : latin(location.hash);
 if (scanned.length === 6) {
   $('code').value = scanned;
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(history.state, '', location.pathname);
   // the QR of a box this phone is already paired with just opens it
 }
-// once films.js and live.js are there too; the app begins in shell.js
+// once the other scripts are there too; the app begins in shell.js
 if (!APP) document.addEventListener('DOMContentLoaded', () => { show(); if (!token && scanned) $('phoneName').focus(); });
 setInterval(refresh, 2500);
 document.addEventListener('visibilitychange', refresh);

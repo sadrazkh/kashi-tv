@@ -50,8 +50,9 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await P.js(`clockSent = 0`); await some({ slow: -3 * 864e5 }); check('a clock that woke in the past is put right by itself', await until(right));
   // a box from before 0.4
   await some({ old: true }); await P.sees(`!('clock' in state)`); await P.js(`go('more')`);
-  check('an older box keeps them for its owner', !(await get('/api/state', family)).owner && await P.js(`tab === 'more'`));
-  check('and is asked for nothing it does not know', await P.sees(`document.querySelectorAll('#reminders li').length === 1 && document.querySelectorAll('#reminders button').length === 1 && ['clock', 'wifi', 'invite', 'sayAbroad', 'filmsTab', 'channelsTab'].every((id) => document.getElementById(id).hidden)`));
+  check('an older box keeps them for its owner', !(await get('/api/state', family)).owner && await P.js(`tab === 'more'`)); await P.js(`go('sayPage')`);
+  check('and is asked for nothing it does not know', await P.sees(`document.querySelectorAll('#reminders li').length === 1 && document.querySelectorAll('#reminders button').length === 1 && ['clock', 'wifi', 'invite', 'sayAbroad', 'ways', 'nowOpen', 'nowToggle'].every((id) => document.getElementById(id).hidden) && ['netPage', 'accessPage'].every((p) => rowOf(p).hidden)`));
+  check('its bar is the volume, play and home', await P.js(`[...document.querySelectorAll('#strip button')].filter((b) => b.offsetParent && !b.disabled).map((b) => b.dataset.key).join() === 'voldown,volup,play,home'`));
   await P.shot('old-settings.png', process.env.SHOTS);
   await P.fill({ say: 'سلام', sayTime: '23:58' }); await P.press('#sayLater'); check('its reminder is for every day', await P.sees(`document.querySelectorAll('#reminders li').length === 2`) && (await P.js(`document.getElementById('reminders').textContent.includes('هر روز')`)) === false);
   await P.fill({ say: 'سلام' }); await P.press('#sayNow'); check('and its message as before', await until(async () => (await tv()).message?.text === 'سلام') && !(await tv()).message.ring);
@@ -68,27 +69,26 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await I.js(`localStorage.setItem('token', '${token}'); location.reload()`); await sleep(800);
 
   // ---- the settings
-  await I.js(`go('more')`);
+  await I.js(`go('more')`); await I.shot('phone-settings.png'); await I.js(`go('phonesPage')`);
   check('the phones are listed', await I.sees(`document.querySelectorAll('#devices li').length === 3`));
-  await I.shot('phone-settings.png');
   check('night gathering is the default', (await tv()).theme === 9 && await I.js("document.documentElement.dataset.theme === '9'"));
   check('no phone is said to be above the others', !(await I.js(`document.body.textContent`)).includes('مدیر'));
   check('any phone can set the theme', (await post('/api/theme', { theme: 9 }, family)).status === 200);
   check('invalid theme is refused', (await post('/api/theme', { theme: 10 }, token)).status === 400);
-  await I.press('#themePicker summary');
+  await I.js(`go('themePage')`);
   check('all nine previews are available', await I.js("document.querySelectorAll('#themes button').length === 9"));
   for (let id = 1; id <= 9; id++) {
     await I.press('#themes button[data-theme="' + id + '"]');
     check('theme ' + id + ' reaches the TV and phone', await I.sees("document.querySelector('#themes [aria-pressed=true]').dataset.theme === '" + id + "'") &&
       await T.sees("document.getElementById('tv').dataset.theme === '" + id + "'"));
   }
-  await I.press('#themePicker summary');
+  await I.js(`go('more')`);
   // hidden by whom they are too much for, on that phone only
   await I.press('#hideMore'); check('the settings can be hidden on this phone', await I.sees(`document.getElementById('moreTab').hidden && document.getElementById('more').hidden && !document.getElementById('home').hidden`));
   await I.js(`location.reload()`); await sleep(500); check('and stay so', await I.sees(`document.querySelectorAll('.tile').length === 4 && document.getElementById('moreTab').hidden && !document.getElementById('showMore').hidden`));
   await I.js(`document.getElementById('showMore').scrollIntoView()`); await I.shot('show-settings.png', process.env.SHOTS);
   check('a small button at the very end brings them back', await I.js(`document.getElementById('home').lastElementChild.id === 'showMore'`)); await I.press('#showMore');
-  check('at once', await I.sees(`!document.getElementById('moreTab').hidden && !document.getElementById('more').hidden && document.getElementById('showMore').hidden && document.querySelectorAll('#devices li').length === 3`));
+  check('at once', await I.sees(`!document.getElementById('moreTab').hidden && !document.getElementById('more').hidden && document.getElementById('showMore').hidden`)); await I.js(`go('phonesPage')`); await I.sees(`document.querySelectorAll('#devices li').length === 3`);
 
   await I.js(`[...document.querySelectorAll('#devices li')].find((l) => l.querySelector('button')).querySelector('button').click()`);
   check('an old entry goes, the phone in the hand cannot', await I.sees(`document.querySelectorAll('#devices li').length === 2 && document.querySelectorAll('#devices button').length === 1`));
@@ -96,7 +96,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   // ---- a sentence on the TV: now, or at its hour
   const set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) }), toast = (text) => I.sees(`document.getElementById('toast').textContent.includes('${text}')`);
   const line = (text) => I.js(`[...document.querySelectorAll('#reminders li')].find((l) => l.textContent.includes('${text}'))?.textContent`), under = (text, n) => I.js(`[...document.querySelectorAll('#reminders li')].find((l) => l.textContent.includes('${text}')).querySelectorAll('button')[${n}].click()`);
-  await I.press('#sayNow'); check('nothing written is said', await toast('اول بنویس') && !(await tv()).message);
+  await I.js(`go('sayPage')`); await I.press('#sayNow'); check('nothing written is said', await toast('اول بنویس') && !(await tv()).message);
   await I.fill({ say: 'ناهار حاضر است' }); await I.press('#sayNow');
   check('a message comes this moment, with its sound', await until(async () => { const m = (await tv()).message; return m?.text === 'ناهار حاضر است' && m.ring; }) && await I.sees(`document.getElementById('say').value === ''`)); await post('/api/key', { key: 'ok' }, token);
   await set({ deaf: true }); await I.fill({ say: 'سلام' }); await I.press('#sayNow');
@@ -121,10 +121,11 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
 
   // ---- the TV's clock
   const clock = (id) => I.js(`document.getElementById('${id}').textContent`), zone = await I.js('ZONE'); await set({ zone });
-  await I.js(`document.getElementById('clock').open = true; document.getElementById('clock').scrollIntoView(); refresh()`); check('the TV\'s clock is told', await I.sees(`document.getElementById('clockSaid').textContent === 'درست است.'`));
+  check('it says it is on a cable', (await clock('wifiNow')) === 'با کابل'); check('the networks are not looked for before one asks', await I.js(`wifi === null`));
+  await I.js(`go('netPage'); document.getElementById('clock').scrollIntoView(); refresh()`); check('the TV\'s clock is told', await I.sees(`document.getElementById('clockSaid').textContent === 'درست است.'`));
   await I.shot('settings-clock.png', process.env.SHOTS);
   check('what the answer took is not its fault', await I.js(`(() => { const { now } = state.clock; state.clock.now = Date.now() - 9e4; readClock(Date.now() - 1e5); state.clock.now = now; return ahead === 0; })()`));
-  await I.js(`clockSent = Date.now()`); await set({ slow: -26 * 36e5 }); check('a wrong one is said to be wrong', await I.sees(`document.getElementById('clockSaid').textContent.includes('اشتباه است') && document.getElementById('clockNow').textContent === 'اشتباه است'`), await clock('clockSaid'));
+  await I.js(`clockSent = Date.now()`); await set({ slow: -26 * 36e5 }); check('a wrong one is said to be wrong', await I.sees(`document.getElementById('clockSaid').textContent.includes('اشتباه است') && document.getElementById('clockNow').textContent === 'ساعت اشتباه است'`), await clock('clockSaid'));
   await I.shot('settings-clock-wrong.png', process.env.SHOTS); check('and is not set over and over', !await right());
   await I.press('#clockSame'); check('one press puts it right', await until(right) && await I.sees(`document.getElementById('clockSaid').textContent === 'درست است.'`));
   await I.js(`{ const z = document.getElementById('clockZone'); z.value = 'Asia/Kabul'; z.dispatchEvent(new Event('change')); }`);
@@ -134,8 +135,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
 
   // ---- its Wi-Fi
   const net = (name) => I.js(`[...document.querySelectorAll('.net')].find((b) => b.textContent.includes('${name}')).click()`), said = (text) => I.sees(`document.querySelector('#nets [role=status]')?.textContent.includes('${text}')`);
-  const again = async (o) => { await set(o); await I.js(`{ const w = document.getElementById('wifi'); w.open = false; document.getElementById('wifiSaid').textContent = ''; setTimeout(() => { w.open = true; }, 60); }`); await I.sees(`/تلویزیون (به|با)/.test(document.getElementById('wifiSaid').textContent)`); };
-  check('it says it is on a cable', await clock('wifiNow') === 'با کابل'); check('the networks are not looked for before one asks', await I.js(`wifi === null`));
+  const again = async (o) => { await set(o); await I.js(`go('more'); document.getElementById('wifiSaid').textContent = ''; setTimeout(() => go('netPage'), 60)`); await I.sees(`/تلویزیون (به|با)/.test(document.getElementById('wifiSaid').textContent)`); };
   await again({}); check('then they are listed, the strongest first', await I.js(`document.querySelectorAll('.net').length === 4 && document.querySelector('.net').textContent.includes('Khaneh') && document.querySelectorAll('.net [aria-label="رمز می‌خواهد"]').length === 2`));
   await net('Mehman'); check('one with a lock asks for its password, as it is typed', await I.js(`(() => { const i = document.querySelector('.join input'); return i.type === 'text' && i.getAttribute('autocomplete') === 'off' && i.getAttribute('autocapitalize') === 'none' && document.activeElement === i; })()`));
   await I.js(`document.getElementById('wifi').scrollIntoView()`); await I.shot('settings-wifi.png', process.env.SHOTS);
@@ -157,26 +157,31 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('no answer from there is no failure, and is explained', await said('شاید تلویزیون رفته'));
   await again({ can: 'name', wired: true, ssid: '' }); check('a TV that cannot list them asks for the name', await I.js(`document.querySelectorAll('.net').length === 0 && document.querySelectorAll('.join input').length === 2`)); await I.shot('settings-wifi-name.png', process.env.SHOTS);
   await I.js(`{ const [n, p] = document.querySelectorAll('.join input'); n.value = 'Mehman 5G'; p.value = '12345678'; document.querySelector('.join button').click(); }`); check('and takes it', await until(async () => (await tv()).ssid === 'Mehman 5G')); await I.sees(`!document.getElementById('wifiAll').disabled`);
-  await I.js(`document.querySelectorAll('.join input')[1].value = '12345678'; go('home'); go('more')`); check('no password is left behind', await I.js(`[...document.querySelectorAll('#nets input')].every((i) => !i.value) && !JSON.stringify(localStorage).includes('12345678')`));
-  await I.sees(`!document.getElementById('wifiAgain').disabled`); await set({ setup: false }); await I.sees(`document.getElementById('setup').textContent.includes('تنظیم خودکار')`); await again({ can: '' });
-  check('one that does not allow it says what would', await I.sees(`document.getElementById('wifiSaid').textContent.includes('نمی‌گذارد') && document.getElementById('wifiSaid').textContent.includes('تنظیم خودکار') && document.getElementById('wifiAgain').hidden`)); await I.shot('settings-wifi-cannot.png', process.env.SHOTS);
+  await I.js(`document.querySelectorAll('.join input')[1].value = '12345678'; go('home')`); check('no password is left behind', await I.js(`[...document.querySelectorAll('#nets input')].every((i) => !i.value) && !JSON.stringify(localStorage).includes('12345678')`));
+  await I.sees(`!document.getElementById('wifiAgain').disabled`); await set({ setup: false, noNow: true }); await I.sees(`document.getElementById('setup').textContent.includes('تنظیم خودکار')`); await again({ can: '' });
+  check('one from before 0.10 that does not allow it says what would', await I.sees(`document.getElementById('wifiSaid').textContent.includes('نمی‌گذارد') && document.getElementById('wifiSaid').textContent.includes('تنظیم خودکار')`));
+  await set({ noNow: false }); await I.sees(`'access' in state`); await again({});
+  check('one that does not allow it says what would', await I.sees(`document.getElementById('wifiSaid').textContent.includes('نمی‌گذارد') && document.getElementById('wifiSaid').textContent.includes('همه را بده') && document.getElementById('wifiAgain').hidden`)); await I.shot('settings-wifi-cannot.png', process.env.SHOTS);
   await I.press('#wifiThere'); check('and opens its own page of it', await until(async () => (await tv()).showing === 'تنظیمات وای‌فای'));
   await again({ setup: true, can: 'list', ssid: '' }); await post('/api/key', { key: 'home' }, token);
 
   // ---- all of the settings on small phones
-  await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`); await net('Mehman');
+  await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`); await set({ sees: false, usb: false, dev: false });
   for (const [w, h] of [[320, 568], [375, 549]]) {
-    await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150);
-    const out = await I.js(`[...document.querySelectorAll('#more *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth || (e.matches('button, select, summary, input:not([type=checkbox], [type=radio])') && r.height < 42)); }).map((e) => e.tagName + '#' + (e.id || e.textContent.trim().slice(0, 30))).join('; ') + (document.getElementById('more').scrollWidth > innerWidth ? ' too wide' : '')`);
-    check(`the settings fit a ${w}×${h} phone, with large targets`, !out, out);
-    for (const id of ['more', 'wifi', 'clock', 'invite', 'awayForm', 'hideMore']) { await I.js(`document.getElementById('${id}').scrollTop = 0; document.getElementById('${id}').scrollIntoView()`); await I.shot(`settings-${w}-${id}.png`, process.env.SHOTS); }
+    await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150); const out = [];
+    for (const p of ['more', ...await I.js(`[...document.querySelectorAll('#more [data-page]')].map((b) => b.dataset.page)`)]) {
+      await I.js(`go('more'); go('${p}')`); await (p === 'accessPage' ? I.sees(`!$('steps').hidden`) : p === 'netPage' ? I.sees(`document.querySelector('.net')`) : sleep(120)); if (p === 'netPage') await net('Mehman');
+      out.push(...await I.js(`[...document.querySelectorAll('#top *, #${p} *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth || (e.matches('button, select, summary, input:not([type=checkbox], [type=radio])') && r.height < 42)); }).map((e) => '${p} ' + e.tagName + '#' + (e.id || e.textContent.trim().slice(0, 30))).concat($('${p}').scrollWidth > innerWidth ? '${p} too wide' : [])`)); await I.js(`$('toast').hidden = true`); await I.shot(`settings-${w}-${p}.png`, process.env.SHOTS);
+    }
+    check(`the settings fit a ${w}×${h} phone, with large targets`, !out.length, out.join('; '));
   }
+  await set({ sees: true, usb: true, dev: true });
   await I.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 
   // two pictures of this very test, one larger than a TV
   const big = path.join(profile, 'big.png'), jpg = path.join(profile, 'wide.png');
   await T.shot('big.png', profile); await I.shot('wide.png', profile);
-  await I.files('#photoFiles', [big, jpg]);
+  await I.js(`go('photosPage')`); await I.files('#photoFiles', [big, jpg]);
   await I.sees(`document.querySelectorAll('#photos button').length === 2`, 15); await I.js(`document.getElementById('photos').scrollIntoView()`);   // a small one is fetched when it is to be seen
   check('photos reach the box', await I.sees(`document.querySelectorAll('#photos img').length === 2`), await I.js(`document.getElementById('toast').textContent`));
   check('no larger than a TV', await I.js(`Promise.all([...document.querySelectorAll('#photos img')].map((i) => i.decode().then(() => Math.max(i.naturalWidth, i.naturalHeight) <= 1920))).then((a) => a.every(Boolean))`));
@@ -184,21 +189,26 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await I.press('#photos button'); check('one is taken away', await I.sees(`document.querySelectorAll('#photos button').length === 1`));
 
   fs.writeFileSync(path.join(profile, 'app.apk'), Buffer.alloc(3e5, 7));
-  await I.files('#apk', [path.join(profile, 'app.apk')]);
+  await I.js(`go('appsPage')`); await I.files('#apk', [path.join(profile, 'app.apk')]);
   check('an APK is sent', await I.sees(`document.getElementById('installSaid').textContent.includes('نصب')`, 12));
 
   // ---- the TV's picture on the phone, a finger on it, and writing
   await I.js(`go('keys')`);
   check('the TV shows on the phone', await I.sees(`!document.getElementById('live').hidden && document.getElementById('live').dataset.drawn > 0 && document.getElementById('live').width > 900`));
   await I.js(`document.getElementById('toast').hidden = true`); await I.shot('phone-live.png');
+  const LONG = { pkg: 'yt', title: 'طرز تهیه‌ی قورمه‌سبزی خوش‌رنگ و جاافتاده به روش مادربزرگ، قسمت دوازدهم', by: 'آشپزخانه‌ی ایرانی', state: 'playing', at: 754e3, length: 1834e3, can: ['toggle', 'seek', 'next', 'prev'] }, tall = [];
   // everything one steers with is there at once: on a small iPhone in its browser, an older one's app, and any of them turned sideways
   for (const [w, h] of [[375, 548], [320, 568], [375, 667], [390, 664], [844, 390], [667, 331]]) {
     await I.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(150);
-    const out = await I.js(`(() => { const at = (q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return r.width < 40 || r.top < -1 || r.bottom > innerHeight + 1 || r.left < -1 || r.right > innerWidth + 1 || !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) ? q + ' ' + [r.left, r.top, r.right, r.bottom].map(Math.round) : ''; };
-      return ['#live', '#grow', '#back', '#write', '#strip [data-key=home]', '#strip [data-key=volup]', 'nav [data-tab=home]', ...(innerWidth > innerHeight ? [] : ['#pad [data-key=up]', '#pad [data-key=ok]', '#pad [data-key=down]'])].map(at).filter(Boolean).join('; '); })()`);
-    check(`all of it is on a ${w}×${h} screen`, !out, out); await I.shot(`keys-${w}x${h}.png`, process.env.SHOTS);
+    for (const media of [null, LONG]) {
+      await set({ media }); await I.js('refresh()'); await I.sees(`${media ? '' : '!'}$('strip').classList.contains('on')`); await sleep(100);
+      const out = await I.js(`(() => { const at = (q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return r.width < 40 || r.height < 40 || r.top < -1 || r.bottom > innerHeight + 1 || r.left < -1 || r.right > innerWidth + 1 || !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) ? q + ' ' + [r.left, r.top, r.right, r.bottom].map(Math.round) : ''; };
+        return ['#live', '#grow', '#back', '#write', '#strip [data-key=home]', '#strip [data-key=volup]', '#strip [data-key=voldown]', ...(${!!media} ? ['#nowOpen', '#nowToggle'] : ['#nowKey']), 'nav [data-tab=home]', ...(innerWidth > innerHeight ? [] : ['#pad [data-key=up]', '#pad [data-key=ok]', '#pad [data-key=down]'])].map(at).filter(Boolean).concat($('keys').scrollHeight > $('keys').clientHeight + 1 ? 'it scrolls' : []).join('; '); })()`);
+      check(`all of it is on a ${w}×${h} screen${media ? ', with something on' : ''}`, !out, out); await I.shot(`keys-${w}x${h}${media ? '-on' : ''}.png`, process.env.SHOTS); tall.push(await I.js(`$('strip').offsetHeight`));
+    }
+    const [bare, full] = tall.splice(0); if (h > w) check('what is on takes no more height than nothing', full <= bare, `${bare} ${full}`);
   }
-  await I.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await set({ media: null }); await I.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await I.js(`go('home')`); check('the other pages are without it', await I.js(`document.getElementById('live').hidden`));
   await I.js(`go('keys')`); check('and it is back at once', await I.js(`!document.getElementById('live').hidden`));
   // [side]: the picture lies on its side, and right on the TV is down on the phone
@@ -290,7 +300,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     const row = (name) => `[...$('filmList').children].find((l) => l.textContent.includes('${name}'))`, text = (e) => I.js(`${e}?.textContent`), shown = (id) => `!$('${id}').hidden`;
     const button = (name, label) => I.js(`[...${row(name)}.querySelectorAll('button')].find((b) => b.textContent.includes('${label}')).click()`);
     const pick = (id, value) => I.js(`$('${id}').value = '${value}'; $('${id}').dispatchEvent(new Event('change'))`);
-    await I.js(`go('films')`); check('the films have a tab', await I.sees(`tab === 'films' && document.querySelectorAll('#filmList li').length === 4`));
+    await I.js(`go('home')`); await I.press('#filmsWay'); check('the films have a page, a press away from home', await I.sees(`tab === 'films' && $('topName').textContent === 'فیلم' && document.querySelectorAll('#filmList li').length === 4`));
     check('one half seen says how much is left', await I.sees(`${row('Matrix')}.textContent.includes('۱ ساعت و ۳۵ دقیقه مانده') && ${row('Matrix')}.textContent.includes('زیرنویس دارد')`), await text(row('Matrix')));
     check('one that failed says why', /سایت دیگر جواب نمی‌دهد/.test(await text(row('Khane')))); check('one that was seen says that it goes soon', /دیده شده.*به‌زودی پاک می‌شود/.test(await text(row('Bacheha'))));
     check('a film has its own picture, where there is one', await I.sees(`document.querySelectorAll('#filmList img').length === 1 && ${row('Matrix')}.querySelector('img')`));
@@ -336,8 +346,8 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     check('what was picked is named, and asked about', await I.sees(`$('newWhat').textContent.includes('Dar.Barouye.Elly.2009.720p.mkv') && $('newWhat').querySelector('small').textContent === '۵ مگابایت، با زیرنویس' && $('filmUrlRow').hidden && $('newKeep').querySelector(':checked').value === '7d'`)); await I.shot('films-new.png', process.env.SHOTS);
     await I.js(`document.querySelector('[name=keep][value=seen]').click()`); await set({ cut: 2 }); await I.press('#newGo');
     check('it says how far it is, and that the page is to stay open', await I.sees(`${shown('sending')} && $('sendSaid').textContent.includes('٪ از ۵ مگابایت') && $('sending').textContent.includes('باز نگه دار')`)); await I.js(`$('films').scrollTo(0, 0)`); await I.shot('phone-film-sending.png');
-    await I.js(`go('keys')`); check('it goes on under another tab, which says so', await I.sees(`$('filmsLabel').textContent.includes('٪')`)); check('all of it is there, though the line broke', await whole('Elly', hers), JSON.stringify(await film('Elly')));
-    check('its subtitle with it', (({ subs: n, subName, subSum, keep, from }) => `${n} ${subName} ${keep} ${from}` === '1 Dar.Barouye.Elly.2009.srt seen phone' && subSum === subs.sum)(await film('Elly'))); check('and the page is as before', await I.sees(`$('filmsLabel').textContent === 'فیلم' && $('sending').hidden && !onItsWay()`));
+    await I.js(`go('keys')`); check('it goes on under another page, which says so', await I.sees(`!$('sendBadge').hidden && $('sendBadge').textContent.includes('٪') && $('filmsLabel').textContent.includes('٪')`)); check('all of it is there, though the line broke', await whole('Elly', hers), JSON.stringify(await film('Elly')));
+    check('its subtitle with it', (({ subs: n, subName, subSum, keep, from }) => `${n} ${subName} ${keep} ${from}` === '1 Dar.Barouye.Elly.2009.srt seen phone' && subSum === subs.sum)(await film('Elly'))); check('and the page is as before', await I.sees(`$('filmsLabel').textContent.trim() === 'فیلم' && $('sendBadge').hidden && $('sending').hidden && !onItsWay()`));
     const two = make('Jodaei.2011.mkv', 9e6); await I.js(`go('films')`); await I.files('#filmFiles', [two.path]); await I.press('#newGo'); await I.sees(`jobs[0]?.got > 0`); await I.press('#sendStop');
     check('it can be held', await I.sees(`$('sending').hidden && ${row('Jodaei')}?.textContent.includes('نیمه‌کاره مانده')`), await text(row('Jodaei'))); const some1 = (await film('Jodaei')).got; await sleep(600); check('and nothing more goes', (await film('Jodaei')).got === some1 && some1 < 9e6, some1); await I.shot('films-half.png', process.env.SHOTS);
     await slow(0); await button('Jodaei', 'ادامه‌ی فرستادن'); check('and goes on from there', await whole('Jodaei', two) && Number(/at=(\d+)/.exec(await I.js('pieces[0]'))[1]) >= some1, await I.js('pieces[0]'));
@@ -363,7 +373,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
 
     // on the TV's home
     await I.press('#filmsTile'); check('the films can be put on the TV\'s home', await until(async () => (await tv()).tiles.some((t) => t.kind === 'films')) && await I.sees(`$('filmsTile').getAttribute('aria-pressed') === 'true'`)); await I.js(`go('home')`); await post('/api/key', { key: 'home' }, token); check('with a drawing of their own there', await T.sees(`document.querySelectorAll('#grid button').length === 7 && document.querySelector('#grid [src*="symbol-7"]')?.naturalWidth === 112`)); await T.shot('tv-films-tile.png', process.env.SHOTS); await I.shot('films-tile.png', process.env.SHOTS);
-    await I.js(`[...document.querySelectorAll('.tile')].find((t) => t.textContent.includes('فیلم‌ها')).click()`); check('its tile on the phone is this tab', await I.js(`tab === 'films'`)); await I.press('#filmsTile'); check('and taken off again', await until(async () => !(await tv()).tiles.some((t) => t.kind === 'films')));
+    await I.js(`[...document.querySelectorAll('.tile')].find((t) => t.textContent.includes('فیلم‌ها')).click()`); check('its tile on the phone is this page, and then home needs no other way to it', await I.js(`tab === 'films' && $('filmsWay').hidden`)); await I.press('#filmsTile'); check('and taken off again', await until(async () => !(await tv()).tiles.some((t) => t.kind === 'films')));
 
     // on small screens, with everything open
     await post('/api/films/play', { id: (await film('Elly')).id }, token); await I.sees(shown('playing')); await I.js(`browse('1A2B-3C4D', '')`); await I.press('#filmByLink'); await I.sees(`${shown('browser')} && ${shown('newFilm')}`);
@@ -375,10 +385,10 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     await I.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }); await I.press('#filmCancel'); await I.press('#playStop'); await I.sees(`$('playing').hidden`); await I.js(`closeBrowser()`);
   }
 
-  await I.js(`go('more')`); const onHome = async () => (await tv()).tiles.some((t) => t.label === 'VLC'), vlc = () => I.js(`[...$('apps').children].find((l) => l.textContent.includes('VLC')).querySelectorAll('button')[1].click()`);
+  await I.js(`go('appsPage')`); const onHome = async () => (await tv()).tiles.some((t) => t.label === 'VLC'), vlc = () => I.js(`[...$('apps').children].find((l) => l.textContent.includes('VLC')).querySelectorAll('button')[1].click()`);
   await I.sees(`$('apps').textContent.includes('VLC')`); await vlc(); check('an app is put on the TV\'s home', await until(onHome) && await I.sees(`state.tiles.at(-1).label === 'VLC' && new Set(state.tiles.map((t) => t.color)).size === 5`)); await vlc(); check('and taken off it', await until(async () => !(await onHome())));
   await I.press('#autoUpdate'); check('the nightly update is turned off', await until(async () => (await tv()).autoUpdate === false));
-  await I.js(`document.getElementById('leaving').open = true`);
+  await I.js(`go('aboutPage')`);
   await I.press('#leave'); check('the box\'s own home screen is one press away', await until(async () => (await tv()).showing === 'صفحه‌ی خود باکس'));
   await I.press('#tvSettings'); check('so are the TV\'s settings', await until(async () => (await tv()).showing === 'تنظیمات'));
   await I.js(`window.confirm = (q) => { window.asked = q; return false; }`); await I.press('#remove'); await new Promise((r) => setTimeout(r, 400));
@@ -391,11 +401,11 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     const L = await page(390, 844, 2, true, `${BOX}/#k=${token}`, `localStorage.setItem('token', '${token}')`), live = async () => (await tv()).live, on = (o) => post('/api/live/do', o, token);
     const text = (id) => L.js(`$('${id}').textContent`), first = () => L.js(`document.querySelector('#channelList li')?.dataset.id`), row = (id) => `document.querySelector('#channelList [data-id="${id}"]')`, times = (p) => L.js(`calls.filter((c) => c.startsWith('${p}')).length`);
     await L.js(`window.calls = []; window.open = 0; window.most = 0; window.lag = 0; { const go = way.request.bind(way); way.request = async (p, o) => { const now = p.startsWith('live/now'); calls.push(p); if (now) most = Math.max(most, ++open); try { if (lag) await nap(lag); return await go(p, o); } finally { if (now) open--; } }; }`);
-    await L.sees(`document.querySelectorAll('.tile').length === 4 && !$('channelsTab').hidden`);
+    await L.sees(`document.querySelectorAll('.tile').length === 4 && !$('liveWay').hidden`);
     check('nothing asks what is on while its page is closed, and the live TV is not begun', await times('live/') === 0 && (await live()).runs === false && JSON.stringify(await get('/api/live/now', token)) === '{"open":false,"state":"stopped","channel":null}');
     for (const [w, h] of [[320, 568], [375, 667], [430, 932]]) {
       await L.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
-      check(`five tabs fit on ${w} pixels`, await L.js(`[...document.querySelectorAll('nav button')].filter((b) => !b.hidden && b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().height >= 44).length === 5 && document.documentElement.scrollWidth <= innerWidth`));
+      check(`three buttons fit on ${w} pixels`, await L.js(`[...document.querySelectorAll('nav button')].filter((b) => !b.hidden && b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().height >= 44).map((b) => b.dataset.tab).join() === 'home,keys,more' && document.documentElement.scrollWidth <= innerWidth`));
     }
     await L.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     await L.press('#allApps button:nth-child(' + ((await tv()).apps.findIndex((a) => a.pkg === 'ir.kashi.live') + 1) + ')');
@@ -413,7 +423,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     check('and the page shows its programme and what is left of it', await L.sees(`!$('onAir').classList.contains('loading') && /مانده$/.test($('airLeft').textContent) && !$('airMeter').classList.contains('none')`), await text('airLeft'));
     check('nothing moved, and the focus and the row are the same ones', await under() === was && await L.js(`kept.isConnected && document.activeElement === kept.querySelector('.channel')`), `${was} ${await under()}`);
     await L.js(`document.activeElement.blur()`); await L.shot('phone-channels.png'); await L.shot('live-on.png', process.env.SHOTS);
-    await L.js(`go('home')`); await L.press('#channelsTab'); check('its tab opens it as it was left', await L.js(`tab === 'channels' && !$('channels').hidden && $('channelsTab').hasAttribute('aria-current') && kept.isConnected`));
+    await L.js(`go('home')`); await L.press('#liveWay'); check('the way on the home page opens it as it was left', await L.js(`tab === 'channels' && !$('channels').hidden && $('topName').textContent === 'زنده' && document.querySelector('[data-tab=home]').hasAttribute('aria-current') && kept.isConnected`));
     await L.js(`$('onAir').scrollIntoView()`); await L.press('#airNext'); const order = await L.js(`[...document.querySelectorAll('#channelList li')].map((n) => n.dataset.id)`);
     check('the next one is its neighbour in the list it was chosen from', await L.sees(`air.channel?.id === '${order[2]}' && air.state === 'playing'`)); await L.press('#airPrev'); await L.sees(`air.channel?.id === '${third}' && air.state === 'playing'`);
     await L.press('#airPrev'); check('so is the one before', await L.sees(`air.channel?.id === '${order[0]}' && air.state === 'playing'`)); await L.press('#airLast'); check('and the last one seen is one press away', await L.sees(`air.channel?.id === '${third}' && air.state === 'playing'`));
@@ -470,9 +480,118 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     // what is kept, the TV's home, and an older box
     await L.js(`pickGroup('news')`); await L.js(`location.reload()`); await sleep(900); await L.js(`go('channels')`); check('the group is kept on the phone', await L.sees(`listed?.in === 'news'`));
     await post('/api/key', { key: 'home' }, token); check('with the TV at home it says that nothing is on', await L.sees(`$('airIdle').textContent.includes('پخش نمی‌شود') && !$('airOpen').hidden`)); await L.press('#airOpen'); check('and opens it again', await until(async () => (await tv()).showing === 'کاشی لایو'));
-    await set({ noLive: true }); check('a box without it takes the page away', await L.sees(`$('channelsTab').hidden && tab === 'home'`, 12)); await post('/api/key', { key: 'home' }, token);
+    await set({ noLive: true }); check('a box without it takes the page away', await L.sees(`$('liveWay').hidden && tab === 'home'`, 12)); await post('/api/key', { key: 'home' }, token);
     await L.press('#allApps button:nth-child(' + ((await tv()).apps.findIndex((a) => a.pkg === 'ir.kashi.live') + 1) + ')'); check('there its button opens it on the TV, as before', await until(async () => (await tv()).showing === 'کاشی لایو') && await L.js(`tab === 'home'`));
     await set({ noLive: false, live: { favs: [], seen: [], at: null, runs: false } }); await post('/api/key', { key: 'home' }, token); await L.js(`localStorage.removeItem('kashi-group')`); await L.close();
+  }
+
+  // ---- three buttons, the pages behind them, and the phone's own back
+  {
+    const N = await page(390, 844, 2, true, `${BOX}/#k=${token}`, `localStorage.setItem('token', '${token}'); Object.defineProperty(navigator, 'standalone', { value: false })`);
+    const at = (tab, ...before) => N.sees(`!moving && tab === '${tab}' && !document.getElementById('${tab}').hidden && [...document.querySelectorAll('#app > main')].filter((m) => !m.hidden).length === 1 && trail.join() === '${['home', ...before, ...(tab === 'home' ? [] : [tab])].join()}' && history.state.trail.join() === trail.join() && location.hash === '#k=${token}'`);
+    const where = () => N.js(`[tab, moving, trail.join('>'), JSON.stringify(history.state), location.hash.length].join(' ')`), phoneBack = () => N.js('history.back()'), marked = () => N.js(`[...document.querySelectorAll('nav [aria-current]')].map((b) => b.dataset.tab).join()`);
+    await N.sees(`document.querySelectorAll('.tile').length === 4`); await N.press('[data-tab=more]'); await N.press('[data-page=vpnPage]');
+    check('a row of «بیشتر» opens its page, with its name and a way back', await at('vpnPage', 'more') && await N.js(`$('topName').textContent === 'فیلترشکن' && document.activeElement === $('topName') && $('topBack').getBoundingClientRect().height >= 44`) && await marked() === 'more', await where());
+    await N.press('#topBack'); check('that way leads to where one came from, on the row that was pressed', await at('more') && await N.js(`document.activeElement.dataset.page === 'vpnPage' && $('top').hidden`), await where());
+    await N.press('[data-page=themePage]'); await at('themePage', 'more'); await phoneBack(); check('so does the phone\'s own back', await at('more'), await where()); await phoneBack(); check('and again', await at('home') && await marked() === 'home', await where());
+    await N.js('history.forward()'); check('its forward goes there again', await at('more'), await where()); await N.js('history.forward()'); check('all the way', await at('themePage', 'more'), await where());
+    await N.press('[data-tab=keys]'); check('another button leaves no page behind it', await at('keys'), await where()); await N.press('[data-tab=home]'); await N.press('#filmsWay'); await at('films'); await N.js(`location.reload()`); await sleep(500);
+    check('opened anew it begins at home, with the key in the address', await N.sees('state') && await at('home'), await where());
+    await N.js(`go('more'); go('vpnPage'); go('home'); go('films'); back(); go('keys'); go('home')`); check('pressed faster than the phone follows, it still ends right', await at('home'), await where());
+    const entries = async () => (await N.cdp('Page.getNavigationHistory')).result; check('and from home the next back leaves', await until(async () => { const { currentIndex, entries: e } = await entries(); return e[currentIndex - 1]?.url === 'about:blank'; }), JSON.stringify((await entries()).currentIndex));
+    await N.press('[data-tab=keys]'); await N.sees(`!$('live').hidden`); await N.press('#grow'); await N.sees('full'); await phoneBack(); check('the picture on the whole phone goes first', await at('keys') && await N.js('!full'), await where());
+    await N.press('[data-tab=more]'); await N.press('[data-page=vpnPage]'); await at('vpnPage', 'more'); await N.press('#hideMore'); check('with the settings hidden only home and the remote are left', await at('home') && await N.js(`$('moreTab').hidden && !may('vpnPage')`)); await N.js('history.forward()'); await sleep(200); check('and no way forward to them', await at('home'), await where()); await N.js(`localStorage.removeItem('kashi-plain')`); await N.close();
+  }
+
+  // ---- what is on now: under every page, and large
+  {
+    const N = await page(390, 844, 2, true, `${BOX}/#k=${token}`, `localStorage.setItem('token', '${token}')`), media = async () => (await tv()).now, text = (id) => N.js(`$('${id}').textContent`);
+    const YT = { pkg: 'yt', title: 'قورمه‌سبزی', by: 'آشپزخانه', state: 'playing', at: 6e5, length: 18e5, can: ['toggle', 'seek', 'next', 'prev'] }, play = async (o) => { await set({ media: o && { ...o } }); await N.js('refresh()'); };
+    const seen = () => N.js(`[...document.querySelectorAll('#strip button')].filter((b) => b.offsetParent && getComputedStyle(b).pointerEvents !== 'none').map((b) => b.id || b.dataset.key).join()`), sound = async () => (await tv()).volume;
+    await N.js(`window.calls = []; window.lag = 0; { const go = way.request.bind(way); way.request = async (p, o) => { calls.push(p); const r = await go(p, o); if (lag) await nap(lag); return r; }; }`);
+    await N.sees('state'); check('with nothing on the bar is as it was', await N.sees(`!$('strip').classList.contains('on')`) && await seen() === 'voldown,loud,volup,nowKey,home', await seen());
+    await play(YT); check('with something on it says what and in which app', await N.sees(`$('nowTitle').textContent === 'قورمه‌سبزی' && $('nowApp').textContent === 'YouTube'`) && await seen() === 'nowOpen,voldown,volup,nowToggle,home', await seen());
+    for (const p of ['home', 'keys', 'more', 'sayPage', 'accessPage', 'channels', 'films']) {
+      await N.js(`go('${p}')`); const was = (await media()).state, loud = await sound(); await N.press('#nowToggle'); await N.press('#strip [data-key=volup]');
+      check(`from ${p} it is held or goes on, and is louder`, await until(async () => (await media()).state !== was && await sound() === Math.min(15, loud + 1)) && await N.js(`['nowOpen', 'nowToggle'].every((i) => { const r = $(i).getBoundingClientRect(); return r.height >= 44 && r.width >= 44 && $(i).contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })`)); if (await sound() > 12) await set({ volume: 4 });
+    }
+    await play(YT); await N.sees(`on.state === 'playing' && $('nowToggle').textContent === 'نگه‌دار'`);
+    // an answer from before the press, and an app that takes its time
+    await N.js(`lag = 500; refresh()`); await sleep(60); await N.press('#nowToggle'); check('a press shows at once', await text('nowToggle') === 'ادامه'); let back = false; for (let i = 0; i < 12; i++) { back ||= await text('nowToggle') !== 'ادامه'; await sleep(80); } check('and an answer from before it does not put it back', !back && (await media()).state === 'paused'); await N.js(`lag = 0`);
+    await sleep(1300); await set({ lag: 700 }); await N.press('#nowToggle'); back = false; for (let i = 0; i < 20; i++) { back ||= await text('nowToggle') !== 'نگه‌دار'; await sleep(80); } check('nor does an app that is slow to do it', !back && (await media()).state === 'playing'); await set({ lag: 0 });
+    await sleep(1300); await N.js(`lag = 900; calls.length = 0; for (let i = 0; i < 8; i++) $('nowToggle').click()`); check('a slow line queues no presses', await N.js(`calls.filter((c) => c === 'now').length`) === 2, await N.js('calls.join()')); await N.js(`lag = 0`); await sleep(2300);
+    await play({ ...YT, pkg: 'filimo', title: 'شهرزاد' }); await N.sees(`on?.pkg === 'filimo'`); await set({ media: YT }); await N.js(`toggleNow()`); check('what is on instead by now is left alone, and the page says so', await N.sees(`$('toast').textContent.includes('چیز دیگری') && !$('toast').hidden && $('nowTitle').textContent === 'قورمه‌سبزی'`) && (await media()).state === 'playing');
+    await play({ ...YT, title: '', by: '', can: [] }); check('without a title the app is said, and play is the TV\'s own key', await N.sees(`$('nowTitle').textContent === 'YouTube' && !$('nowKey').hidden && $('nowToggle').hidden`));
+    check('no change is read out', await N.js(`!document.querySelector('#strip [aria-live], #strip [role=status], #large [aria-live], #large [role=status]')`));
+
+    // large
+    await play(YT); await N.sees(`on?.title`); await N.js(`go('keys'); $('nowOpen').focus(); $('nowOpen').click()`);
+    check('its title opens it large, with back on the side where its time begins', await N.sees(`!$('large').hidden && $('sheetTitle').textContent === 'قورمه‌سبزی' && $('sheetApp').textContent === 'YouTube' && $('sheetBy').textContent === 'آشپزخانه' && $('sheetWay').hidden && $('sheetBlind').hidden && $('sheetBack').getBoundingClientRect().left < $('sheetOn').getBoundingClientRect().left && $('sheetPrev').getBoundingClientRect().left < $('sheetNext').getBoundingClientRect().left`) && await N.sees(`$('sheetIcon').naturalWidth > 0`));
+    check('as a dialog with its name, and what is under it out of reach', await N.js(`$('sheet').getAttribute('role') === 'dialog' && $('sheet').getAttribute('aria-modal') === 'true' && $($('sheet').getAttribute('aria-labelledby')).textContent === 'قورمه‌سبزی' && $('sheet').contains(document.activeElement) && [...$('app').children].every((n) => n.id === 'large' || n.inert) && [...$('sheet').querySelectorAll('button, input')].every((b) => b.getAttribute('aria-label') || b.textContent.trim())`));
+    const tabbed = []; for (let i = 0; i < 14; i++) { for (const type of ['keyDown', 'keyUp']) await N.cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }); tabbed.push(await N.js(`document.activeElement === document.body || $('sheet').contains(document.activeElement) ? document.activeElement.id : 'OUT ' + document.activeElement.id`)); }
+    check('the keyboard stays in it, and comes to every button', !tabbed.join().includes('OUT') && ['sheetShut', 'sheetSlide', 'sheetPrev', 'sheetBack', 'sheetToggle', 'sheetOn', 'sheetNext', 'sheetMute'].every((x) => tabbed.includes(x)), tabbed.join());
+    const secs = (id) => N.js(`$('${id}').textContent.replace(/[۰-۹]/g, (d) => d.charCodeAt(0) & 15).split(':').reduce((a, b) => a * 60 + Number(b), 0)`), t0 = await secs('sheetAt'); await N.js(`way.request = ((r) => (p, o) => (p === 'state' ? new Promise(() => {}) : r(p, o)))(window.real = way.request)`); await sleep(2300); const t1 = await secs('sheetAt');
+    check('its time goes on between two answers', t1 - t0 >= 2 && t1 - t0 <= 4 && await secs('sheetLeft') === 1800, `${t0} ${t1}`); await N.js(`way.request = real; refresh()`);
+    const from = (await media()).at; await N.press('#sheetOn'); check('ten seconds on', await until(async () => Math.abs((await media()).at - from - 1e4) < 2500), (await media()).at - from); await N.press('#sheetBack'); await sleep(200); await N.press('#sheetBack'); check('and back', await until(async () => Math.abs((await media()).at - from + 1e4) < 3500), (await media()).at - from);
+    await N.js(`{ const x = $('sheetSlide'); x.value = 12e5; x.dispatchEvent(new Event('input')); }`); check('a finger on the line shows where that is, and does nothing yet', await text('sheetAt') === '۲۰:۰۰' && (await media()).at < 7e5); await N.js(`$('sheetSlide').dispatchEvent(new Event('change'))`); check('let go, it is there', await until(async () => Math.abs((await media()).at - 12e5) < 3000));
+    await N.press('#sheetNext'); check('the next one', await until(async () => (await media()).title === 'بعدی') && await N.sees(`$('sheetTitle').textContent === 'بعدی'`)); await N.press('#sheetPrev'); check('and the one before', await until(async () => (await media()).title === 'قبلی') && await N.sees(`$('sheetTitle').textContent === 'قبلی' && $('sheetToggle').textContent === 'نگه‌دار'`));
+    await N.press('#sheetMute'); check('without its sound', await until(async () => (await tv()).muted) && await N.sees(`$('sheetMute').getAttribute('aria-pressed') === 'true'`)); await N.press('#sheetMute'); await until(async () => !(await tv()).muted);
+    await play({ ...YT, can: ['toggle', 'by'] }); check('an app that does not tell its place has the ten seconds, and no line to drag', await N.sees(`$('sheetLine').hidden && !$('sheetBack').hidden && !$('sheetOn').hidden && $('sheetNext').hidden`)); const place = (await media()).at; await N.press('#sheetOn'); check('and they work', await until(async () => (await media()).at - place > 9e3));
+    await play({ ...YT, can: ['toggle'] }); check('one that does neither has none of it', await N.sees(`$('sheetLine').hidden && $('sheetBack').hidden && $('sheetOn').hidden && !$('sheetToggle').hidden`)); await play(YT); await N.sees(`!$('sheetLine').hidden`);
+    // the ways out of it
+    const shut = () => N.sees(`!moving && $('large').hidden && tab === 'keys' && trail.join() === 'home,keys' && history.state.trail.join() === 'home,keys' && ![...$('app').children].some((n) => n.inert)`), open = async () => { await N.press('#nowOpen'); await N.sees(`!moving && !$('large').hidden && history.state.trail.at(-1) === 'now'`); await sleep(250); };
+    await N.js(`history.back()`); check('the phone\'s own back closes it, and nothing more', await shut() && await N.js(`document.activeElement === $('nowOpen')`), await N.js('trail.join()'));
+    await open(); await N.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); check('so does Escape', await shut());
+    const touch = async (...ys) => { const x = 195; await N.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: ys[0] }] }); for (const y of ys.slice(1)) { await N.cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] }); await sleep(30); } await N.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
+    await N.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await open(); await touch(60); check('a tap outside', await shut()); await open(); const top = await N.js(`$('sheetHead').getBoundingClientRect().top + 20`); await touch(top, top + 15, top + 40); await sleep(250); check('a short pull lets it stand', await N.js(`!$('large').hidden && $('sheet').getBoundingClientRect().bottom === innerHeight`)); await touch(top, top + 30, top + 70, top + 130); check('a drag down', await shut()); await open(); await N.press('#sheetShut'); check('and its own button', await shut());
+
+    // a film and the live TV have pages of their own
+    await play(null); const film = (await tv()).films.find((f) => f.state === 'ready' && f.kind !== 'music'); await post('/api/films/play', { id: film.id }, token); await N.js('refresh()'); await N.sees(`on?.from === 'film'`); await open(); check('a film leads to its page', await N.js(`!$('sheetWay').hidden && $('sheetPrev').hidden && $('sheetIcon').src.endsWith('symbol-7.png')`)); await N.press('#sheetWay');
+    check('and the sheet is gone', await N.sees(`!moving && tab === 'films' && $('large').hidden && history.state.trail.join() === 'home,keys,films' && !$('playing').hidden`)); await N.press('#nowToggle'); check('what is pressed under it shows on the page at once', await N.js(`$('playPause').textContent === 'ادامه' && $('nowToggle').textContent === 'ادامه'`) && await until(async () => (await tv()).playing.paused)); await sleep(300); await N.press('#playPause'); check('and the other way round', await N.js(`$('playPause').textContent === 'نگه‌دار' && $('nowToggle').textContent === 'نگه‌دار'`) && await until(async () => !(await tv()).playing.paused)); await post('/api/player', { do: 'stop' }, token);
+    await post('/api/live/play', { id: 'IRIB3.ir', in: 'fas', q: '' }, token); await N.js('refresh()'); check('of the live TV the channel is said', await N.sees(`on?.from === 'live' && $('nowTitle').textContent === 'شبکه سه' && $('nowApp').textContent === 'کاشی لایو'`)); await N.js(`go('now')`); check('without a time, and with its neighbours where its page has them', await N.js(`$('sheetPrev').getBoundingClientRect().left > $('sheetNext').getBoundingClientRect().left && $('sheetLine').hidden && $('sheetBack').hidden && !$('sheetNext').hidden && !$('sheetPrev').hidden`)); await N.press('#sheetWay'); await N.sees(`tab === 'channels' && $('large').hidden && air?.state === 'playing'`);
+    await N.press('#nowToggle'); check('there, too, both say the same', await N.js(`$('airToggle').textContent === 'ادامه' && $('nowToggle').textContent === 'ادامه'`) && await until(async () => (await tv()).live.paused)); await sleep(1500); await N.press('#airToggle'); check('whichever was pressed', await N.js(`$('airToggle').textContent === 'نگه‌دار' && $('nowToggle').textContent === 'نگه‌دار'`)); await post('/api/key', { key: 'home' }, token);
+
+    // where Kashi may not see it
+    await N.js(`refresh(); go('home')`); await N.sees(`!on`); await N.press('#loud'); check('with nothing on and nothing missing nobody is sent anywhere', await N.sees(`!$('large').hidden && $('sheetTitle').textContent.includes('چیزی پخش نمی‌شود') && $('sheetBlind').hidden && !$('sheetKey').hidden`)); await N.js('history.back()');
+    await set({ media: YT, sees: false }); await N.js('refresh()'); await N.sees(`state.access === 1 && $('large').hidden`); check('what it may not see is nowhere nagged about', await N.js(`!on && !/دسترسی|اجازه/.test($('strip').textContent)`)); await N.press('#loud'); check('large, it says so in one sentence, with the way there', await N.sees(`!$('sheetBlind').hidden`)); await N.press('#sheetAccess'); check('which leads to the page', await N.sees(`tab === 'accessPage' && $('large').hidden && !$('steps').hidden`));
+    await N.js(`localStorage.setItem('kashi-plain', '1'); drawTabs()`); await N.sees(`tab === 'home'`); await N.press('#loud'); check('not where the settings are hidden', await N.sees(`!$('large').hidden && $('sheetBlind').hidden`)); await N.js(`history.back(); localStorage.removeItem('kashi-plain'); drawTabs()`); await set({ media: null, sees: true });
+
+    // every size, every theme
+    await play({ ...YT, title: LONG.title, at: 3.6e6, length: 1.1e7 }); await N.sees(`on?.length > 1e7`);
+    for (const [w, h] of [[375, 548], [320, 568], [375, 667], [390, 844], [844, 390], [667, 331]]) {
+      await N.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await N.js(`go('home'); go('now')`); await sleep(350);
+      const poor = await N.js(`[...$('sheet').querySelectorAll('button, input')].filter((b) => b.offsetParent).filter((b) => { const r = b.getBoundingClientRect(); return r.height < 44 || r.width < 44 || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight || (b.tagName === 'BUTTON' && b.scrollWidth > b.clientWidth + 1); }).map((b) => b.id || b.dataset.key).join()`);
+      check(`large, all of it is for a finger on a ${w}×${h} screen`, !poor, poor); await N.shot(`sheet-${w}x${h}.png`, process.env.SHOTS); await N.js('history.back()'); await N.sees(`$('large').hidden && !moving`);
+    }
+    await N.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    for (let id = 1; id <= 9; id++) {
+      await N.js(`document.documentElement.dataset.theme = ${id}; state.theme = ${id}; go('now')`); await sleep(60);
+      const pale = await N.js(`(() => { const rgb = (c) => c.match(/[\\d.]+/g).map(Number), lum = (c) => rgb(c).slice(0, 3).map((v) => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((n, v, i) => n + v * [.2126, .7152, .0722][i], 0);
+        const under = (n) => { while (n && (rgb(getComputedStyle(n).backgroundColor)[3] ?? 1) < 1) n = n.parentElement; return getComputedStyle(n || document.documentElement).backgroundColor; };
+        return [...document.querySelectorAll('#nowTitle, #nowApp, #nowToggle, #loud, #strip [data-key], #top h1, #sheet span, #sheet h2, #sheet button')].filter((n) => n.offsetParent && n.textContent.trim()).map((n) => { const [a, b] = [lum(getComputedStyle(n).color), lum(under(n))].sort((x, y) => y - x); return [(a + .05) / (b + .05), n.id || n.dataset.key]; }).filter(([r]) => r < 4.5).map(([r, i]) => i + ' ' + r.toFixed(1)).join(); })()`);
+      check(`all of it can be read in theme ${id}`, !pale, pale); await N.js('history.back()'); await N.sees(`$('large').hidden && !moving`);
+    }
+    await play(null); await N.close();
+  }
+
+  // ---- what is allowed
+  {
+    const N = await page(390, 844, 2, true, `${BOX}/#k=${token}`, `localStorage.setItem('token', '${token}')`), row = (name) => `[...document.querySelectorAll('#accessList li')].find((l) => l.textContent.includes('${name}'))`, steps = () => N.js(`[...$('steps').children].map((l) => l.className).join()`);
+    await N.js(`window.calls = []; { const go = way.request.bind(way); way.request = (p, o) => { if (p === 'access') calls.push(Date.now()); return go(p, o); }; }`);
+    await set({ keys: true, home: true, setup: true, may: true, dev: true, usb: true, over: true, sees: true, installs: true, stays: true }); await post('/api/setup', { what: 'vpn' }, token); await set({ showing: null }); await N.js(`refresh(); go('more')`); check('with all of it given its row says so', await N.sees(`$('accessNow').textContent === 'همه داده شده'`), await N.js(`JSON.stringify(state.access)`));
+    await set({ dev: false, usb: false, setup: false, sees: false, installs: false, stays: false, more: [{ id: 'teleport', ok: false, ask: true }] }); check('what is missing is counted there', await N.sees(`$('accessNow').textContent === '۵ تا مانده'`, 5), await N.js(`$('accessNow').textContent`)); await sleep(2600); check('and nothing is asked with the page closed', await N.js('calls.length') === 0);
+    await N.press('[data-page=accessPage]'); check('three steps, with the names a TV in either language has for them, the first of them large', await N.sees(`!$('steps').hidden`) && await steps() === 'next,,' && await N.js(`[...$('steps').children].map((l) => l.querySelector('button').offsetParent !== null).join() === 'true,false,false' && ['شمارهٔ ساخت', 'Build number', 'گزینه‌های برنامه‌نویسان', 'Developer options', 'اشکال‌زدایی USB', 'USB debugging'].every((x) => $('steps').textContent.includes(x)) && $('accessAll').hidden`), await steps());
+    check('each one in a line, and one of a newer box is left out', await N.js(`document.querySelectorAll('#accessList li').length === 10 && !$('accessPage').textContent.includes('teleport') && $('accessSaid').textContent.includes('۵ تا از ۱۰') && ${row('دکمه‌ها و نوشتن')}.textContent.includes('داده شده')`));
+    check('what is missing says what does not work', await N.js(`${row('نصب برنامه')}.textContent.includes('نصب نمی‌شود') && ${row('بیدار ماندن')}.querySelector('button') === null && ${row('نصب برنامه')}.querySelector('button').getBoundingClientRect().height >= 44`));
+    await N.js(`${row('نصب برنامه')}.querySelector('button').focus()`); await sleep(2400); check('news leaves the button under the finger', await N.js(`document.activeElement === ${row('نصب برنامه')}.querySelector('button')`)); await N.js(`document.activeElement.click()`);
+    check('one of them alone, on its own page of the TV', await until(async () => (await tv()).showing === 'اجازه‌ی نصب') && await N.sees(`${row('نصب برنامه')}.textContent.includes('داده شده')`));
+    await N.press('#steps .next button'); check('the first opens the TV\'s page', await until(async () => (await tv()).showing === 'درباره‌ی دستگاه')); check('and ticks itself', await N.sees(`$('steps').children[0].className === 'done'`) && await steps() === 'done,next,', await steps());
+    await N.press('#steps .next button'); check('so does the second', await until(async () => (await tv()).showing === 'Developer options') && await N.sees(`$('steps').children[1].className === 'done'`) && await steps() === 'done,done,next', await steps());
+    await N.press('#giveAll'); check('the third says to wait', await N.js(`$('giveAll').disabled && $('giveAll').textContent.includes('صبر کن')`)); check('and then all is given, with no steps left', await N.sees(`!$('accessAll').hidden && $('steps').hidden && [...document.querySelectorAll('#accessList li')].every((l) => l.className === 'ok') && !$('giveAll').disabled`));
+    const n = await N.js('calls.length'); await sleep(4300); const more = await N.js('calls.length') - n; check('open, it asks about every two seconds', more >= 1 && more <= 3, more); await N.press('#topBack'); await sleep(200); await N.js('calls.length = 0'); await sleep(4300); check('closed, not once', await N.js('calls.length') === 0);
+    await N.js(`document.querySelector('[data-page=accessPage]').click()`); await set({ noNow: true }); check('a box from before 0.10 has no such page', await N.sees(`tab === 'home' && rowOf('accessPage').hidden && !('now' in state)`, 6)); await sleep(2200); await N.js('calls.length = 0'); await sleep(2300); check('and is not asked', await N.js('calls.length') === 0);
+    check('nor has it what is on: its bar is as before', await N.js(`$('loud').disabled && [...document.querySelectorAll('#strip button')].filter((b) => b.offsetParent && !b.disabled).map((b) => b.dataset.key).join() === 'voldown,volup,play,home' && getComputedStyle($('loud')).opacity === '1'`)); await set({ noNow: false, more: null }); await N.close();
   }
 
   // ---- a newer Kashi: the TV and every phone ask, and either may answer
@@ -492,23 +611,23 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
 
   // ---- what is missing for Kashi to be there after a start of the box
   const needs = () => I.js(`document.getElementById('setup').textContent`); await I.js(`go('more')`);
-  await set({ showing: null, home: false, keys: false, start: 'over' }); await I.js(`refresh()`); check('a box that shows its own page after a start is told of, with what it needs', await I.sees(`document.getElementById('setup').textContent.includes('اجازه ندارد روی آن بیاید')`) && !(await needs()).includes('صفحه‌ی اصلی انتخاب'), await needs()); await I.js(`document.getElementById('setup').scrollIntoView()`); await I.shot('needs-over.png', process.env.SHOTS);
+  await set({ noNow: true, showing: null, home: false, keys: false, start: 'over' }); await I.js(`refresh()`); check('a box that shows its own page after a start is told of, with what it needs', await I.sees(`document.getElementById('setup').textContent.includes('اجازه ندارد روی آن بیاید')`) && !(await needs()).includes('صفحه‌ی اصلی انتخاب'), await needs()); await I.js(`document.getElementById('setup').scrollIntoView()`); await I.shot('needs-over.png', process.env.SHOTS);
   const give = (label) => I.js(`[...document.querySelectorAll('#setup button')].find((b) => b.textContent.includes('${label}')).click()`);
   await give('دادن اجازه'); check('one press opens that on the TV', await until(async () => (await tv()).showing === 'اجازه‌ی آمدن روی بقیه‌ی برنامه‌ها'));
   await I.js(`refresh()`); check('where it can be the home screen it asks for that', await I.sees(`document.getElementById('setup').textContent.includes('صفحه‌ی اصلی انتخاب کن')`) && !(await needs()).includes('اجازه ندارد'), await needs());
   await give('انتخاب صفحه‌ی اصلی'); check('with one press, too', await until(async () => (await tv()).showing === 'کاشی صفحه‌ی اصلی این باکس باشد؟')); await I.js(`refresh()`); check('and then for nothing of it', await I.sees(`!document.getElementById('setup').textContent.includes('وقتی باکس روشن می‌شود')`), await needs());
-  await set({ showing: null, keys: true });
+  await set({ noNow: false, showing: null, keys: true });
 
   // ---- which box this is, to be sent to whoever looks for a fault
-  await I.js(`go('more'); document.getElementById('about').open = true`); check('the box is told about', await I.sees(`document.querySelectorAll('#aboutList dt').length > 15 && !document.getElementById('aboutCopy').disabled`)); await I.js(`document.getElementById('about').scrollIntoView()`); await I.shot('about.png', process.env.SHOTS);
+  await I.js(`go('aboutPage'); document.getElementById('about').open = true`); check('the box is told about', await I.sees(`document.querySelectorAll('#aboutList dt').length > 15 && !document.getElementById('aboutCopy').disabled`)); await I.js(`document.getElementById('about').scrollIntoView()`); await I.shot('about.png', process.env.SHOTS);
   await I.js(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.copied = t; } } })`); await I.press('#aboutCopy'); await I.sees('window.copied'); const report = await I.js('window.copied');
   check('its report has the versions, the box and the way in', ['X96 Max', '0.4.0', '1.50.0', 'ADB', 'وصل با'].every((x) => report.includes(x)), report);
   check('and how its last start went', ['21 ثانیه بعد از روشن شدن، BOOT_COMPLETED', '24 ثانیه بعد از روشن شدن، با اجازه‌ی آمدن', 'com.google.android.tvlauncher (جلوتر'].every((x) => report.includes(x)), report);
   check('and nothing that is this home\'s own', !/https?:|\d+\.\d+\.\d+\.\d+|[0-9a-f]{16}|[\u2066\u2069]/.test(report) && !report.includes(await I.js('token')) && !report.includes((await I.js('state.name')) || '\0'), report);
-  await I.js(`document.getElementById('about').open = false; document.getElementById('versions').open = true; document.getElementById('versions').scrollIntoView()`); await I.shot('versions.png', process.env.SHOTS); await T2.close();
+  await I.js(`document.getElementById('about').open = false; document.getElementById('versions').scrollIntoView()`); await I.shot('versions.png', process.env.SHOTS); await T2.close();
 
   await I.js(`window.old = true`); await set({ version: '0.4.1' }); check('a newer box gives a newer page', await I.sees(`!window.old && state?.version === '0.4.1'`));
-  await I.js(`go('more')`); await I.sees(`document.querySelectorAll('#devices li').length === 2`); await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
+  await I.js(`go('phonesPage')`); await I.sees(`document.querySelectorAll('#devices li').length === 2`); await I.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
   await post('/api/key', { key: 'home' }, token);
 
   // ---- an invitation, for a phone that is not beside the TV
@@ -541,8 +660,8 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await O.js(`go('keys')`); check('the TV\'s picture goes that far', await O.sees(`!document.getElementById('live').hidden && document.getElementById('live').dataset.drawn > 0`, 12));
   await O.js(`go('films')`); check('a film cannot be sent by the relay alone, and it says why', await O.sees(`document.querySelectorAll('#filmList li').length > 3 && $('filmFromPhone').hidden && !$('sendNot').hidden`)); await O.shot('films-relay.png', process.env.SHOTS);
   await O.press('#filmByLink'); await O.fill({ filmUrl: 'https://dl.example/Hamoun.1990.mkv' }); await O.press('#newGo'); check('but a link works from there', await until(async () => (await tv()).films.some((f) => f.title === 'Hamoun (1990)')));
-  await O.js(`go('more')`); await O.sees(`document.querySelectorAll('#devices li').length === 2`);
-  check('its photos show there', await O.js(`document.querySelectorAll('details').forEach((d) => { d.open = true; }); document.getElementById('photos').scrollIntoView(); 1`) && await O.sees(`document.querySelectorAll('#photos img').length === 1`));
+  await O.js(`go('phonesPage')`); check('and the phones are listed there', await O.sees(`document.querySelectorAll('#devices li').length === 2`));
+  check('its photos show there', await O.js(`go('photosPage'); document.getElementById('photos').scrollIntoView(); 1`) && await O.sees(`document.querySelectorAll('#photos img').length === 1`));
   check('sending a file is not offered there', await O.js(`document.getElementById('fromPhone').hidden`));
   check('nor cutting the line it came by', await O.js(`document.getElementById('awayOff').hidden`));
 
@@ -551,7 +670,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await O.fill({ makeValue: 'https://www.youtube.com/watch?v=abc', makeLabel: 'دیدن سریال', makeFor: '1,once' }); await O.press('#makeForm button');
   const link = await O.sees('window.shared');
   check('a link is made', /\/b\/[0-9a-f]{32}\/l#[0-9a-f]{32}$/.test(link), link);
-  await O.js(`document.getElementById('linkMaker').scrollIntoView()`); await O.shot('phone-links.png');
+  await O.js(`go('phonesPage'); document.getElementById('linkMaker').scrollIntoView()`); await O.shot('phone-links.png');
   await post('/api/key', { key: 'home' }, token); await post('/api/vpn', { on: false }, token);
   const G = await page(390, 844, 2, true, link, `localStorage.clear()`);
   check('it shows one button with its name', await G.sees(`!document.getElementById('do').hidden && document.getElementById('do').textContent === 'دیدن سریال'`));
