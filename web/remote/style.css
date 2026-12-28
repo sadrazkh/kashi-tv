@@ -470,6 +470,10 @@ nav button { position: relative; }
   #nowTitle { font-size: .8rem; line-height: 1.3; } #nowApp { font-size: .7rem; line-height: 1.3; }
   #sheet { gap: 12px; padding-inline: 13px; }
 }
+/* held sideways: the way to its page stands beside its name, where there is room */
+@media (max-height: 420px) {
+  #sheet { grid-template-columns: minmax(0, 1fr) auto; } #sheet > * { grid-column: 1 / -1; } #sheet > #sheetHead { grid-area: 2 / 1; } #sheet > #sheetWay { grid-area: 2 / 2; align-self: center; margin-inline-start: 12px; padding-inline: 16px; }
+}
 
 /* ---------- what is allowed (access.js) ---------- */
 #accessSaid { margin-bottom: 14px; } #accessSaid:empty { display: none; }
