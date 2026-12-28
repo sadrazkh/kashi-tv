@@ -101,7 +101,7 @@ class ControlService : Service() {
                     val step = keeper.next(parts.box.seen(SystemClock.elapsedRealtime() - start.at))
                     if (!updated) parts.starts.covered(keeper.covered)
                     if (step == HomeKeeper.Step.DONE) break
-                    if (step == HomeKeeper.Step.COME) parts.box.toFront()?.let { Log.i(TAG, "home: $it") }
+                    if (step == HomeKeeper.Step.COME) parts.box.toFront(once = true)?.let { Log.i(TAG, "home: $it") }
                 } catch (e: Exception) { Log.w(TAG, "home", e) }
                 delay(1_000)
             }

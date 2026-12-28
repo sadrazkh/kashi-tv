@@ -86,7 +86,8 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
                 val a = wifi.json()
                 inTheWay(a)?.let { return show(me, Now(Step.FAILED, it, settings = true)) }
                 val before = Link.homeAddresses()
-                val net = if (!phone) make() ?: return show(me, Now(Step.FAILED, NO_NET))
+                // the one before may still be on its way down: asked again a moment later
+                val net = if (!phone) make() ?: run { Thread.sleep(4_000); if (on()) make() else null } ?: return show(me, Now(Step.FAILED, NO_NET))
                     else if (find(me, a, ::on)) asked else break
                 var at: String? = null
                 waitFor(8_000) { at = Link.homeAddresses().firstOrNull { phone || it !in before }; at != null }

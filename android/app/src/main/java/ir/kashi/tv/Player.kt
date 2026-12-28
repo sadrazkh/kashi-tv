@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -57,9 +58,16 @@ class Player(private val ctx: Context) {
         val p = ExoPlayer.Builder(ctx, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build()
         exo = p
+        val breaks = Breaks()
         now.value = Now(at = from)
         p.addListener(object : Listener {
-            override fun onPlayerError(e: PlaybackException) { Log.w("Player", s.title, e); now.value = now.value.copy(broken = true, waiting = false, said = why(e, s)) }
+            override fun onPlayerError(e: PlaybackException) {
+                Log.w("Player", s.title, e)
+                val wait = breaks.after(e.errorCode, SystemClock.elapsedRealtime())
+                if (wait == null) now.value = now.value.copy(broken = true, waiting = false, said = why(e, s))
+                // where it stood, with a decoder of its own again
+                else main.postDelayed({ if (exo === p) p.prepare() }, wait)
+            }
             override fun onTracksChanged(t: Tracks) = tracks(t)
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) = tell()
         })
@@ -94,7 +102,7 @@ class Player(private val ctx: Context) {
         val ended = state == androidx.media3.common.Player.STATE_ENDED
         val length = p.duration.takeIf { it != C.TIME_UNSET && !p.isCurrentMediaItemLive } ?: 0
         now.value = before.copy(at = if (ended && length > 0) length else p.currentPosition, length = length, paused = !p.playWhenReady, ended = ended,
-            waiting = !before.broken && state == androidx.media3.common.Player.STATE_BUFFERING)
+            waiting = !before.broken && (state == androidx.media3.common.Player.STATE_BUFFERING || state == androidx.media3.common.Player.STATE_IDLE))
         if (ended && !before.ended) show.value?.reached?.invoke(maxOf(length, 1), maxOf(length, 1), true)
     }
 
@@ -144,5 +152,27 @@ class Player(private val ctx: Context) {
         in 3000..3999 -> "این فایل خراب است یا کاشی آن را نمی‌شناسد."
         in 4000..5999 -> "این باکس این فیلم را نمی‌تواند پخش کند."
         else -> "پخش نشد."
+    }
+}
+
+/**
+ * Whether a film that broke off goes on by itself. The box's decoder fails now and then with nothing wrong with the film: Android
+ * took it for another app, or it was started anew. Three times within a minute is no chance any more, and what this box does not
+ * know at all stays so.
+ */
+internal class Breaks {
+    private var times = 0
+    private var last: Long? = null
+
+    /** The ms to wait before it goes on, null: it is over. [code]: a PlaybackException's. */
+    fun after(code: Int, now: Long): Long? {
+        if (code !in AGAIN) return null
+        if (last.let { it == null || now - it > 60_000 }) times = 0
+        last = now
+        return if (times < 3) 1_000L * ++times else null
+    }
+
+    private companion object {
+        val AGAIN = setOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED)
     }
 }

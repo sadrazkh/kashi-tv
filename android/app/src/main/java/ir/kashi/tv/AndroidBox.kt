@@ -305,20 +305,24 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         return start(Intent(HOME).setComponent(there), by)?.also { Kashi.left = false }
     }
 
-    /** Our own screen before all else. [sure]: true only once it is there, as Android drops a start it does not allow without a word. */
-    private fun goHome(sure: Boolean = false): Boolean {
+    /**
+     * Our own screen before all else. [sure]: true only once it is there, as Android drops a start it does not allow without a word.
+     * [once]: where a slow box showed it late and something is over it again, the next way does not go over that.
+     */
+    private fun goHome(sure: Boolean = false, once: Boolean = false): Boolean {
         if (HomeActivity.live != null) return true
+        val before = HomeActivity.comes
         // where another launcher came over the chosen one, Android 11 and later may let that one back by itself
         val from = starter() ?: ctx.takeIf { sure && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && isHome() }
         val way = if (RemoteKeys.live != null) "keys" else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) "free" else if (Settings.canDrawOverlays(ctx)) "over" else "home"
-        return (from != null && start(HomeActivity.intent(ctx, way), from) == null && (!sure || shows())) || byShell()
+        return (from != null && start(HomeActivity.intent(ctx, way), from) == null && (!sure || shows())) || once && HomeActivity.comes != before || byShell()
     }
 
     /** Our own screen is there, and not on its way out: while another app opens over it, it is told of that a moment late. */
     private fun stays(): Boolean = HomeActivity.live != null && run { Thread.sleep(600); HomeActivity.live != null }
 
     /** The same for what is to be seen on it. Null: it is there. */
-    fun toFront(): String? = if (goHome(sure = true)) null else NOT_ALLOWED
+    fun toFront(once: Boolean = false): String? = if (goHome(sure = true, once)) null else NOT_ALLOWED
     fun view(i: Intent): String? = start(i)
 
     private fun shows(): Boolean {

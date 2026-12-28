@@ -593,6 +593,12 @@ const socks = (port) => net.createServer((c) => {
   await ask('key', { key: 'down' }); await sleep(900); shot('film-menu'); await ask('key', { key: 'back' }); await sleep(500); check('its choices open and close', !!(await playing()));
   const english = p1 ? 1 - p1.sound : 0; await ask('player', { do: 'sound', n: english }); await ask('player', { do: 'sub', n: -1 }); await ask('player', { do: 'seek', to: 40000 }); await ask('key', { key: 'play' });
   const p4 = await until(async () => { const p = await playing(); return p && !p.paused && p.at > 40500 && p.at < 60000 && p; }, 15); check('the phone chooses sound, subtitle and place', p4 && p4.sound === english && p4.sub === -1, JSON.stringify(p4 || await playing()));
+  // the box's decoder dies under it, as where Android takes it for another app
+  const decoders = quiet(() => sh('ps -A -o PID,NAME')).split('\n').filter((l) => /media\.(sw)?codec|hardware\.media\.(omx|c2)/.test(l)).map((l) => parseInt(l)), dead = decoders.length && quiet(() => sh(`su 0 kill -9 ${decoders.join(' ')} && echo killed`)).includes('killed');
+  if (dead) {
+    const was = p4?.at || 40000, p = await until(async () => { const p = await playing(); return p && !p.waiting && !p.paused && p.at > was + 4000 && p; }, 30), said = quiet(() => sh('logcat -d -s Player')).split('\n').filter((l) => /PlaybackException/.test(l)).length;
+    check('a film whose decoder died goes on by itself', p && p.at < 85000, JSON.stringify(p || await playing()) + quiet(() => sh('logcat -d -s Player')).slice(-500)); note(`its decoder died; it broke off ${said} times and is at ${p?.at}, from ${was}`);
+  } else note('no decoder here that may be stopped: ' + decoders.join());
   await ask('message', { text: 'شام حاضر است' }); const p5 = await until(async () => { const p = await playing(); return p?.paused && p; }, 8); check('it waits under a message', p5 && (await screen()).text.includes('شام'), JSON.stringify(await playing()));
   await ask('key', { key: 'ok' }); check('and goes on after it', await until(async () => { const p = await playing(); return p && !p.paused && p.at > p5?.at; }, 10), JSON.stringify(await playing()));
   await ask('key', { key: 'back' }); check('Back ends it', await until(async () => !(await playing()), 5)); const left = await film(sent1.id); check('and it knows where it was', left.at > 40000 && !left.seen && left.until === null, JSON.stringify(left));
@@ -858,7 +864,7 @@ const socks = (port) => net.createServer((c) => {
       onTrial = { dead: dead.id, good: other.id };
     }
     }
-    told.push((await state()).vpn); const leak = told.map((a) => JSON.stringify(a)).find((a) => /10\.0\.2\.2|:1108\d|:8795|socks|secret|:\/\//.test(a));
+    told.push((await state()).vpn); const leak = told.map((a) => JSON.stringify(a, (k, v) => k === 'up' || k === 'n' ? undefined : v)).find((a) => /10\.0\.2\.2|:1108\d|:8795|socks|secret|:\/\//.test(a));   // a time may look like a port
     check('no answer says where a server is', !leak, leak);
   }
 
@@ -1024,11 +1030,13 @@ const socks = (port) => net.createServer((c) => {
   await keyService(false); await sleep(11000);
   await restart();
   check('with no key service Kashi is in front after a restart, too', await within(() => top().startsWith(PKG), 150), top());
-  const began2 = await within(async () => { const a = (await ask('about', null, BOX, token, 40)).start; return a.told && a; }, 60) || {}; note('that start: ' + JSON.stringify(began2)); shot('restart-over');
+  const began2 = await within(async () => { const a = (await ask('about', null, BOX, token, 40)).start; return a.came && a; }, 60) || {}; note('that start: ' + JSON.stringify(began2)); shot('restart-over');
   check('by that way', began2.way === (sdk < 29 ? 'free' : 'over'), JSON.stringify(began2));
   // the box's launcher comes over it again and again: Android tells up to 11 that it is one
-  let backs = 0; const most = (sdk < 31 ? 3 : 1) - (began2.covered || 0);
-  for (let i = 0; i < 5 && backs === i; i++) { sh('input keyevent HOME'); await within(() => !top().startsWith(PKG), 5); if (await within(() => top().startsWith(PKG), 14)) backs++; }
+  // Android names it in front before a slow box has drawn it: only its window there counts, or Home is pressed on nothing
+  const drawn = () => top().startsWith(PKG) && sh('dumpsys window | grep mCurrentFocus').includes(PKG + '/');
+  await within(drawn, 30); let backs = 0; const most = (sdk < 31 ? 3 : 1) - ((await ask('about', null, BOX, token, 40)).start.covered || 0);
+  for (let i = 0; i < 5 && backs === i; i++) { sh('input keyevent HOME'); await within(() => !top().startsWith(PKG), 15); if (await within(drawn, 14)) backs++; }
   check('it comes back over a launcher that comes late, and leaves one that insists', backs === most && !top().startsWith(PKG), `${backs} of ${most}, ${top()} ${JSON.stringify((await ask('about', null, BOX, token, 40)).start)}`);
 
   // ---- a box whose own launcher is an app like any other: one answer on the TV makes Kashi the home screen
