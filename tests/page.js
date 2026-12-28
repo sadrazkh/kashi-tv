@@ -4,11 +4,11 @@
 //   node tests/page.js --pictures   and the README's pictures, taken again
 // PART: only this part of them (1 to 5), after the pairing, with ports of its own: they can run beside each other. Without it all, one after the other.
 const { spawn } = require('child_process'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
-const { browser, check, done, sleep, until } = require('./chrome.js');
+const { browser, check, done, sleep, until, port } = require('./chrome.js');
 const { createRelay } = require('../relay/server.js'), { qr } = require('./qr.js');
 const root = path.join(__dirname, '..'), images = process.argv.includes('--pictures') ? path.join(root, 'docs', 'images') : null;
 const PART = Number(process.env.PART || 0), runs = (n) => !PART || PART === n;
-const PORT = PART ? 8860 + PART * 2 : 8791, DEBUG = 9391 + PART * 10, RELAY = PORT + 1, KEY = 'a-key-for-this-test', HERE = '192.168.1.5-' + 'ab'.repeat(32), SITE = 'https://example.org/kashi-tv/';
+const PORT = port(PART ? 8860 + PART * 2 : 8791), DEBUG = port(PART ? 9450 + PART : 9391), RELAY = PORT + 1, KEY = 'a-key-for-this-test', HERE = '192.168.1.5-' + 'ab'.repeat(32), SITE = 'https://example.org/kashi-tv/';
 const BOX = `http://localhost:${PORT}`;
 
 const post = (p, o, t) => fetch(BOX + p, { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {}, body: JSON.stringify(o) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));

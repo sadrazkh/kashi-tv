@@ -199,7 +199,21 @@ jobs:
           [ -f "$RUNNER_TEMP/gradle.log" ] || { say Link "$(tail -c 6000 "$RUNNER_TEMP/link.log")"; exit 0; }
           say Gradle "$(grep -E -A8 '^e: |^\* What went wrong|FAILED$|error: ' "$RUNNER_TEMP/gradle.log" | head -c 12000 || true)"
 
-  # The phone's page in Chrome, against the simulator and the real relay; and the relay's own download.
+  # The phone's page in Chrome, against the simulator and the real relay: all its tests in their parts, over four machines (tests/pages.js).
+  pages:
+    needs: parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: { of: [1/4, 2/4, 3/4, 4/4] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: The page
+        run: node tests/pages.js ${{ matrix.of }}
+
+  # The relay, and its own download.
   page:
     needs: parts
     runs-on: ubuntu-latest
@@ -211,12 +225,6 @@ jobs:
         run: node --test tests/parts.js
       - name: The relay
         run: node --test relay/test.js
-      # all at once, each with a box and a Chrome of its own; one that fails does not keep the others from telling
-      - name: The page
-        run: |
-          for f in tests/page-*.js; do t=$(basename "$f" .js); { node "$f" > "$RUNNER_TEMP/$t.txt" 2>&1; echo $? > "$RUNNER_TEMP/$t.code"; } & done
-          code=0; node tests/page.js || code=1; wait
-          for f in tests/page-*.js; do t=$(basename "$f" .js); cat "$RUNNER_TEMP/$t.txt"; [ "$(cat "$RUNNER_TEMP/$t.code")" = 0 ] || code=1; done; exit "$code"
       - name: Pack the relay
         run: |
           mkdir -p pack/kashi-relay out
@@ -343,9 +351,9 @@ jobs:
     # said out loud, as a job that was left out would leave this one out too
     if: >-
       !cancelled() && startsWith(github.ref, 'refs/tags/v')
-      && needs.parts.result == 'success' && needs.android.result == 'success' && needs.page.result == 'success' && needs.app.result == 'success' && needs.relay.result == 'success'
+      && needs.parts.result == 'success' && needs.android.result == 'success' && needs.page.result == 'success' && needs.pages.result == 'success' && needs.app.result == 'success' && needs.relay.result == 'success'
       && (needs.device.result == 'success' || (needs.device.result == 'skipped' && needs.parts.outputs.tested == 'true'))
-    needs: [parts, android, device, page, app, relay]
+    needs: [parts, android, device, page, pages, app, relay]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

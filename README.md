@@ -615,7 +615,7 @@ node sim/server.js
 
 </div>
 
-تلویزیون: <http://localhost:8765/tv> و گوشی: <http://localhost:8765/>. با `FRESH=1` باکسی را نشان می‌دهد که تازه نصب شده. تست‌های صفحه و برنامه‌ی گوشی هم فقط Node و Chrome می‌خواهند: `node tests/page.js`، `node tests/page-youtube.js`، `node tests/page-vpn.js`، `node tests/page-files.js` و `node tests/app.js`.
+تلویزیون: <http://localhost:8765/tv> و گوشی: <http://localhost:8765/>. با `FRESH=1` باکسی را نشان می‌دهد که تازه نصب شده. تست‌های صفحه و برنامه‌ی گوشی هم فقط Node و Chrome می‌خواهند: `node tests/pages.js` همه‌ی تست‌های صفحه را تکه‌تکه و کنار هم اجرا می‌کند (چند دقیقه)، و `node tests/app.js` برنامه‌ی گوشی را. هر تست صفحه را تنها هم می‌شود اجرا کرد، مثل `node tests/page-vpn.js`.
 
 ساخت (JDK 17، Android SDK 34 با NDK r27c، Go 1.26، Gradle 8.7):
 
@@ -649,7 +649,7 @@ gradle :app:testReleaseUnitTest :app:assembleRelease
 | `sim` | باکس الکی |
 | `android/standin` | یک برنامه‌ی الکی با صفحه‌ی ورود، فقط برای تست روی اندروید؛ منتشر نمی‌شود |
 | `relay` | رله‌ی کنترل از شهر دیگر |
-| `tests` | `page.js`: صفحه‌ی گوشی در Chrome؛ `page-youtube.js`، `page-vpn.js`، `page-files.js` و `page-backup.js`: صفحه‌ی یوتیوب، فیلترشکن، فایل‌ها و پشتیبانش؛ `app.js`: برنامه‌ی گوشی، با دوربین الکی و بدون اینترنت؛ `line.js`: خط مستقیم در Chrome و Safari آیفون؛ `far.js`: گوشی و تلویزیون در دو کشور، پشت دو مودم الکی؛ `device.js` و `net.js`: خود برنامه روی یک اندروید وصل به adb؛ `parts.js`: چک نسخه‌ی فیلترشکن و کاشی لایو |
+| `tests` | `pages.js`: همه‌ی تست‌های صفحه‌ی گوشی، کنار هم؛ `page.js`: صفحه‌ی گوشی در Chrome؛ `page-youtube.js`، `page-vpn.js`، `page-files.js` و `page-backup.js`: صفحه‌ی یوتیوب، فیلترشکن، فایل‌ها و پشتیبانش؛ `app.js`: برنامه‌ی گوشی، با دوربین الکی و بدون اینترنت؛ `line.js`: خط مستقیم در Chrome و Safari آیفون؛ `far.js`: گوشی و تلویزیون در دو کشور، پشت دو مودم الکی؛ `device.js` و `net.js`: خود برنامه روی یک اندروید وصل به adb؛ `parts.js`: چک نسخه‌ی فیلترشکن و کاشی لایو |
 | `docs/api.md` | درخواست‌های گوشی به باکس |
 
 کنترل و فیلترشکن عمداً یک برنامه‌اند: IRNetFree همیشه خودش را بیرون تونل نگه می‌دارد، پس روشن و خاموش شدنش به اتصال گوشی دست نمی‌زند. تلویزیون زنده هم به همین دلیل بیرون تونل می‌ماند؛ برای همین کاشی آن را از در محلی فیلترشکن رد می‌کند.

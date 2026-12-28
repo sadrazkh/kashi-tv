@@ -148,7 +148,7 @@ const openLine = (print) => onPhone(`window.line?.close(); const t = performance
  * The box knows this machine as 10.0.2.2 only. By any other address the emulator's network card would take what comes
  * from the phones at home for that one's: it remembers a single far end for each port of the box.
  */
-const fromAfar = (relay, print) => onPhone(`if (!window.known) { const own = window.known = RTCPeerConnection.prototype.setRemoteDescription; RTCPeerConnection.prototype.setRemoteDescription = function (d) { return own.call(this, { ...d, sdp: d.sdp.replaceAll(' 10.0.2.2 ', ' ${home} ') }); }; }
+const fromAfar = (relay, print) => onPhone(`if (!window.ownPeers) { const own = window.ownPeers = RTCPeerConnection.prototype.setRemoteDescription; RTCPeerConnection.prototype.setRemoteDescription = function (d) { return own.call(this, { ...d, sdp: d.sdp.replaceAll(' 10.0.2.2 ', ' ${home} ') }); }; }
   window.distant?.close(); const t = performance.now(); window.distant = await Line.open({ relay: '${relay}/', print: '${print}' }, 15);
   const to = async (p, o) => { const r = await distant.call('api/' + p, { method: o ? 'POST' : 'GET', headers: { Authorization: 'Bearer ${token}' }, body: o && JSON.stringify(o) }); return r.status; };
   const s = await to('state'), ms = Math.round(performance.now() - t); return [s, await to('pair', { code: '123456', name: 'x' }), await distant.how(), ms + ' ms'].join(' ');`);

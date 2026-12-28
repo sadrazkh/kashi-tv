@@ -2,8 +2,8 @@
 // The backup's page on the phone, in a real Chrome with the simulator as the box:  node tests/page-backup.js
 // It runs beside tests/page.js. SHOTS: a folder for its pictures.
 const { spawn } = require('child_process'), fs = require('fs'), path = require('path');
-const { browser, check, done, sleep, until } = require('./chrome.js'), { lock, unlock, pack, unpack } = require('../sim/backup.js');
-const root = path.join(__dirname, '..'), PORT = 8845, DEBUG = 9441, BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS;
+const { browser, check, done, sleep, until, port } = require('./chrome.js'), { lock, unlock, pack, unpack } = require('../sim/backup.js');
+const root = path.join(__dirname, '..'), PORT = port(8845), DEBUG = port(9441), BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS;
 
 const post = (p, o, t) => fetch(BOX + p, { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {}, body: Buffer.isBuffer(o) ? o : JSON.stringify(o) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
 const tv = () => fetch(BOX + '/sim/tv').then((r) => r.json()), set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());
@@ -71,10 +71,10 @@ let sim, chrome;
   await pick(file('cut.kashi', bytes.subarray(0, bytes.length - 9))); await type(code); check('one that is cut is not taken', await says('سالم نیست') && (await tv()).theme === 3, await text('backupSorry')); await P.press('#backupLeave'); check('and the words go with it', await P.js(`$('backupSorry').hidden`));
 
   // ---- yes
-  await pick(F); await type(code); await step('opened', 12); await P.js(`document.activeElement.blur(); window.marked = 1`); await P.press('#backupYes');
+  await pick(F); await type(code); await step('opened', 12); await P.js(`document.activeElement.blur(); window.stood = 1`); await P.press('#backupYes');
   check('it says that the TV starts anew', await step('turning') && await P.js(`$('backupTurning').textContent.includes('صبر کن') && unsaved()`)); await P.shot('backup-turning.png', SHOTS); await sleep(3500); check('and stays there while nobody answers', await step('turning'));
   await P.js(`turning.late = true; drawBackup()`); check('after long it says what to do', await P.js(`$('backupTurning').textContent.includes('برق')`));
-  check('back, the page begins anew and says so', await until(() => P.js(`!window.marked && tab === 'backupPage' && drawnStep === 'back'`), 25)); await sleep(300); await P.shot('backup-back.png', SHOTS);
+  check('back, the page begins anew and says so', await until(() => P.js(`!window.stood && tab === 'backupPage' && drawnStep === 'back'`), 25)); await sleep(300); await P.shot('backup-back.png', SHOTS);
   const now = await tv(); check('the box is what it was', now.print === 'ab'.repeat(32) && now.theme === before.theme && JSON.stringify(now.tiles) === JSON.stringify(before.tiles) && now.tunnel.servers.length === 9, JSON.stringify([now.print.slice(0, 4), now.theme, now.tiles.length]));
   check('with its phones, and the one that asked', now.phones.join() === 'صدرا,گوشی تازه', now.phones.join()); check('which is still in', await P.js(`!$('app').hidden && $('pair').hidden && document.documentElement.dataset.theme === '9'`));
   check('what is missing is said again, and what Android wants anew', await P.js(`$('backStill').textContent.includes('نماوا') && !$('backAccess').hidden`));

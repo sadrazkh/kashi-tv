@@ -3,8 +3,8 @@
 // It runs beside tests/page.js. SHOTS: a folder for its pictures.
 // PART: only this part of it (1 or 2), with ports of its own: they can run beside each other. Without it all of them, one after the other.
 const { spawn } = require('child_process'), path = require('path');
-const { browser, check, done, sleep, until } = require('./chrome.js');
-const root = path.join(__dirname, '..'), PART = Number(process.env.PART || 0), PORT = 8821 + PART, DEBUG = 9421 + PART, runs = (n) => !PART || PART === n, BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS;
+const { browser, check, done, sleep, until, port } = require('./chrome.js');
+const root = path.join(__dirname, '..'), PART = Number(process.env.PART || 0), PORT = port(8821 + PART), DEBUG = port(9421 + PART), runs = (n) => !PART || PART === n, BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS;
 
 const post = (p, o, t) => fetch(BOX + p, { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {}, body: JSON.stringify(o) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
 const tv = () => fetch(BOX + '/sim/tv').then((r) => r.json()), set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());

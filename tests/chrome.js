@@ -3,6 +3,8 @@
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
 const chrome = [process.env.CHROME, '/usr/bin/google-chrome', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => p && fs.existsSync(p));
 
+/** SHIFT: so much is added to each port, for the tests of two copies of Kashi beside each other. */
+const port = (n) => n + Number(process.env.SHIFT || 0);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(f, seconds = 8) { for (let i = 0; i < seconds * 10; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(100); } return null; }
 let failed = 0, over = false; const told = [];
@@ -62,4 +64,4 @@ function done(title, end) {
   // Chrome is still letting go of its folder
   setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-\d+-/.test(d) && !runs(d.split('-')[2]) && Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* the next run's */ } process.exit(failed ? 1 : 0); }, 700);
 }
-module.exports = { browser, check, done, sleep, until };
+module.exports = { port, browser, check, done, sleep, until };

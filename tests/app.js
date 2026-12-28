@@ -52,7 +52,7 @@ const A = new Tv(0, home), B = new Tv(1, '10.11.12.13'), OTHERS = '192.0.2.66';
 
 /** Ahead of the app: the page keeps its lines for the test, and the second box is found where it really is. */
 const lines = () => `window.pcs = []; { const R = RTCPeerConnection; window.RTCPeerConnection = class extends R { constructor(...a) { super(...a); pcs.push(this); }
-  setRemoteDescription(d) { if (window.abroad) d = { ...d, sdp: d.sdp.replace(/ \\S+ (\\d+ typ host)/g, ' ${OTHERS} $1') }; return super.setRemoteDescription({ ...d, sdp: d.sdp.replaceAll('${B.at} 8766', '${home} ${B.udp}').replace(/(kashi-(?:${B.print.slice(0, 8)}|${B.other.print.slice(0, 8)})\\.local) 8766/g, '$1 ${B.udp}') }); } }; }`;
+  setRemoteDescription(d) { if (window.elsewhere) d = { ...d, sdp: d.sdp.replace(/ \\S+ (\\d+ typ host)/g, ' ${OTHERS} $1') }; return super.setRemoteDescription({ ...d, sdp: d.sdp.replaceAll('${B.at} 8766', '${home} ${B.udp}').replace(/(kashi-(?:${B.print.slice(0, 8)}|${B.other.print.slice(0, 8)})\\.local) 8766/g, '$1 ${B.udp}') }); } }; }`;
 /** As line.js: found by an address of the box, or by its name alone; another box at the address is seen by its certificate. */
 const STANDIN = () => `class Line {
   static async open({ hosts, print }, seconds, signal) {
@@ -216,10 +216,10 @@ function serve() {
   check('where it is on no TV too', await P.js(`[...document.querySelectorAll('.alone bdi')].map((b) => b.textContent).join()`) === '0.8.2,0.8.2,0.8.2');
   if (link) {
     // tests/far.js has the real modems; here is what the app makes of such a line
-    await P.js(`window.abroad = true; way.again(); 1`);
+    await P.js(`window.elsewhere = true; way.again(); 1`);
     check('from afar it has a line of its own to the TV', await P.sees(`way.away && way.line?.far && way.line.up && misses === 0 && way.how().then((h) => h === 'straight')`, 20), await P.js(`way.how()`));
     await P.js(`go('phonesPage')`); check('and says so', await P.sees(`document.getElementById('awayText').textContent === FAR.straight && !document.getElementById('fromPhone').hidden && document.getElementById('awayOff').hidden`)); await P.shot('app-far.png');
-    await P.js(`go('home'); window.abroad = false; dispatchEvent(new Event('online'))`);
+    await P.js(`go('home'); window.elsewhere = false; dispatchEvent(new Event('online'))`);
     check('back home it takes the way at home, and no request is lost', await P.sees(`!way.away && way.line?.up && !way.line.far && misses === 0`, 20));
   }
   await A.stop();

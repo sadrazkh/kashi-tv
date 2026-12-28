@@ -3,8 +3,8 @@
 // SHOTS: a folder for its pictures, to be looked at. It has ports of its own and runs beside tests/page.js.
 // PART: only this part of it (1, 2 or 3), with ports of its own: they can run beside each other. Without it all of them, one after the other.
 const { spawn } = require('child_process'), path = require('path');
-const { browser, check, done, sleep, until } = require('./chrome.js');
-const root = path.join(__dirname, '..'), PART = Number(process.env.PART || 0), PORT = 8815 + PART, DEBUG = 9411 + PART, runs = (n) => !PART || PART === n, BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS;
+const { browser, check, done, sleep, until, port } = require('./chrome.js');
+const root = path.join(__dirname, '..'), PART = Number(process.env.PART || 0), PORT = port(8815 + PART), DEBUG = port(9411 + PART), runs = (n) => !PART || PART === n, BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS;
 const KEY = 'pretend-key-that-works', OFF = 'pretend-key-with-no-api', MEHRI = 'UC' + 'mehri'.padEnd(22, '0'), TRAINS = 'UC' + 'trains'.padEnd(22, '0');
 const RESULTS = 'https://www.youtube.com/results?search_query=';
 

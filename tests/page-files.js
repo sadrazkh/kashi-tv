@@ -2,8 +2,8 @@
 // The files' page on the phone, in a real Chrome with the simulator as the box:  node tests/page-files.js
 // It runs beside tests/page.js. SHOTS: a folder for its pictures.
 const { spawn } = require('child_process'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
-const { browser, check, done, sleep, until } = require('./chrome.js');
-const root = path.join(__dirname, '..'), PORT = 8835, DEBUG = 9431, BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS, FLASH = '1A2B-3C4D';
+const { browser, check, done, sleep, until, port } = require('./chrome.js');
+const root = path.join(__dirname, '..'), PORT = port(8835), DEBUG = port(9431), BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS, FLASH = '1A2B-3C4D';
 
 const post = (p, o, t) => fetch(BOX + p, { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {}, body: JSON.stringify(o) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
 const tv = () => fetch(BOX + '/sim/tv').then((r) => r.json()), set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());
