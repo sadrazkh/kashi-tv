@@ -198,9 +198,11 @@ object Phone {
 
     /** As MainActivity.activate does it, once its list is that list. */
     private fun choose(a: MainActivity, p: Place) {
-        val same = Inside.player[a] != null && Inside.fromGuide[a] == null && Inside.filter[a] == p.scope && wordsOn(a) == p.words && Inside.ids[a] == p.ids
+        val newer = Inside.mirrorPending[a]                       // the place is one in that file's list
+        val same = !newer && Inside.player[a] != null && Inside.fromGuide[a] == null && Inside.filter[a] == p.scope && wordsOn(a) == p.words && Inside.ids[a] == p.ids
         if (same) clear(a) else {
             bare(a)
+            if (newer) { Inside.resultPending[a] = false; Inside.adoptMirror(a) }
             val home = Inside.home[a]
             home.doneEditing()
             Inside.group[a] = 0; Inside.filter[a] = p.scope

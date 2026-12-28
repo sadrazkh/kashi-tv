@@ -24,6 +24,10 @@ class InsideTest {
         assertEquals(own, Lists.GROUPS)
     }
 
+    @Test fun theNoteOfANewerFileIsWhereItWas() {
+        for (f in listOf("Catalog.kt", "SatelliteList.kt")) assertTrue(f, "getSharedPreferences(\"${Lists.NEWER}\", 0)" in source(f))
+    }
+
     /** Lists.rows does what this does, and a place in the one is a place in the other. Changed? Bring Lists.rows after it, then this number. */
     @Test fun theOrderOfTheListIsStillThis() {
         val own = source("MainActivity.kt").part("private fun rows(", "\n    }\n").filterNot { it.isWhitespace() }

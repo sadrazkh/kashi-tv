@@ -6,7 +6,14 @@ import org.json.JSONObject
 
 /** The channels as the phones see them, from kashi-live's own files. All of it on one thread, as [Catalog] wants it. */
 internal class Lists(private val app: Context) {
-    private val db by lazy { Catalog(app) }
+    private val state by lazy { app.getSharedPreferences(NEWER, 0) }
+    private var opened: Pair<Catalog, Map<String, *>>? = null
+    /** New channels of the day are a new file to kashi-live, and the one held here would be the old one for ever: another list than the TV's. */
+    private val db: Catalog get() {
+        val now = state.all
+        opened?.let { (had, then) -> if (then == now) return had; opened = null; had.close() }
+        return Catalog(app).also { opened = it to now }
+    }
     private val playlist by lazy { Playlist(app) }
     private val guide by lazy { Guide(app) }
 
@@ -84,6 +91,8 @@ internal class Lists(private val app: Context) {
     companion object {
         const val MINE = "mine"
         const val COUNTRY = "country:"
+        /** Where SatelliteList and Catalog note which file it is. */
+        const val NEWER = "satellite-list-v1"
         /** To one page of the phone. */
         const val MANY = 30
 
