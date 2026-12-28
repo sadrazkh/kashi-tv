@@ -45,7 +45,7 @@ async function browser(debug, pictures, ...flags) {
       js, sees: (e, seconds) => until(() => js(e), seconds),
       fill: (o) => js(Object.entries(o).map(([k, v]) => `document.getElementById('${k}').value = ${JSON.stringify(v)};`).join('')),
       press: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`),
-      async shot(name, dir = pictures) { if (!dir) return; await js('document.fonts.ready.then(() => 1)'); if (/^phone-/.test(name)) await js(`(t => { if (t) t.hidden = true; })(document.getElementById('toast'))`); await sleep(300); const r = await cdp('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(dir, name), Buffer.from(r.result.data, 'base64')); },
+      async shot(name, ...to) { const dir = to.length ? to[0] : pictures; if (!dir) return; await js('document.fonts.ready.then(() => 1)'); if (/^phone-/.test(name)) await js(`(t => { if (t) t.hidden = true; })(document.getElementById('toast'))`); await sleep(300); const r = await cdp('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(dir, name), Buffer.from(r.result.data, 'base64')); },
       async files(selector, files) { const { result } = await cdp('Runtime.evaluate', { expression: `document.querySelector('${selector}')` }); await cdp('DOM.setFileInputFiles', { files, objectId: result.result.objectId }); },
       cdp, close: () => cdp('Page.close')
     };
