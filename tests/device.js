@@ -652,6 +652,18 @@ const socks = net.createServer((c) => {
   check('once', (await ask('go', { c: link.code }, outside, '')).status === 404);
   await ask('key', { key: 'ok' });
 
+  // ---- YouTube: what this box says by itself; whether YouTube answers a build machine is no matter of ours
+  const yt = await ask('youtube'), persian = (r) => r.status >= 400 && /[آ-ی]{2}/.test(r.error || '');
+  check('YouTube\'s page has its answer, with no key and no channel', yt.status === 200 && (await state()).youtube === 1 && yt.key === false && ['channels', 'fresh', 'seen'].every((k) => Array.isArray(yt[k]) && !yt[k].length) && yt.busy === false && yt.failed === false, JSON.stringify(yt));
+  const search0 = await ask('youtube/search?q=' + encodeURIComponent('باران')); check('a search without a key is sent to the TV', search0.status === 409 && search0.tv === true && persian(search0), JSON.stringify(search0));
+  const keys0 = [await ask('youtube/key', { key: 'short' }), await ask('youtube/key', { key: 'a-key-that-nobody-ever-made' }, BOX, token, 40)]; note('a made-up key: ' + keys0[1].error);
+  check('a wrong key is not kept, and it is said why', keys0.every(persian) && (await ask('youtube')).key === false, JSON.stringify(keys0));
+  const odd = [await ask('youtube/play', { id: '../../etc/x' }), await ask('youtube/play', { id: '' }), await ask('youtube/channels', { id: 'UC/../x', name: 'x', on: true }), await ask('youtube/channel?id=x')], odd1 = await ask('youtube/picture?id=..%2F..%2Fshared_prefs');
+  check('what is no video and no channel is refused', odd.every(persian) && odd1.status === 404, JSON.stringify([odd, odd1]));
+  const told0 = () => quiet(() => sh('logcat -d | grep "START u0" | grep "dat=https://www.youtube.com"')).trim(), play0 = await ask('youtube/play', { id: 'kashi-tests' }), seen0 = (await ask('youtube')).seen.map((v) => v.id).join();
+  if (play0.status === 200) { check('a video is opened on the TV by its address, and is the last one seen', await until(told0, 10) && seen0 === 'kashi-tests', `${told0()} ${seen0} ${top()}`); note('it is shown by ' + top()); await sleep(2000); shot('youtube'); await ask('key', { key: 'home' }); await until(() => top().endsWith('.HomeActivity'), 15); }
+  else { check('with no app for it that is said, and it was not seen', persian(play0) && !seen0, JSON.stringify(play0) + seen0); note('no app here opens YouTube: ' + play0.error); }
+
   // ---- the live TV: a part of Kashi, in a process of its own
   const liveOn = () => top().includes(`${LIVE}.MainActivity`), pidOf = (p) => quiet(() => sh('pidof ' + p)), atHome = () => top().endsWith('.HomeActivity');
   const liveState = () => (/state=(?:PlaybackState \{state=)?(\w+)/.exec(quiet(() => sh('dumpsys media_session')).split('KashiLive').slice(1).join()) || [])[1];      // 3 or PLAYING: there is a picture
