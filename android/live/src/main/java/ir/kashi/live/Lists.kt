@@ -29,6 +29,15 @@ internal class Lists(private val app: Context) {
      * is that list's next. [ids]: the favourites or the last seen ones, for these two. [again]: with what was on before.
      */
     fun rows(scope: String, words: String, ids: List<String>?, from: Int, n: Int, again: Boolean = false): List<Channel> {
+        // «شبکه ترکی با زیرنویس فارسی»: of the channels seen here, those that had it
+        if (words.isNotBlank()) TrackQuery.parse(words)?.let { asked ->
+            return asked.ids(app, ids).chunked(96).asSequence().flatMap { some ->
+                val (mine, others) = some.partition { isMine(it) }
+                val own = if (scope == MINE || ids != null) playlist.personal(mine, asked.rest) else emptyList()
+                val found = (own + if (scope == MINE) emptyList() else db.personal(others, asked.rest, 96, 0).filter { ids != null || inScope(it, scope) }).associateBy { it.id }
+                some.asSequence().mapNotNull(found::get)
+            }.drop(from).take(n).toList()
+        }
         if (ids == null && scope != MINE && words.isNotBlank()) {
             val asked = ProgrammeQuery.parse(words)
             if (asked.liveOnly || asked.period != null) {
@@ -51,12 +60,14 @@ internal class Lists(private val app: Context) {
 
     private fun onAir(asked: ProgrammeQuery, scope: String): List<Channel> = guide.discover(asked, System.currentTimeMillis()).asSequence()
         .map { it.first }.distinct().mapNotNull(db::channel).filter { c ->
-            (asked.language == null || asked.language in c.langs.split(",")) && when {
-                scope.isEmpty() -> true
-                scope.startsWith(COUNTRY) -> c.country.equals(scope.substringAfter(':'), true)
-                else -> ChannelGroups.matches(scope, c)
-            }
+            (asked.language == null || asked.language in c.langs.split(",")) && inScope(c, scope)
         }.toList()
+
+    private fun inScope(c: Channel, scope: String) = when {
+        scope.isEmpty() -> true
+        scope.startsWith(COUNTRY) -> c.country.equals(scope.substringAfter(':'), true)
+        else -> ChannelGroups.matches(scope, c)
+    }
 
     /** Where the channel stands in that list. */
     fun place(id: String, scope: String, words: String, ids: List<String>?): Int? = find(id) { from, n -> rows(scope, words, ids, from, n, again = true) }
