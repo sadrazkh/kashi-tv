@@ -26,7 +26,6 @@ import java.net.URLStreamHandlerFactory
  * The VPN is in Kashi's process and the live TV in its own, so what the door is stands in a small file only Kashi
  * can read; no file: the VPN is off, or this app is to go around it. While the VPN comes up, or puts itself
  * right, there is no door for some seconds; a channel opened just then waits for it, and does not go past it.
- * Only a name kashi-live looks up by itself, before it records, is still asked for outside of it.
  */
 object LiveWay {
     const val PKG = "ir.kashi.live"
@@ -94,6 +93,9 @@ object LiveWay {
         fun line() = runCatching { f.readText() }.getOrNull()
         Authenticator.setDefault(Answer { Door.of(line()) })
         URL.setURLStreamHandlerFactory(Through(Ways(::line)))
+        // before it records, kashi-live looks a name up to keep off the home's own addresses: behind the VPN the far end does
+        // that. What it opens is https alone, so nothing at home could answer to another's name anyway.
+        ir.kashi.live.Names.elsewhere = { line() != null }
     }
 
     /** Through the VPN alone while it is on, as every other app of the box: past it only where this app was told to go. */
