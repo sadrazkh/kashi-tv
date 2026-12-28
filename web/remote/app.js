@@ -428,7 +428,7 @@ function drawMore() {
   if (knowsAccess()) { $('accessPage').append($('setup')); return $('setup').replaceChildren(...fixed); }
   $('more').prepend($('setup'));
   if (autoUndone()) needs.push(el('div', { className: 'need' },
-    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش \u2068Developer options\u2069، «\u2068USB debugging\u2069» را روشن کن (اگر «\u2068Network debugging\u2069» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون روان روی گوشی می‌آید.' }),
+    el('p', { textContent: 'راه سریع: در تنظیمات تلویزیون، بخش «گزینه‌های برنامه‌نویسان» (\u2068Developer options\u2069)، «اشکال‌زدایی \u2068USB\u2069» (\u2068USB debugging\u2069) را روشن کن (اگر «\u2068Network debugging\u2069» هم بود، آن را هم). بعد این دکمه را بزن و روی تلویزیون «Allow» را با تیک Always بزن. همه‌ی اجازه‌ها با همین یکی داده می‌شود و تصویر تلویزیون روان روی گوشی می‌آید.' }),
     el('button', { className: 'small', textContent: 'تنظیم خودکار', onclick: async () => { toast('روی تلویزیون را نگاه کن'); if (await tell('setup', { what: 'auto' }, 'همه‌ی اجازه‌ها داده شد', 65)) refresh(); } })));
   const start = state.start || (state.home ? '' : 'home');                    // an older box does not say what is missing
   if (start === 'home') needs.push(need('هنوز وقتی باکس روشن می‌شود، صفحه‌ی خودش می‌آید. دکمه را بزن و روی تلویزیون «کاشی» را به‌عنوان صفحه‌ی اصلی انتخاب کن.', 'انتخاب صفحه‌ی اصلی روی تلویزیون', 'home'));

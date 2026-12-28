@@ -380,6 +380,7 @@ nav button { position: relative; }
 #sheetPart { display: grid; gap: 14px; min-width: 0; }
 #sheetKeys { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 #sheetKeys button, #sheetSound > * { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 76px; padding: 0; border-radius: 16px; background: var(--well); border: 1px solid var(--line); font-size: .9rem; font-weight: 800; line-height: 1.4; }
+#sheetKeys[dir=ltr] :is(#sheetPrev, #sheetNext) svg { transform: scaleX(-1); }
 #sheetKeys b { font-size: 1.25rem; line-height: 1.35; direction: ltr; }
 #sheetKeys .toggle { background: var(--gold); border: 0; color: var(--ink); font-size: 1rem; }
 #sheetSound { display: grid; grid-template-columns: 1fr .8fr 1fr 1fr; gap: 0; }
@@ -409,7 +410,8 @@ nav button { position: relative; }
 #steps .done { color: var(--soft); } #steps .done::before { content: "✓"; background: var(--gold); color: var(--ink); }
 #steps .next { padding: 16px 14px; border: 2px solid var(--gold); background: var(--well); }
 #steps .next::before { background: var(--gold); color: var(--ink); }
-#steps .next > h2 { font-size: 1.2rem; }
+#steps h2 { line-height: 1.4; } #steps small { color: var(--soft); font-size: .82rem; font-weight: 500; }
+#steps .next > h2 { font-size: 1.15rem; } #steps .next small { display: block; }
 #steps .next > div { grid-column: 1 / -1; display: grid; gap: 14px; padding-top: 6px; }
 #accessList li { flex-wrap: nowrap; gap: 12px; }
 #accessList li > :first-child { flex: none; } #accessList li:not(.ok) > :first-child svg { color: var(--soft); }

@@ -62,6 +62,8 @@ function drawSheet() {
   if (can('toggle')) drawToggle($('sheetToggle'));
   // an app may go back and forth without telling its place: then there is no line to drag
   $('sheetBack').hidden = $('sheetOn').hidden = !can('seek') && !can('by');
+  // in the order of its own page: a film's from left to right, as its time runs; the channels' as they are read
+  $('sheetKeys').dir = on?.from === 'live' ? 'rtl' : 'ltr';
   $('sheetPrev').hidden = !can('prev'); $('sheetNext').hidden = !can('next');
   $('sheetMute').setAttribute('aria-pressed', String(muted));
   $('sheetWay').hidden = !PAGE_OF[on?.from] || !may(PAGE_OF[on.from]);

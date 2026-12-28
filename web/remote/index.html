@@ -294,12 +294,17 @@
     <p id="accessSaid" class="hint" role="status"></p>
     <p id="accessAll" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>همه داده شده. کاری نمانده.</p>
     <ol id="steps" hidden>
-      <li><h2><bdi>Developer options</bdi></h2>
-        <div><p>دکمه را بزن. روی تلویزیون برو روی «<bdi>Build number</bdi>» (شماره‌ی ساخت) و <b>هفت بار</b> <bdi>OK</bdi> را بزن.</p><button class="main" data-setup="dev">باز کردن روی تلویزیون</button></div></li>
-      <li><h2><bdi>USB debugging</bdi></h2>
-        <div><p>دکمه را بزن. روی تلویزیون برو روی «<bdi>USB debugging</bdi>» و <bdi>OK</bdi> را بزن. اگر پرسید، باز هم <bdi>OK</bdi>. اگر «<bdi>Network debugging</bdi>» هم بود، آن را هم روشن کن.</p><button class="main" data-setup="usb">باز کردن روی تلویزیون</button></div></li>
-      <li><h2>همه با یک «<bdi>Allow</bdi>»</h2>
-        <div><p>دکمه را بزن. <span id="giveAsk">تلویزیون یک سؤال می‌پرسد: اول تیک «<bdi>Always allow</bdi>»، بعد «<bdi>Allow</bdi>». </span>تا یک دقیقه صبر کن.</p><button id="giveAll" class="main">همه را بده</button></div></li>
+      <li><h2>گزینه‌های برنامه‌نویسان <small><bdi>Developer options</bdi></small></h2>
+        <div><button class="main" data-setup="dev">باز کردن روی تلویزیون</button>
+          <p>«درباره دستگاه» (<bdi>About</bdi>) روی تلویزیون می‌آید. برو روی خط آخرش، «شمارهٔ ساخت» (<bdi>Build number</bdi>)، و <b>هفت بار</b> <bdi>OK</bdi> بزن تا بگوید «شما اکنون یک برنامه‌نویس هستید!».</p>
+          <p class="hint">اگر نیامد: تنظیمات تلویزیون، ته صفحه‌ی اول، زیر «سیستم». در بعضی‌ها داخل خود «سیستم» است.</p></div></li>
+      <li><h2>اشکال‌زدایی <bdi>USB</bdi> <small><bdi>USB debugging</bdi></small></h2>
+        <div><button class="main" data-setup="usb">باز کردن روی تلویزیون</button>
+          <p>«اشکال‌زدایی <bdi>USB</bdi>» (<bdi>USB debugging</bdi>) را روشن کن و اگر پرسید، <bdi>OK</bdi> بزن. «اشکال‌زدایی بی‌سیم» این نیست.</p>
+          <p class="hint">اگر نیامد: تنظیمات تلویزیون، «سیستم»، «گزینه‌های برنامه‌نویسان». شاید زیر «پیشرفته» باشد. اگر «<bdi>Network debugging</bdi>» هم بود، آن را هم روشن کن.</p></div></li>
+      <li><h2>همه با یک اجازه <small><bdi>Allow</bdi></small></h2>
+        <div><button id="giveAll" class="main">همه را بده</button>
+          <p><span id="giveAsk">تلویزیون یک سؤال می‌پرسد: اول تیک «همیشه» (<bdi>Always</bdi>) را بزن، بعد اجازه بده (<bdi>Allow</bdi>). </span>تا یک دقیقه صبر کن.</p></div></li>
     </ol>
     <section id="each" hidden>
       <h2>تک‌تک</h2>
