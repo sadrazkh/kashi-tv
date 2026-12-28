@@ -2,6 +2,7 @@ package ir.kashi.tv
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
@@ -11,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Display
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
@@ -32,6 +34,7 @@ class RemoteKeys : AccessibilityService() {
     /** The launchers this box came with. */
     private var others = emptySet<String>()
     private val main = Handler(Looper.getMainLooper())
+    private val patience = Patience()
 
     override fun onServiceConnected() {
         live = this
@@ -56,7 +59,7 @@ class RemoteKeys : AccessibilityService() {
             else if (shown in others && !Kashi.left && !Kashi.of(this).box.isHome()) {
                 // what a phone has just opened takes a while to show, and Kashi must not come over it
                 if (SystemClock.elapsedRealtime() - opened < 3_000) onward(tries)
-                else runCatching { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                else if (patience.may(SystemClock.elapsedRealtime())) runCatching { startActivity(HomeActivity.intent(this, "keys").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
         }, 350)
     }
@@ -68,6 +71,9 @@ class RemoteKeys : AccessibilityService() {
      */
     private val front: AccessibilityNodeInfo? get() = rootInActiveWindow
         ?: runCatching { windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root }.getOrNull()
+
+    /** The app in front. */
+    fun shown(): String? = runCatching { front?.packageName?.toString() }.getOrNull()
 
     fun press(k: Key): Boolean = when (k) {
         Key.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
@@ -178,6 +184,8 @@ class RemoteKeys : AccessibilityService() {
         /** Whether the running service may see the screen. */
         val canLook get() = Build.VERSION.SDK_INT >= 30 && live != null
         val REAL_KEYS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        /** The permission is given, though the service may be still on its way. */
+        fun given(ctx: Context) = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().contains(ctx.packageName + "/")
         /** When Kashi last opened something. */
         @Volatile var opened = 0L
         /** The running service; null until the permission is given. */

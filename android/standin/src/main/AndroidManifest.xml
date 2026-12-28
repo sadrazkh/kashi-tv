@@ -2,5 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:label="Stand-in" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <activity android:name=".SignIn" android:exported="true" />
+        <activity android:name=".Launcher" android:exported="true" />
+        <!-- Turned on by Launcher: from then on this is a home screen beside Kashi. -->
+        <activity-alias android:name=".Home" android:targetActivity=".Launcher" android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

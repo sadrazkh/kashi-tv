@@ -1,4 +1,4 @@
-// Not part of Kashi: an app with a sign-in page of its own, for the test on a real Android (tests/device.js). Never published.
+// Not part of Kashi: an app with a sign-in page and a home screen of its own, for the test on a real Android (tests/device.js). Never published.
 plugins { id("com.android.application") }
 
 android {

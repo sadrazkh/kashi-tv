@@ -1,10 +1,12 @@
 package ir.kashi.tv
 
 import android.app.ActivityManager
+import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioManager
@@ -69,6 +71,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("install", installer.said.value)
             .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up).put("version", if (parts.place != null && parts.away.up) parts.away.version else ""))
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
+            .put("start", wish().name.lowercase())                  // what is missing for Kashi to be there after a start
             .put("network", hasNetwork(ctx))
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
                 .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))
@@ -231,25 +234,80 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); Tile.FILMS -> parts.cinema.showFilms(); else -> openApp(t.target) }
 
-    /** Kashi is the screen the Home key and every start lead to. */
-    fun isHome(): Boolean =
-        pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == ctx.packageName
+    /** Where the Home key and every start lead to; Android itself while it would ask which one. */
+    private fun home(): String? = pm.resolveActivity(HOME, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
 
-    /** The home screen this box came with. Android's stand-in while it starts and a first set-up are one too, and lead nowhere. */
-    private fun otherHome(): ComponentName? = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+    /** Kashi is that screen. */
+    fun isHome(): Boolean = home() == ctx.packageName
+
+    /** The home screens beside Kashi. Android's stand-in while it starts and a first set-up are one too, and lead nowhere. */
+    private fun otherHomes(): List<ResolveInfo> = pm.queryIntentActivities(HOME, PackageManager.MATCH_DEFAULT_ONLY)
         .filter { val p = it.activityInfo.packageName; p != ctx.packageName && p !in RemoteKeys.SETTINGS && !Regex("setup|provision").containsMatchIn(p) }
-        .maxByOrNull { it.priority }?.activityInfo?.let { ComponentName(it.packageName, it.name) }
+
+    /** The home screen this box came with. */
+    private fun otherHome(): ComponentName? = otherHomes().maxByOrNull { it.priority }?.activityInfo?.let { ComponentName(it.packageName, it.name) }
+
+    /** What the TV and the phones ask for (HomeKeeper). A box may rank its own launcher above all that an app can be: then to be chosen changes nothing. */
+    fun wish(): HomeKeeper.Wish = HomeKeeper.wish(home = isHome(), keys = RemoteKeys.live != null || RemoteKeys.given(ctx),
+        first = otherHomes().none { it.priority > 0 } && !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && ctx.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_HOME) == true),
+        opens = mayOpen())
+
+    /**
+     * Android's own "which home?", and where it does not ask that, the page of its settings. The question comes only while
+     * none is chosen for always, and it forgets that one when there is a home screen it has not seen before.
+     */
+    fun chooseHome(by: Context): String? {
+        if (isHome()) return null
+        if (home() != ASKS && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val oneMore = ComponentName(ctx, "ir.kashi.tv.OneMoreHome")
+            pm.setComponentEnabledSetting(oneMore, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            home()
+            pm.setComponentEnabledSetting(oneMore, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
+        }
+        if (home() == ASKS) return start(Intent(HOME), by)
+        val page = Intent(Settings.ACTION_HOME_SETTINGS)
+        // a TV's own settings have an empty page there, which nobody would see
+        return if (pm.resolveActivity(page, 0)?.activityInfo?.name?.contains("Stub") == true) NO_PAGE else start(page, by)?.let { NO_PAGE }
+    }
+
+    /** The page where one app is let over another. Not every TV has it. */
+    fun askOver(by: Context? = null): String? {
+        val page = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+        return start(Intent(page).setData(Uri.parse("package:${ctx.packageName}")), by)?.let { start(page, by) }?.let { if (it == NOT_ALLOWED) it else NO_PAGE }
+    }
+
+    /** What HomeKeeper goes by, [ms] after the start. The ADB line may put a question on the TV: where the key service is given, it has a while to come first. */
+    fun seen(ms: Long) = HomeKeeper.Now(ms, front(), Kashi.left || Kashi.used, audio.isMusicActive,
+        starter() != null || isHome() || (parts.shell.known && (ms > 15_000 || !RemoteKeys.given(ctx))))
+
+    private fun front(): HomeKeeper.Front {
+        if (HomeActivity.live != null) return HomeKeeper.Front.KASHI
+        if (HomeActivity.shown) return HomeKeeper.Front.QUESTION
+        val homes = otherHomes().map { it.activityInfo.packageName }
+        RemoteKeys.live?.shown()?.let { return if (it in homes) HomeKeeper.Front.LAUNCHER else HomeKeeper.Front.APP }
+        // without the key service Android tells an app of its own tasks alone, and up to Android 11 of the home screen's too, the last one used first
+        @Suppress("DEPRECATION")
+        val first = runCatching { ctx.getSystemService(ActivityManager::class.java).getRunningTasks(1).firstOrNull()?.topActivity?.packageName }.getOrNull()
+        return if (first != null && first in homes) HomeKeeper.Front.LAUNCHER
+        else if (first == ctx.packageName && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) HomeKeeper.Front.APP else HomeKeeper.Front.UNKNOWN
+    }
 
     /** Out to the box's own home screen. Kashi comes back when it is opened, when a phone presses Home, and with the next start of the box. */
     fun leave(by: Context? = null): String? {
         val there = otherHome() ?: return "این باکس صفحه‌ی خانه‌ی دیگری ندارد. از «تنظیمات تلویزیون» برو."
         Kashi.left = true
-        return start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(there), by)?.also { Kashi.left = false }
+        parts.starts.answer()                                   // nor asked whether it is to be the home screen
+        return start(Intent(HOME).setComponent(there), by)?.also { Kashi.left = false }
     }
 
     /** Our own screen before all else. [sure]: true only once it is there, as Android drops a start it does not allow without a word. */
-    private fun goHome(sure: Boolean = false): Boolean = HomeActivity.live != null ||
-        (starter() != null && start(Intent(ctx, HomeActivity::class.java)) == null && (!sure || shows())) || byShell()
+    private fun goHome(sure: Boolean = false): Boolean {
+        if (HomeActivity.live != null) return true
+        // where another launcher came over the chosen one, Android 11 and later may let that one back by itself
+        val from = starter() ?: ctx.takeIf { sure && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && isHome() }
+        val way = if (RemoteKeys.live != null) "keys" else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) "free" else if (Settings.canDrawOverlays(ctx)) "over" else "home"
+        return (from != null && start(HomeActivity.intent(ctx, way), from) == null && (!sure || shows())) || byShell()
+    }
 
     /** Our own screen is there, and not on its way out: while another app opens over it, it is told of that a moment late. */
     private fun stays(): Boolean = HomeActivity.live != null && run { Thread.sleep(600); HomeActivity.live != null }
@@ -267,18 +325,19 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
      * From Android 10 a service may not open a screen over another app — unless it is the key
      * service, our own screen is the one showing, or the app may draw over others.
      */
-    private fun starter(): Context? = RemoteKeys.live ?: HomeActivity.live
-        ?: ctx.takeIf { Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(ctx) }
+    private fun starter(): Context? = RemoteKeys.live ?: HomeActivity.live ?: ctx.takeIf { mayOpen() }
+    private fun mayOpen() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(ctx)
 
     /** Brings our own screen up as a computer on the box's ADB would: that is let through from anywhere. Not for the main thread, which that screen needs. */
     private fun byShell(): Boolean = Looper.myLooper() != Looper.getMainLooper() &&
-        parts.shell.output("am start -n ${ctx.packageName}/.HomeActivity", 5) != null && shows()
+        parts.shell.output("am start -n ${ctx.packageName}/.HomeActivity --es ${HomeActivity.BY} adb", 5) != null && shows()
 
     private fun start(i: Intent, by: Context? = null): String? {
         val from = by ?: starter() ?: (if (byShell()) HomeActivity.live else null) ?: return NOT_ALLOWED
         return try {
             RemoteKeys.opened = SystemClock.elapsedRealtime()
             from.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (i.component?.className != HomeActivity::class.java.name) Kashi.used = true
             null
         } catch (e: Exception) { "برنامه‌ای برای باز کردن این پیدا نشد" }
     }
@@ -448,7 +507,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override fun setup(what: String): String? = when (what) {
         "keys" -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        "home" -> start(Intent(Settings.ACTION_HOME_SETTINGS))
+        "home" -> if (wish() == HomeKeeper.Wish.OVER) askOver() else start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_HOME, true))
+        "over" -> askOver()
         "vpn" -> start(vpnScreen())
         "auto" -> parts.shell.connect(setUp = true)
         "settings" -> start(Intent(Settings.ACTION_SETTINGS))
@@ -493,6 +553,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("home", isHome()).put("over", Settings.canDrawOverlays(ctx)).put("files", parts.cinema.places.may())
             .put("installs", pm.canRequestPackageInstalls()).put("clockOk", System.currentTimeMillis() >= BuildConfig.BUILT_AT)
             .put("vpn", VpnState.state.value.name.lowercase()).put("relay", if (parts.place == null) "none" else if (parts.away.up) "up" else "down")
+            .put("start", parts.starts.json()).put("homes", JSONArray(otherHomes().map { JSONObject().put("pkg", it.activityInfo.packageName).put("above", it.priority > 0) }))
     }
 
     override fun photos(): List<String> = parts.photos.list()
@@ -519,6 +580,10 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     companion object {
         private const val NOT_ALLOWED = "اول اجازه‌ی دکمه‌ها را روی تلویزیون بده، یا با کنترل برو به خانه"
+        private const val NO_PAGE = "این تلویزیون صفحه‌ای برای این کار ندارد. «تنظیم خودکار» در گوشی همین را درست می‌کند."
+        private val HOME = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        /** The package of Android's own question, which app to take. */
+        private const val ASKS = "android"
         private val CODES = mapOf(Key.UP to KeyEvent.KEYCODE_DPAD_UP, Key.DOWN to KeyEvent.KEYCODE_DPAD_DOWN, Key.LEFT to KeyEvent.KEYCODE_DPAD_LEFT,
             Key.RIGHT to KeyEvent.KEYCODE_DPAD_RIGHT, Key.OK to KeyEvent.KEYCODE_DPAD_CENTER, Key.BACK to KeyEvent.KEYCODE_BACK)
         private val YOUTUBE = listOf("org.smarttube.stable", "com.teamsmart.videomanager.tv", "com.google.android.youtube.tv", "com.google.android.youtube")
