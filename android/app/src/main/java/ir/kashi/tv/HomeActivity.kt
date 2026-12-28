@@ -128,11 +128,16 @@ class HomeActivity : ComponentActivity() {
         val parts = Kashi.of(this)
         ControlService.start(this)
         setContent { Home(parts, turn.intValue) }
+        coming(intent)
         came(intent)
         askVpn(intent)
         askFiles(intent)
         askHome(intent)
     }
+
+    /** The way this screen comes by, until it shows. The first counts: where a slow box takes long over it, the next way is tried meanwhile. */
+    private var way: String? = null
+    private fun coming(i: Intent) { if (way == null) way = i.getStringExtra(BY)?.takeIf { it in WAYS } ?: if (i.hasCategory(Intent.CATEGORY_HOME)) "home" else "hand" }
 
     /** Somebody went out: Home leads past this screen then, and only opening Kashi itself ends that. */
     private fun came(i: Intent) {
@@ -146,6 +151,7 @@ class HomeActivity : ComponentActivity() {
         setIntent(intent)
         // the Home key while this screen shows: back to the tiles
         if (intent.hasCategory(Intent.CATEGORY_HOME)) Kashi.toTiles(Kashi.of(this))
+        coming(intent)
         came(intent)
         askVpn(intent)
         askFiles(intent)
@@ -157,7 +163,7 @@ class HomeActivity : ComponentActivity() {
         super.onResume(); live = this; comes++; turn.intValue++
         Kashi.of(this).run {
             inFront = true
-            starts.came(intent.getStringExtra(BY)?.takeIf { it in WAYS } ?: if (intent.hasCategory(Intent.CATEGORY_HOME)) "home" else "hand")
+            coming(intent); starts.came(way!!); way = null
             // with another one chosen the last time, Android opens the one pressed now for this once, and has "always" for it only when it asks again
             if (choosing) { choosing = false; if (!box.isHome()) Kashi.homeTrouble.value = "یک قدم مانده: دوباره «بله» را بزن و این بار برای «کاشی»، «Always» یا «همیشه» را انتخاب کن." }
         }
