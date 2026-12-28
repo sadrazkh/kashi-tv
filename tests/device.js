@@ -349,7 +349,13 @@ const socks = net.createServer((c) => {
   // Android keeps a changed setting in memory for up to two seconds, and this restart is as sudden as a power cut
   const restart = async () => { quiet(() => sh('appops write-settings')); await sleep(2500); adb('reboot'); await sleep(5000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240); forward(); };
   const launcher = (await ask('about', null, BOX, token, 40)).homes.find((h) => h.above).pkg;
-  const itsOwnHome = () => { const home = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').match(new RegExp(launcher.replace(/\./g, '\\.') + '/[\\w.$]+'))?.[0]; note(`the box's own: ${home} ${quiet(() => sh('cmd package set-home-activity ' + home))}`); };
+  /** Android 14 gives the home to another app by itself when a launcher goes, and says nothing to a command that comes meanwhile: it is asked again until it is so. */
+  const homeIs = async (which) => {
+    let said = ''; const is = () => sdk < 29 || quiet(() => sh('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME')).includes(which.split('/')[0]);
+    for (let i = 0; i < 6; i++) { said = quiet(() => sh('cmd package set-home-activity ' + which)); if (/Success/.test(said) && is()) break; await sleep(1500); }
+    return said || 'no answer';
+  };
+  const itsOwnHome = async () => { const home = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').match(new RegExp(launcher.replace(/\./g, '\\.') + '/[\\w.$]+'))?.[0]; note(`the box's own: ${home} ${await homeIs(home)}`); };
 
   if (PART !== '2') {
   if (standin) {
@@ -779,7 +785,7 @@ const socks = net.createServer((c) => {
 
   // ---- a power cut, on a box whose own launcher is the home screen; only the key service may open Kashi
   check('a phone can switch themes', (await ask('theme', { theme: 8 })).status === 200);
-  itsOwnHome(); if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
+  await itsOwnHome(); if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
   // two of its permissions are gone, as some boxes lose them. Kashi does not touch that while it runs, and what is off for a minute it forgets (AccessTest): this one is quicker
   await keyService(false); if (hears) sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); await sleep(25000);
   check('what is turned off while it runs stays off', !await may('keys') && !await may('now'), JSON.stringify(await access()));
@@ -809,7 +815,7 @@ const socks = net.createServer((c) => {
   if (PART !== '1') {
   // ---- a restart that takes the box's own ADB away, and one of the permissions with it
   if (hears) { await sleep(22000); sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); }       // seen by Kashi as given, and then gone
-  itsOwnHome(); await restart();
+  await itsOwnHome(); await restart();
   check('set up and started again, the box answers and its keys work', await until(async () => (await state()).keys, 120) && await until(() => top().startsWith(PKG), 60), top());
 
   // ---- its Wi-Fi: set by a phone, gone back to by itself, and the first one of a box that is on nothing
@@ -889,17 +895,19 @@ const socks = net.createServer((c) => {
   // ---- a box whose own launcher is an app like any other: one answer on the TV makes Kashi the home screen
   if (standin) {
     adb('install', '-r', standin); sh(`am start -n ${SELF}/.Launcher`); await until(() => top().startsWith(SELF), 10);
-    note('the other launcher: ' + [`pm disable-user --user 0 ${launcher}`, `cmd package set-home-activity ${SELF}/.Home`].map((c) => quiet(() => sh(c))).join(' '));
+    note(`the other launcher: ${quiet(() => sh(`pm disable-user --user 0 ${launcher}`))} ${await homeIs(`${SELF}/.Home`)}`);
     await kashi(); const asksHome = async () => (await screen()).text.includes('کاشی صفحه‌ی اصلی این باکس باشد؟');
     check('there the TV asks whether Kashi is to be the home screen', await within(asksHome, 20), (await screen()).text + JSON.stringify((await ask('about', null, BOX, token, 40)).homes)); await sleep(1200); shot('ask-home');
     check('and so does the phone', (await state()).start === 'home', JSON.stringify((await state()).start));
     await tap(/^بله$/); const which = await within(async () => { const s = await screen(); return !s.text.includes('این باکس باشد') && s.text; }, 15); shot('which-home'); note(`Android asks: ${top()} ${String(which).slice(0, 200)}`);
-    await tap(/^کاشی$/); await sleep(1500);
+    // Android 9 renews the list in its own question when an app has changed, and a touch at that very moment is lost: a person sees the question still there, and touches again
+    const answer = async (re) => { for (let i = 0; i < 3; i++) { await tap(re); if (sdk >= 29 || await within(() => !quiet(top).includes('ResolverActivity'), 5)) return; note('Android\'s question is still there after a touch'); } };
+    await answer(/^کاشی$/); await sleep(1500);
     if (sdk < 29) {                                         // with another one chosen the last time, that opens it for this once only
       const left = await within(async () => { const { text } = await screen(); return text.includes('باکس باشد؟') && text; }, 12); shot('once-only');
       check('where Android took it for once, the TV says what is left to do', /یک قدم مانده/.test(left), `${top()} ${left}`); await tap(/^بله$/); await sleep(1500); shot('always');
     }
-    await tap(/^(always|set as default)$/i);
+    await answer(/^(always|set as default)$/i);
     check('the answer to Android\'s own question makes it that', await within(async () => (await ask('about', null, BOX, token, 40)).home === true, 20), top() + (await screen()).text);
     check('and nothing is asked any more', await within(async () => top().startsWith(PKG) && (await screen()).text.includes('کنترل با گوشی'), 15) && (await state()).start === 'nothing', (await screen()).text); shot('is-home');
     const out2 = await ask('setup', { what: 'leave' }); check('the way out is still there', out2.status === 200 && await until(() => top().startsWith(SELF), 10), JSON.stringify(out2) + top());

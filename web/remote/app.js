@@ -464,7 +464,7 @@ async function putOnHome(a, on, kind = 'app') {
   const used = new Set(rest.map((t) => t.color));
   const color = [0, 1, 2, 3, 4, 5].find((i) => !used.has(i)) ?? 0;
   const tiles = on ? [...rest, { kind, label: a.label, target: a.pkg, color }] : rest;
-  if (await tell('tiles', { tiles })) { state.tiles = tiles; drawTiles(); drawApps(); drawPhotos(); drawFilmsTile(); }
+  if (await tell('tiles', { tiles })) { state.tiles = tiles; drawTiles(); drawWays(); drawApps(); drawPhotos(); drawFilmsTile(); }
 }
 
 /* ---------- installing ---------- */
