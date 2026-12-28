@@ -285,6 +285,7 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
             if (trouble.isNotEmpty()) Say(trouble, 19, bold = true)
             if (at.sure) {
                 Say("«${c.title}» پاک شود؟", 24, bold = true, lines = 3)
+                if (f == null) Say("تا یک هفته در سطل می‌ماند و از گوشی، در «فایل‌ها»، برمی‌گردد.", 18, lines = 2)
                 BigButton("نه", size = 26) { cinema.screen.value = at.copy(sure = false) }
                 BigButton("بله، پاک کن", first = false, size = 26) {
                     act {

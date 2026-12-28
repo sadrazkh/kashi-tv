@@ -9,18 +9,21 @@ object Folder {
 
     /** What nobody put there to be seen. "Android" is where the apps keep theirs. */
     private val HIDDEN = setOf("android", "lost.dir", "system volume information", "\$recycle.bin", "found.000")
-    private fun shows(f: File) = !f.name.startsWith(".") && f.name.lowercase() !in HIDDEN
+    fun shows(f: File) = !f.name.startsWith(".") && f.name.lowercase() !in HIDDEN
 
     /** Android 11 and newer make these on every flash they meet. While there is nothing in one, it only stands before the films. */
     private val MADE = setOf("alarms", "audiobooks", "dcim", "documents", "download", "movies", "music", "notifications", "pictures", "podcasts", "recordings", "ringtones")
     private fun empty(f: File) = f.name.lowercase() in MADE && f.isDirectory && f.listFiles()?.none(::shows) == true
 
     /** Null: outside [root], or not there. */
-    fun find(root: File, path: String): File? {
+    fun find(root: File, path: String): File? = inside(root, path)?.takeIf { it.exists() }
+
+    /** The same for what need not be there. */
+    fun inside(root: File, path: String): File? {
         val f = try { File(root, path).canonicalFile } catch (e: IOException) { return null }
         val top = root.canonicalFile
         val inside = f == top || f.path.startsWith(top.path.trimEnd(File.separatorChar) + File.separator)
-        return f.takeIf { inside && it.exists() && generateSequence(it) { p -> p.parentFile }.takeWhile { p -> p != top }.all(::shows) }
+        return f.takeIf { inside && generateSequence(it) { p -> p.parentFile }.takeWhile { p -> p != top }.all(::shows) }
     }
 
     fun pathOf(root: File, f: File): String = f.path.removePrefix(root.canonicalFile.path).replace(File.separatorChar, '/').trim('/')
@@ -65,11 +68,5 @@ object Folder {
         return subs.filter { alone || it.name.lowercase().startsWith(stem) }.take(8)
     }
 
-    /** Null: gone, with all that was in it. */
-    fun remove(root: File, path: String): String? {
-        val f = find(root, path) ?: return GONE
-        if (f == root.canonicalFile) return "این پوشه پاک نمی‌شود"
-        return if (f.deleteRecursively()) null else "پاک نشد. شاید این باکس اجازه‌ی پاک کردن از این‌جا را نمی‌دهد."
-    }
     const val GONE = "این فایل دیگر نیست"
 }

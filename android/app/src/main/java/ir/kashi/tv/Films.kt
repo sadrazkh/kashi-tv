@@ -12,9 +12,10 @@ import java.util.logging.Logger
 /**
  * The films that came by Kashi, from a phone or from a link, and when each goes again. Only these ever
  * go by themselves. Each has a folder of its own, by its id, in [home] of its place (null: that flash is not there now).
+ * [bin]: something was thrown away there that still takes room.
  */
 class Films(saved: String?, private val save: (String) -> Unit, private val clock: () -> Long, private val sane: Long,
-            private val room: (File) -> Long = File::getUsableSpace, private val home: (String) -> File?) {
+            private val room: (File) -> Long = File::getUsableSpace, private val bin: (String) -> Boolean = { false }, private val home: (String) -> File?) {
     class Film(val id: String, val name: String, val from: String, val url: String, val place: String, val began: Long) {
         /** 0: not known yet. */
         @Volatile var size = 0L
@@ -69,13 +70,6 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         changed.value++
     }
 
-    /** After a power cut the end of a file may never have reached the disk, whatever its length says. */
-    private fun sure(f: File): Long {
-        if (!f.isFile) return 0
-        val sure = maxOf(0, f.length() - MAX_PIECE)
-        return try { RandomAccessFile(f, "rw").use { it.setLength(sure) }; sure } catch (e: IOException) { 0 }
-    }
-
     @Synchronized private fun kept(quietly: Boolean = false) {
         save(JSONArray(all.map { f ->
             JSONObject().put("id", f.id).put("name", f.name).put("from", f.from).put("url", f.url).put("place", f.place).put("began", f.began)
@@ -98,7 +92,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     }
     private fun noRoom(size: Long, place: String): String? {
         val free = free(place)
-        return if (size <= free) null else "جا نیست: این ${Names.size(size)} است و ${Names.size(free)} جای خالی هست. اول چیزی را پاک کن."
+        return if (size <= free) null else noRoom(size, free, bin(place))
     }
 
     /** The film, or what is in the way. */
@@ -137,8 +131,8 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
             val m = e.message.orEmpty()
             Logger.getLogger("Films").warning("${f.id} at $at: $m")
             return when {
-                "EFBIG" in m || "too large" in m -> "این فلش فایل بزرگ‌تر از ۴ گیگ نمی‌گیرد. روی خود باکس بگذارش."
-                "ENOSPC" in m || "No space" in m -> "جا تمام شد. چیزی را پاک کن و دوباره بزن."
+                "EFBIG" in m || "too large" in m -> TOO_LARGE
+                "ENOSPC" in m || "No space" in m -> full(bin(f.place))
                 else -> "روی این حافظه نوشته نشد"
             }
         }
@@ -238,6 +232,17 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         const val RESERVE = 600_000_000L
         /** From the end of a film to its going: long enough to say it is to stay. */
         const val GRACE = 30 * 60_000L
+
+        /** After a power cut the end of a file may never have reached the disk, whatever its length says. */
+        fun sure(f: File): Long {
+            if (!f.isFile) return 0
+            val sure = maxOf(0, f.length() - MAX_PIECE)
+            return try { RandomAccessFile(f, "rw").use { it.setLength(sure) }; sure } catch (e: IOException) { 0 }
+        }
+
+        const val TOO_LARGE = "این فلش فایل بزرگ‌تر از ۴ گیگ نمی‌گیرد. روی خود باکس بگذارش."
+        fun noRoom(size: Long, free: Long, bin: Boolean) = "جا نیست: این ${Names.size(size)} است و ${Names.size(free)} جای خالی هست. " + if (bin) "سطل را در «فایل‌ها» خالی کن، یا چیزی را پاک کن." else "اول چیزی را پاک کن."
+        fun full(bin: Boolean) = "جا تمام شد. " + (if (bin) "سطل را در «فایل‌ها» خالی کن" else "چیزی را پاک کن") + " و دوباره بزن."
 
         fun ended(at: Long, length: Long) = length > 0 && (at >= length * 95 / 100 || (length > 40 * 60_000 && length - at < 4 * 60_000))
     }

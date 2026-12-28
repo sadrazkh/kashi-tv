@@ -49,15 +49,15 @@ object Names {
         return tidy(s).ifEmpty { whole }.take(120)
     }
 
-    /** A name a file can have on any of the box's places, a flash's FAT too. */
-    fun safe(name: String): String {
+    /** A name a file can have on any of the box's places, a flash's FAT too; [none], where nothing of it is left. */
+    fun safe(name: String, none: String = "film"): String {
         val n = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069]"), " ").replace(Regex("\\s+"), " ").trim(' ', '.')
         var end = ending(n).let { if (it.length in 1..5) ".$it" else "" }
         if (n.length <= end.length) end = ""
         // FAT and ext4 take 255: of letters the one, of bytes the other
         var stem = n.dropLast(end.length)
         while ((stem + end).toByteArray().size > 200) stem = stem.dropLast(1)
-        return (stem.trimEnd(' ', '.') + end).ifEmpty { "film" }
+        return (stem.trimEnd(' ', '.') + end).ifEmpty { none }
     }
 
     fun digits(n: Number): String = digits(n.toString())

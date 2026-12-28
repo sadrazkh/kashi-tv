@@ -221,9 +221,9 @@ class ControlService : Service() {
 
     /** A flash that comes and goes, and the films whose time has come. */
     private suspend fun keepFilms() {
-        val cinema = Kashi.of(this).cinema
+        val cinema = Kashi.of(this).cinema; val cabinet = Kashi.of(this).box.cabinet
         while (true) {
-            runCatching { cinema.look() }.onFailure { Log.w(TAG, "films", it) }
+            runCatching { cinema.look(); cabinet.look() }.onFailure { Log.w(TAG, "films", it) }
             delay(3_000)
         }
     }

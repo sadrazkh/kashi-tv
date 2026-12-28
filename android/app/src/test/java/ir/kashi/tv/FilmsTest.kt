@@ -87,10 +87,11 @@ class FolderTest {
 
     @Test fun nothingOutside() {
         put("a.mkv"); put("Android/data/secret"); File(tmp.root, "outside").writeText("x")
-        for (p in listOf("../outside", "..", "a/../../outside", "Android/data/secret", "Android", "nothing")) { assertNull(p, Folder.find(root, p)); assertNotNull(p, Folder.remove(root, p)) }
-        assertNotNull("the place itself", Folder.remove(root, "")); assertNotNull(Folder.remove(root, "./"))
+        fun remove(path: String): String? = try { Bin(root, { 2L }, 1L).put(Filing.at(root, path)); null } catch (e: No) { e.message }
+        for (p in listOf("../outside", "..", "a/../../outside", "Android/data/secret", "Android", "nothing")) { assertNull(p, Folder.find(root, p)); assertNotNull(p, remove(p)) }
+        assertNotNull("the place itself", remove("")); assertNotNull(remove("./"))
         assertTrue(File(tmp.root, "outside").exists() && root.exists())
-        assertNull(Folder.remove(root, "a.mkv")); assertFalse(File(root, "a.mkv").exists())
+        assertNull(remove("a.mkv")); assertFalse(File(root, "a.mkv").exists())
     }
 }
 
@@ -136,6 +137,7 @@ class FilmsStoreTest {
         assertEquals("a flash may be filled", Films.RESERVE + 1000, all.free("F1"))
         assertNotNull(all.add("b.mkv", 1, Films.PHONE, "", "sometime", "box").second)
         assertNotNull(all.add("b.mkv", 1, Films.PHONE, "", Films.SEEN, "F2").second)
+        assertFalse(Films.noRoom(2, 1, false).contains("سطل")); assertTrue("what is in the bin takes room too", Films.noRoom(2, 1, true).contains("سطل"))
     }
 
     @Test fun goesByItself() {

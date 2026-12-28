@@ -18,7 +18,9 @@ class Places(private val ctx: Context, private val shell: ShellKeys) {
     class Place(val id: String, val name: String, val root: File, val films: File?) {
         val box get() = id == Films.BOX
         /** Files that are not Kashi's may be taken away there; an old Android lets no app do that on a flash. */
-        val write by lazy { root.canWrite() }
+        val write: Boolean get() { if (!writes) writes = root.canWrite(); return writes }
+        /** A no is asked again: the permission may have come since. */
+        private var writes = false
         override fun equals(other: Any?) = other is Place && other.id == id && other.root == root && other.films == films
         override fun hashCode() = id.hashCode()
     }

@@ -21,7 +21,8 @@ import java.net.Proxy
 /** The films and files of the box, as the phones and the TV's own screen use them. */
 class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private val prefs: SharedPreferences) : Shelf {
     val places = Places(ctx, parts.shell)
-    val films = Films(prefs.getString("films", null), { prefs.edit().putString("films", it).apply() }, parts.clock::ms, BuildConfig.BUILT_AT) { places.find(it)?.films?.also { d -> d.mkdirs() } }
+    val films = Films(prefs.getString("films", null), { prefs.edit().putString("films", it).apply() }, parts.clock::ms, BuildConfig.BUILT_AT,
+        bin = { places.find(it)?.let(parts.box.cabinet::binned) == true }) { places.find(it)?.films?.also { d -> d.mkdirs() } }
     private val fetch = Fetch(films) {
         if (VpnState.state.value != ConnState.CONNECTED) null
         else Kashi.onMain { Store.get(ctx).settings.socksPort }.takeIf { it > 0 }?.let { Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", it)) }
@@ -67,6 +68,14 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     private fun mark(place: String, path: String, at: Long, length: Long) = synchronized(marks) {
         marks.remove("$place/$path"); marks["$place/$path"] = (if (Films.ended(at, length)) length else at) to length
         while (marks.size > 300) marks.remove(marks.keys.first())
+        keepMarks()
+    }
+    /** A file, or a folder with some, has another place and path now. */
+    fun moved(from: String, to: String) = synchronized(marks) {
+        for (k in marks.keys.filter { it == from || it.startsWith("$from/") }) marks.remove(k)?.let { marks[to + k.removePrefix(from)] = it }
+        keepMarks()
+    }
+    private fun keepMarks() {
         prefs.edit().putString("marks", JSONArray(marks.map { (k, v) -> JSONArray(listOf(k, v.first, v.second)) }).toString()).apply()
     }
 
@@ -90,7 +99,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
             return JSONObject().put("id", SUB + film).put("got", 0).also { Log.i(TAG, "a subtitle for ${f.id}") }
         }
         if (!Names.plays(name)) return no("این فیلم یا آهنگ نیست")
-        if (places.find(place)?.let { places.tooLarge(it, size) } == true) return no("این فلش فایل بزرگ‌تر از ۴ گیگ نمی‌گیرد. روی خود باکس بگذارش.")
+        if (places.find(place)?.let { places.tooLarge(it, size) } == true) return no(Films.TOO_LARGE)
         val (f, inTheWay) = films.add(name, size, Films.PHONE, "", keep, place)
         return if (f == null) no(inTheWay!!) else JSONObject().put("id", f.id).put("got", f.got)
     }
@@ -133,11 +142,12 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
         }))
     }
 
+    /** Into the bin of that place, and off the screen. */
     override fun removeFile(place: String, path: String): String? {
         val p = places.find(place)?.takeIf { places.allow() } ?: return "این فلش دیگر وصل نیست"
         val f = Folder.find(p.root, path) ?: return Folder.GONE
         if (player.show.value?.file?.path?.startsWith(f.path) == true) Kashi.onMain { player.close() }
-        return Folder.remove(p.root, path)
+        return parts.box.cabinet.throwAway(place, listOf(path))
     }
 
     /** On the TV, from a phone or from the TV itself. */
