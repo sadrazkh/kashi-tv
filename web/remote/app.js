@@ -419,6 +419,7 @@ function drawMore() {
   const v = state.vpn;
   $('vpnNow').textContent = !v.config ? 'هنوز کانفیگی ندارد' : v.state === 'connected' ? 'روشن است: ' + v.label : v.state === 'connecting' ? 'دارد وصل می‌شود' : v.state === 'error' && v.wanted ? 'وصل نشد: ' + v.error : 'خاموش است';
   sawVpn();
+  rowOf('filesPage').hidden = !hasFiles();
   $('installSaid').textContent = state.install; $('installSaid').hidden = !state.install;
   $('autoRow').hidden = !('autoUpdate' in state); $('autoUpdate').setAttribute('aria-checked', String(!!state.autoUpdate));
   drawAway(); drawClock(); drawWifiState(); drawNews();
@@ -961,7 +962,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
@@ -975,14 +976,14 @@ async function refresh() {
     if (asked !== token) return;                         // the answer of the box before this one
     if (revision !== themeRevision) next.theme = state.theme;
     // the box has a newer page than this one; what is on its way there goes first
-    if (!APP && state && state.version !== next.version && !onItsWay()) return location.reload();
+    if (!APP && state && state.version !== next.version && !onItsWay() && !carries()) return location.reload();
     state = next;
     misses = 0;
     if (newer()) readClock(sent);
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
-    sawTube();
+    sawTube(); sawFiles();
     // who sent one waits for its «دیدم»
     if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();

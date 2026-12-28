@@ -102,7 +102,7 @@ class FilmsStoreTest {
     private var saved: String? = null
     private var flash = true
     private fun home(place: String) = File(tmp.root, place).takeIf { place == "box" || (place == "F1" && flash) }?.also { it.mkdirs() }
-    private fun films() = Films(saved, { saved = it }, { now }, 1_000_000L, { room }, ::home)
+    private fun films() = Films(saved, { saved = it }, { now }, 1_000_000L, { room }, home = ::home)
     private fun Films.film(name: String = "a.mkv", size: Long = 6, keep: String = Films.NEVER, place: String = "box") = add(name, size, Films.PHONE, "", keep, place).first!!
     private val hour = 3_600_000L
 

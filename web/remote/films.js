@@ -276,7 +276,7 @@ function sawFilms(asked) {
 function otherFilms() {
   films = null; looksFor = null; playing = null; browsed = null; rows.clear(); stopped.clear(); drawnTracks = ''; again = null;
   ask4(null); drawPlaying(); drawSending(); for (const id of ['filmList', 'places', 'entries']) $(id).replaceChildren();
-  $('browser').hidden = true; $('noFilms').hidden = true; $('mayNot').hidden = true;
+  $('browser').hidden = true; $('noFilms').hidden = true; $('mayNot').hidden = $('toFiles').hidden = true;
 }
 function drawFilms() {
   $('sendNot').hidden = canSend(); $('filmFromPhone').hidden = !canSend();
@@ -351,7 +351,7 @@ function drawPlaces() {
     return b;
   }));
   if (browsed && !(films.may && films.places.some((p) => p.id === browsed.place))) { toast('این فلش دیگر وصل نیست'); closeBrowser(); }
-  $('places').hidden = !!browsed;
+  $('places').hidden = !!browsed; $('toFiles').hidden = !films.may || !may('filesPage');
 }
 $('mayAsk').onclick = async () => { if (await tell('setup', { what: 'files' }, 'روی تلویزیون اجازه بده', 20)) loadFilms(); };
 function closeBrowser() { browsed = null; $('browser').hidden = true; $('entries').replaceChildren(); $('places').hidden = false; }
@@ -373,7 +373,7 @@ function drawBrowser() {
     const pic = x.kind === 'video' ? still(`films/picture?place=${encodeURIComponent(place)}&path=${encodeURIComponent(x.path)}`, 'video') : el('span', { className: 'still plain' }, drawing(x.dir ? 'folder' : x.kind));
     const top = el(opens ? 'button' : 'div', { className: 'film' }, pic, el('span', { className: 'words' }, named('b', x.title || x.name), el('small', { textContent: x.dir ? 'پوشه' : [{ sound: 'آهنگ', picture: 'عکس', app: 'برنامه', sub: 'زیرنویس' }[x.kind], size(x.size)].filter(Boolean).join('، ') })));
     if (opens) top.onclick = () => (x.dir ? browse(place, x.path) : play(what, x.kind === 'picture' ? 'روی تلویزیون است' : x.kind === 'app' ? 'اگر تلویزیون پرسید، «نصب» را بزن' : undefined));
-    const bin = write && sign('bin', '', async () => {
+    const bin = write && !hasFiles() && sign('bin', '', async () => {
       if (!confirm(x.dir ? `پوشه‌ی «${x.name}» با همه‌ی چیزهایی که داخلش است پاک شود؟` : `«${x.name}» پاک شود؟`)) return;
       if (await tell('files/remove', what, 'پاک شد', 60)) { browse(place, path); loadFilms(); }
     });
