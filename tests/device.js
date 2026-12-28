@@ -601,9 +601,37 @@ const socks = net.createServer((c) => {
     const wrote = await ask('text', { text: 'بی بی سی فارسی' });
     check('what the phone writes is looked for in it', wrote.status === 200 && await until(async () => /نتایج جست.?وجو.*بی\u200cبی\u200cسی فارسی/s.test(read = (await screen()).text), 15), JSON.stringify(wrote) + read); shot('live-search');
     check('and Android\'s own keyboard is not over it', !/mInputShown=true/.test(quiet(() => sh('dumpsys input_method'))));
-    await goesDown('the arrows move in it', `${PKG}/${LIVE}`);
+    const typing = focused(`${PKG}/${LIVE}`), wrote1 = await ask('key', { key: 'enter' }); await sleep(800); const after1 = focused(`${PKG}/${LIVE}`);
+    check('the phone\'s last key goes to what was found, and opens no keyboard', wrote1.status === 200 && after1 && !/^EditText/.test(after1) && !/دیدن نتایج/.test(read = (await screen()).text) && /بی\u200cبی\u200cسی فارسی/.test(read), `${typing} → ${after1} ${read}`); await until(async () => (await state()).keys, 15);
     await ask('key', { key: 'ok' }); await sleep(12000); shot('live-channel'); note('a channel is on: ' + liveState());
     await ask('key', { key: 'home' }); check('the phone\'s Home key leads out of it', await until(atHome, 15), top());
+
+    // its own page on the phone: from the home screen, and with no key of the remote
+    const tv = (p, body) => ask('live/' + p, body, BOX, token, 25), turn = (what) => tv('do', { what }), on = async () => { const s = await tv('now'); return s.channel?.id || s.state; }, BBC = 'BBCPersian.uk', words = encodeURIComponent('بی بی سی فارسی');
+    const own = await tv('groups'), fas = await tv('channels?in=fas'), fas2 = await tv('channels?in=fas&from=30'), hits = await tv('channels?q=' + words), at = (fas.channels || []).findIndex((c) => c.id === BBC);
+    check('the phone has its groups and countries', own.groups?.length === 20 && own.groups[0].id === '' && ['GB', 'IR'].every((c) => own.countries.includes(c)), JSON.stringify(own));
+    check('and its channels, page after page', fas.channels?.length === 30 && fas.more === true && at > 0 && fas2.channels?.length && !fas.channels.some((c) => c.id === fas2.channels[0].id), JSON.stringify(fas));
+    check('a search finds the channel', hits.channels?.[0]?.id === BBC && hits.channels[0].name === 'بی\u200cبی\u200cسی فارسی' && hits.channels[0].country === 'GB', JSON.stringify(hits));
+    check('and so does its country', (await tv('channels?in=country:GB&q=' + words)).channels?.[0]?.id === BBC);
+    const logo = await tv('logo?id=' + BBC), shows = await tv('programmes?id=' + BBC); note(`its logo: ${logo.status} ${logo.bytes || ''}, programmes: ${shows.programmes?.length}`); check('a logo comes, or it is said that there is none', [200, 404].includes(logo.status) && Array.isArray(shows.programmes));
+    const from0 = Date.now(), chosen = await tv('play', { id: BBC, in: 'fas', q: '' }), is = await tv('now');
+    if (check('a channel chosen on the phone comes on over the home screen', chosen.status === 200 && liveOn() && is.open === true && is.channel?.id === BBC && is.source >= 1, `${JSON.stringify(chosen)} ${JSON.stringify(is)} ${top()}`)) {
+      note(`after ${Date.now() - from0} ms: ${is.state} ${is.said}, ${is.sources} sources`);
+      const next = await turn('next'), n1 = await on(), prev = [await turn('prev'), await turn('prev')], n2 = await on();
+      check('the next and the previous one are its neighbours in that list', next.status === 200 && n1 === fas.channels[at + 1].id && prev.every((r) => r.status === 200) && n2 === fas.channels[at - 1].id, `${n1} ${n2} ${JSON.stringify([next, prev])}`);
+      const back = await turn('last'); check('and back to the one before', back.status === 200 && await on() === BBC, `${await on()} ${JSON.stringify(back)}`);
+      const alone = await tv('play', { id: BBC, in: '', q: 'بی بی سی فارسی' }), hit2 = await turn('next'), n3 = await on();
+      check('after a search the next one is the next found', alone.status === 200 && (hits.channels.length > 1 ? hit2.status === 200 && n3 === hits.channels[1].id : hit2.status === 409), `${n3} ${JSON.stringify([alone, hit2, hits.channels.map((c) => c.id)])}`);
+      await tv('play', { id: BBC, in: 'fas', q: '' }); const runs = await until(async () => { const s = await tv('now'); return s.state === 'playing' && s; }, 20) || await tv('now'); shot('live-phone'); note(`the picture: ${runs.state} ${runs.said}`);
+      const halt = await turn('toggle'), held = await tv('now'); if (runs.state === 'stopped') note('there was nothing to pause'); else check('it is paused', halt.status === 200 && held.state === 'paused', JSON.stringify([halt, held]));
+      check('a favourite of the phone\'s is one on the TV', (await tv('fav', { id: BBC, on: true })).status === 200 && (await tv('now')).channel?.fav === true && (await tv('channels?in=favorites')).channels?.[0]?.id === BBC);
+      const over = () => (/mCurrentFocus=Window\{(\w+)/.exec(sh('dumpsys window | grep mCurrentFocus')) || [])[1], picture = over(), rec = await turn('record'), asks1 = await until(() => over() && over() !== picture, 6); shot('live-record');
+      const past = await turn('next'); check('its question about recording is on the TV, and gone with the next channel', rec.status === 200 && asks1 && past.status === 200 && await until(() => over() === picture, 6), `${JSON.stringify([rec, past])} ${picture} ${over()}`);
+      const stop = await turn('stop'), idle = await tv('now'); check('stop leads back to its list', stop.status === 200 && idle.open === true && idle.state === 'stopped' && idle.channel === null && liveOn(), JSON.stringify([stop, idle]));
+      check('and then there is no next one', (await turn('next')).status === 409); await goesDown('the arrows move in it', `${PKG}/${LIVE}`);
+      const pages = [await turn('guide'), await turn('settings'), await turn('recordings')]; check('its own pages open', pages.every((r) => r.status === 200) && await until(() => top().includes('RecordingsActivity'), 10), JSON.stringify(pages) + top());
+      check('and a channel comes on over them', (await tv('play', { id: BBC, in: 'favorites', q: '' })).status === 200 && liveOn() && await on() === BBC, top());
+    }
     await ask('open', { pkg: LIVE }); await until(liveOn, 15);
     for (let i = 0; i < 6 && !atHome(); i++) { await ask('key', { key: 'back' }); await sleep(1500); }
     check('and so does Back', atHome(), top());
@@ -612,6 +640,9 @@ const socks = net.createServer((c) => {
     if (await until(() => pidOf(PKG + ':live') !== it, 10)) check('when it falls over, Kashi and the phone\'s line stay', pidOf(PKG) === first0 && (await state()).status === 200, `${first0} ${pidOf(PKG)}`); else note('the live TV could not be brought down here');
     shot('live-fallen'); if (!atHome()) await tap(/^(Close app|بستن برنامه|OK)$/i);
     await ask('key', { key: 'home' }); await until(atHome, 15);
+    const pid = pidOf(PKG + ':live'), off = await tv('now'); check('what is on is told without starting it', off.status === 200 && off.open === false && off.state === 'stopped' && off.channel === null && pidOf(PKG + ':live') === pid, `${pid} ${pidOf(PKG + ':live')} ${JSON.stringify(off)}`);
+    const liked = await tv('channels?in=favorites'); check('its page on the phone answers after the fall, with the favourite', liked.channels?.some((c) => c.id === BBC && c.fav), JSON.stringify(liked));
+    check('and it is taken off again', (await tv('fav', { id: BBC, on: false })).status === 200 && !(await tv('channels?in=favorites')).channels.length);
   }
 
   // ---- the VPN

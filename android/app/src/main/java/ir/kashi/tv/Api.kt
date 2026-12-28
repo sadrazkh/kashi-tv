@@ -65,6 +65,7 @@ interface Box {
     fun laterWifi(ssid: String, pass: String): String?
     fun forgetWifi(ssid: String): String?
     val films: Shelf
+    val live: Live
 }
 
 /** The films and files of the box (docs/api.md). An object with "error" in it says what is in the way, as a String does. */
@@ -86,6 +87,21 @@ interface Shelf {
     fun player(what: String, n: Long): String?
     fun files(place: String, path: String): JSONObject
     fun removeFile(place: String, path: String): String?
+}
+
+/** The live TV, on a page of its own on the phones (docs/api.md). "error" in an answer, or a String: what is in the way. */
+interface Live {
+    fun groups(): JSONObject
+    /** [scope]: one of the groups, or country:GB. In the order of the TV's own list. */
+    fun channels(scope: String, q: String, from: Int): JSONObject
+    fun logo(id: String): ByteArray?
+    fun programmes(id: String): JSONObject
+    /** Never starts it. */
+    fun now(): JSONObject
+    /** Up to 20 seconds. [scope] and [q]: the list it was chosen from, whose next one is then the TV's next one. */
+    fun play(id: String, scope: String, q: String): String?
+    fun act(what: String): String?
+    fun favourite(id: String, on: Boolean): String?
 }
 
 /**
@@ -117,7 +133,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())))
+            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())).put("live", 1))
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, "آیکون پیدا نشد")
             "POST /api/key" -> {
@@ -205,6 +221,14 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/player" -> unless(box.films.player(o.optString("do"), if (o.has("to")) o.optLong("to") else if (o.has("ms")) o.optLong("ms") else o.optLong("n")))
             "GET /api/files" -> unlessError(box.films.files(query["place"] ?: "", query["path"] ?: ""))
             "POST /api/files/remove" -> if (o.optString("path").isBlank()) error(400, "درخواست خوانا نبود") else unless(box.films.removeFile(o.optString("place"), o.optString("path")))
+            "GET /api/live/groups" -> unlessError(box.live.groups())
+            "GET /api/live/channels" -> unlessError(box.live.channels(query["in"] ?: "", query["q"] ?: "", query["from"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0))
+            "GET /api/live/logo" -> box.live.logo(query["id"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, "لوگو ندارد")
+            "GET /api/live/programmes" -> unlessError(box.live.programmes(query["id"] ?: ""))
+            "GET /api/live/now" -> unlessError(box.live.now())
+            "POST /api/live/play" -> if (o.optString("id").isEmpty()) error(400, "درخواست خوانا نبود") else unless(box.live.play(o.optString("id"), o.optString("in"), o.optString("q")))
+            "POST /api/live/do" -> if (o.optString("what") !in LIVE) error(400, "این دکمه را نمی‌شناسم") else unless(box.live.act(o.optString("what")))
+            "POST /api/live/fav" -> if (o.optString("id").isEmpty()) error(400, "درخواست خوانا نبود") else unless(box.live.favourite(o.optString("id"), o.optBoolean("on")))
             "GET /api/photos" -> json(JSONObject().put("photos", JSONArray(box.photos())))
             "GET /api/photo" -> box.photo(query["name"] ?: "", query["small"] == "1")?.let { Reply(200, "image/jpeg", it) } ?: error(404, "عکس پیدا نشد")
             "POST /api/photo" -> unless(box.addPhoto(body))
@@ -263,6 +287,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         /** In a request's query when it does not come from this home, by whichever way. */
         const val OUTSIDE = "outside"
         val THEMES = 1..9
+        val LIVE = setOf("next", "prev", "last", "toggle", "source", "record", "stop", "recordings", "guide", "settings")
         /** What these bring is not JSON. */
         val RAW = setOf("/api/photo", "/api/films/piece")
         private const val GONE = "این لینک دیگر کار نمی‌کند"

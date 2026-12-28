@@ -99,7 +99,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             Kashi.left = false
             return goHome() || parts.shell.press(KeyEvent.KEYCODE_HOME)
         }
-        if (k == Key.ENTER) return parts.shell.press(KeyEvent.KEYCODE_ENTER) || RemoteKeys.live?.enter() ?: false
+        // the live TV opens its own keyboard at that key, and what is written on the phone is ready
+        if (k == Key.ENTER) return live.enter() || parts.shell.press(KeyEvent.KEYCODE_ENTER) || RemoteKeys.live?.enter() ?: false
         // our own screen takes keys with no permission at all
         HomeActivity.live?.let { it.press(k); return true }
         if (!RemoteKeys.REAL_KEYS) CODES[k]?.let { if (parts.shell.press(it)) return true }
@@ -522,6 +523,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     override val films: Shelf get() = parts.cinema
+    override val live = LiveTv(ctx) { openApp(LiveWay.PKG) }
 
     /** The files that are not Kashi's: by the box's own ADB, else asked for on the TV. */
     private fun askForFiles(): String? {

@@ -1,0 +1,131 @@
+package ir.kashi.live
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The channels as the phones see them, from kashi-live's own files. All of it on one thread, as [Catalog] wants it. */
+internal class Lists(private val app: Context) {
+    private val db by lazy { Catalog(app) }
+    private val playlist by lazy { Playlist(app) }
+    private val guide by lazy { Guide(app) }
+
+    /** What was on by the guide when [words] were looked for: kept, for the pages after it and for the channel chosen out of it. */
+    class Hits(val words: String, val scope: String, val all: List<Channel>)
+    private var hits: Hits? = null
+    fun hits(scope: String, words: String): Hits? = hits?.takeIf { it.words == words && it.scope == scope }
+
+    fun channel(id: String): Channel? = if (isMine(id)) playlist.channel(id) else db.channel(id)
+
+    /**
+     * In the order of MainActivity.rows, line by line: a channel is played by its place in the TV's list, and the next one
+     * is that list's next. [ids]: the favourites or the last seen ones, for these two. [again]: with what was on before.
+     */
+    fun rows(scope: String, words: String, ids: List<String>?, from: Int, n: Int, again: Boolean = false): List<Channel> {
+        if (ids == null && scope != MINE && words.isNotBlank()) {
+            val asked = ProgrammeQuery.parse(words)
+            if (asked.liveOnly || asked.period != null) {
+                val old = if (from == 0 && !again) null else hits(scope, words)
+                val all = (old ?: Hits(words, scope, onAir(asked, scope)).also { hits = it }).all
+                if (all.isNotEmpty() || asked.period != null || asked.category != null || asked.terms.isEmpty()) return all.drop(from).take(n)
+            }
+        }
+        return when {
+            scope == MINE -> playlist.search(words, n, from)
+            ids == null -> db.search(words, scope, n, from)
+            ids.none { isMine(it) } -> db.personal(ids, words, n, from)
+            else -> ids.asSequence().chunked(96).flatMap { some ->
+                val (mine, others) = some.partition { isMine(it) }
+                val found = (db.personal(others, words, 96, 0) + playlist.personal(mine, words)).associateBy { it.id }
+                some.asSequence().mapNotNull(found::get)
+            }.drop(from).take(n).toList()
+        }
+    }
+
+    private fun onAir(asked: ProgrammeQuery, scope: String): List<Channel> = guide.discover(asked, System.currentTimeMillis()).asSequence()
+        .map { it.first }.distinct().mapNotNull(db::channel).filter { c ->
+            (asked.language == null || asked.language in c.langs.split(",")) && when {
+                scope.isEmpty() -> true
+                scope.startsWith(COUNTRY) -> c.country.equals(scope.substringAfter(':'), true)
+                else -> ChannelGroups.matches(scope, c)
+            }
+        }.toList()
+
+    /** Where the channel stands in that list. */
+    fun place(id: String, scope: String, words: String, ids: List<String>?): Int? = find(id) { from, n -> rows(scope, words, ids, from, n, again = true) }
+
+    fun groups(): JSONObject = JSONObject()
+        .put("groups", JSONArray(GROUPS.map { (id, label) -> JSONObject().put("id", id).put("label", label) }))
+        .put("countries", JSONArray(db.countries().map { outward(it) }.distinct().sorted()))
+
+    /** A country as this catalogue writes it. */
+    fun inward(scope: String): String = written(scope, db.countries())
+
+    fun channels(scope: String, words: String, ids: List<String>?, from: Int, favourites: Set<String>): JSONObject {
+        val rows = rows(scope, words, ids, from, MANY + 1)
+        val shown = rows.take(MANY)
+        val keys = shown.associate { it.id to key(it.id) }
+        val on = guide.nowNext(keys.values.filterNotNull())
+        return JSONObject().put("more", rows.size > MANY)
+            .put("channels", JSONArray(shown.map { json(it, it.id in favourites, on[keys[it.id]].orEmpty()) }))
+    }
+
+    private var asked: Triple<String, Long, List<Programme>>? = null
+
+    /** From the one on now. Kept for a minute: the phone asks every few seconds what is on. */
+    fun programmes(id: String): List<Programme> {
+        val now = System.currentTimeMillis()
+        val had = asked?.takeIf { it.first == id && now - it.second in 0L until 60_000L }
+        return (had ?: Triple(id, now, key(id)?.let { guide.schedule(it, now) }.orEmpty()).also { asked = it }).third.filter { it.end > now }
+    }
+
+    private fun key(id: String): String? = if (isMine(id)) playlist.guideId(id) else id
+
+    companion object {
+        const val MINE = "mine"
+        const val COUNTRY = "country:"
+        /** To one page of the phone. */
+        const val MANY = 30
+
+        /** BrowseScreen's own filters: it has them for itself, and only while it is on the TV. InsideTest holds the two together. */
+        val GROUPS = listOf(
+            "" to "همهٔ شبکه‌ها", "favorites" to "علاقه‌مندی‌ها", "mine" to "فهرست من", "recent" to "تازه دیده‌اید",
+            "fas" to "فارسی", "eng" to "انگلیسی", "tur" to "ترکی", "aze" to "آذری",
+            "documentary" to "مستند", "football" to "فوتبال",
+            "iran_movies" to "فیلم ایرانی", "iran_series" to "سریال ایرانی",
+            "ara" to "عربی", "news" to "خبری", "sports" to "ورزشی", "movies" to "فیلم",
+            "series" to "سریال", "music" to "موسیقی", "kids" to "کودک", "education" to "آموزشی"
+        )
+
+        fun isMine(id: String) = id.startsWith("m3u:")
+
+        /** The TV's search field takes so many letters and leaves out what is around them. */
+        fun words(q: String) = q.trim().take(96).trim()
+
+        /** The catalogue says UK for what the rest of the world, and a phone, knows as GB. */
+        fun outward(country: String) = if (country == "UK") "GB" else country
+        fun written(scope: String, countries: List<String>): String {
+            if (!scope.startsWith(COUNTRY)) return scope
+            val code = scope.substringAfter(':').uppercase()
+            return COUNTRY + if (code == "GB" && "GB" !in countries) "UK" else code
+        }
+
+        fun find(id: String, rows: (from: Int, n: Int) -> List<Channel>): Int? {
+            var from = 0
+            while (true) {
+                val some = rows(from, 240)
+                val i = some.indexOfFirst { it.id == id }
+                if (i >= 0) return from + i
+                if (some.size < 240) return null
+                from += 240
+            }
+        }
+
+        fun json(p: Programme): JSONObject = JSONObject().put("title", p.title).put("start", p.start).put("end", p.end)
+
+        fun json(c: Channel, favourite: Boolean, programmes: List<Programme>, now: Long = System.currentTimeMillis()): JSONObject = JSONObject()
+            .put("id", c.id).put("name", c.fa.ifBlank { c.name }).put("country", outward(c.country)).put("fav", favourite)
+            .put("now", programmes.firstOrNull { now in it.start until it.end }?.let { json(it) } ?: JSONObject.NULL)
+            .put("next", programmes.firstOrNull { it.start > now }?.let { json(it) } ?: JSONObject.NULL)
+    }
+}

@@ -41,6 +41,7 @@ git push
    - کتابخانه‌ها و نسخه‌ی ابزارها: `build.gradle.kts` در `android/`، `android/irnetfree` و `android/live`
    - مجوزها، سرویس‌ها و صفحه‌ها: `AndroidManifest.xml` در همان دو پوشه
    - قدم‌های ساخت هسته‌ها: `.github/workflows/build.yml`
+   - آنچه گوشی از کاشی لایو می‌خواهد: `android/live/src/main/java`. اسم‌های خصوصی کاشی لایو که به آن‌ها دست می‌زنیم همه در `Inside.kt` است و ترتیب فهرستش در `Lists.kt`؛ اگر نسخه‌ی تازه یکی را عوض کرده باشد، `InsideTest` در قدم «Unit tests» همان ساخت می‌گوید کدام
 2. صبر کن ساخت سبز شود. هر سه اندروید با نسخه‌ی تازه امتحان می‌شوند.
 3. تگ بزن.
 

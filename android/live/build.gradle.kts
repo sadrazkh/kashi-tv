@@ -1,6 +1,6 @@
 // The live TV (kashi-live) as a library, as :irnetfree is: its sources are read straight from the live/
 // submodule and never edited here. A newer one is a newer submodule commit (docs/parts.md).
-// Only the manifest is ours: a process of its own, and no second launcher icon.
+// Ours are the manifest (a process of its own, and no second launcher icon) and src/main/java: what the phones ask of it.
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
@@ -31,6 +31,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests.isReturnDefaultValues = true }
     lint { abortOnError = false }
 }
 
@@ -40,4 +41,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
