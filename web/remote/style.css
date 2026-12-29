@@ -364,11 +364,12 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 
 /* ---------- YouTube (youtube.js) ---------- */
 #youtube { --side: 18px; }
-#tubeForm { display: grid; grid-template-columns: minmax(0, 1fr) 58px; margin-bottom: 18px; border: 2px solid var(--line); border-radius: 20px; background: var(--well); }
+#tubeForm { scroll-margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr) 58px; margin-bottom: 18px; border: 2px solid var(--line); border-radius: 20px; background: var(--well); }
 #tubeForm:focus-within { outline: 3px solid var(--cream); outline-offset: 2px; }
 #tubeForm :is(input, button) { min-height: 56px; border: 0; background: none; outline: 0; }
 #tubeForm button { display: grid; place-items: center; padding: 0; border-radius: 18px; } #tubeForm button:focus-visible { outline: 3px solid var(--gold); outline-offset: -5px; }
-#tubeHow { margin: -6px 0 14px; } #tubeGroups { margin-bottom: 9px; }
+:is(#tubeHow, #foundElse) { display: flex; flex-wrap: wrap; gap: 8px; } #tubeHow { margin: -6px 0 18px; } #tubeHow .hint { flex: 1 1 100%; } #tubeGroups { margin-bottom: 9px; }
+:is(#tubeHow, #foundElse) .small { flex: 1 1 0; display: grid; place-items: center; min-width: 0; min-height: 50px; padding: 4px 8px; font-weight: 800; line-height: 1.35; text-align: center; text-wrap: balance; } #youtube a.small { border: 2px solid var(--line); background: none; color: inherit; text-decoration: none; }
 #tubeDeck .deckHead { grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: 12px; min-height: 5.9rem; } #tubeDeck .words b { font-size: 1.1rem; line-height: 1.45; } #tubeDeck .words small, #tubeDeck .words > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.5; }
 #tubeDeck .words > span { color: var(--gold); font-weight: 800; font-size: .92rem; }
 #tubeTime { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 34px; font-variant-numeric: tabular-nums; } #tubeTime.none { visibility: hidden; }
@@ -406,6 +407,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 .faces small { color: var(--gold); font-size: .78rem; }
 #channelHead { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
 @media (max-height: 745px), (max-width: 360px) { #youtube { --side: 13px; padding-top: 12px; } #tubeForm { margin-bottom: 14px; } .clips .clip { gap: 10px; } .clip .words b { font-size: 1rem; } }
+@media (max-height: 480px) { #tubeForm { scroll-margin-top: 70px; } }      /* there #top stays over the page */
 @media (prefers-reduced-motion: reduce) { .clip.coming .when, .wait :is(.still, b, small) { animation: none; } }
 
 /* ---------- the pages behind another ---------- */

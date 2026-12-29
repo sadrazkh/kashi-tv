@@ -351,7 +351,7 @@ async function television(what, q, o) {
 }
 
 /* ---------- YouTube ---------- */
-/** The key this pretend Google knows, and one of a project where the API is not switched on. */
+/** The key this pretend Google knows, and one of a project where the API is not switched on: the box may hold one from a phone of an earlier version. */
 const TUBE_KEY = 'pretend-key-that-works', TUBE_OFF = 'pretend-key-with-no-api', HOUR = 36e5;
 /** The @name | the channel | its videos, the newest first; the numbers: hours ago, minutes long (0: live now). */
 const TUBERS = `mehri|آشپزخانه‌ی مهری|قورمه‌سبزی، همان‌طور که مادرم می‌پخت:3:24|ته‌دیگ سیب‌زمینی که نمی‌سوزد:52:9|شیرینی کشمشی در نیم ساعت:200:31|آش رشته برای بیست نفر:420:46|ترشی لیته، از خرید تا شیشه:900:18
@@ -365,26 +365,29 @@ shiraz|شیراز امروز، تازه‌های شهر و حال‌وهوای �
   return { id, at, name, videos: all.map((v, n) => { const [, title, ago, long] = /^(.*):(\d+):(\d+)$/.exec(v); return { id: (at + '-' + n).padEnd(11, '_'), title, by: name, channel: id, at: Date.now() - ago * HOUR, length: long * 6e4 + (long && (i * 7 + n * 13) % 60 * 1e3), live: long === '0' }; }) };
 });
 const tuber = (id) => TUBERS.find((c) => c.id === id), VIDEOS = TUBERS.flatMap((c) => c.videos);
-/** [had]: the channels were read before, as after a start; [out]: there is no way to YouTube; [spent]: no more searches today; [slow]: how long it takes. */
-const tube = { key: '', channels: ['mehri', 'baghche', 'asrane', 'nader'], seen: ['ghesse-0___', 'mehri-3____'], kept: [], had: true, readAt: 0, busy: 0, failed: false, spent: false, out: false, slow: 300, searches: 0, played: [] };
+/** [had]: the channels were read before, as after a start; [out]: there is no way to YouTube; [spent]: no more searches today; [refused]: its key is good no more; [slow]: how long it takes. */
+const tube = { key: '', channels: ['mehri', 'baghche', 'asrane', 'nader'], seen: ['ghesse-0___', 'mehri-3____'], kept: [], had: true, readAt: 0, busy: 0, failed: false, spent: false, refused: false, out: false, slow: 300, searches: 0, played: [] };
 const mineOf = (c) => tube.channels.includes(c.at), noTube = (said, tv) => ({ status: 409, out: { error: said, ...(tv && { tv: true }) } });
-const NO_TUBE = 'تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.';
+const NO_TUBE = 'تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.', ON_TV = 'نتیجه‌ی این جست‌وجو روی خود تلویزیون می‌آید';
+/** Any video there may be is played, and has a picture. One that no list told of has no name here; the app on the TV knows it. */
+const anyVideo = (id) => VIDEOS.find((x) => x.id === id) || (/^[\w-]{11}$/.test(id) ? { id, title: 'یک ویدیو', by: '', channel: '', at: 0, length: 0, live: false } : undefined);
 /** What the box would not know without a key is not told. */
 const shown = (v) => (tube.key ? v : { ...v, length: 0, live: false });
 async function youtube(what, q, o) {
-  const id = o.id ?? q.get('id'), c = tuber(id), v = VIDEOS.find((x) => x.id === id), t = Date.now();
+  const id = o.id ?? q.get('id'), c = tuber(id), v = anyVideo(id), t = Date.now();
   switch (what) {
     case 'GET /api/youtube': {
       if (tube.busy && t > tube.busy) { tube.busy = 0; tube.failed = tube.out; if (!tube.out) { tube.readAt = t; tube.had = true; } }
       else if (!tube.busy && tube.channels.length && t - tube.readAt > 9e5 && t - (tube.tried || 0) > 1e4) { tube.busy = t + tube.slow; tube.tried = t; }
       const mine = TUBERS.filter(mineOf);
-      return { status: 200, out: { key: !!tube.key, channels: mine.map(({ id, name }) => ({ id, name })), fresh: tube.had ? mine.flatMap((x) => x.videos).sort((a, b) => b.at - a.at).slice(0, 40).map(shown) : [], seen: tube.seen.map((x) => ({ ...shown(VIDEOS.find((y) => y.id === x)), live: false })), ...(!box.fewWords && { kept: tube.kept.map((x) => shown(VIDEOS.find((y) => y.id === x))) }), busy: !!tube.busy, failed: tube.failed } };
+      return { status: 200, out: { key: !!tube.key, channels: mine.map(({ id, name }) => ({ id, name })), fresh: tube.had ? mine.flatMap((x) => x.videos).sort((a, b) => b.at - a.at).slice(0, 40).map(shown) : [], seen: tube.seen.map((x) => ({ ...shown(anyVideo(x)), live: false })), ...(!box.fewWords && { kept: tube.kept.map((x) => shown(anyVideo(x))) }), busy: !!tube.busy, failed: tube.failed } };
     }
     case 'GET /api/youtube/search': {
       const words = (q.get('q') || '').trim(); if (!words) return refuse(400, 'چیزی ننوشته‌ای');
-      if (!tube.key) return noTube('کلید جست‌وجو هنوز گذاشته نشده', true);
+      if (!tube.key) return noTube(ON_TV, true);
       tube.searches++; await later(tube.slow);
       if (tube.out) return noTube(NO_TUBE);
+      if (tube.refused) return noTube(ON_TV, true);
       if (tube.spent) return noTube('جست‌وجوهای امروز تمام شد. فردا دوباره می‌شود.', true);
       const has = (s) => words.split(/\s+/).every((w) => plain(s).includes(plain(w)));
       return { status: 200, out: { videos: VIDEOS.filter((x) => has(x.title + x.by)).slice(0, 25), channels: TUBERS.filter((x) => has(x.name + x.at)).map((x) => ({ id: x.id, name: x.name, mine: mineOf(x) })) } };
@@ -399,17 +402,17 @@ async function youtube(what, q, o) {
       if (!v) return noTube('این ویدیو پیدا نشد');
       await later(Math.min(tube.slow, 1000));
       tube.seen = [v.id, ...tube.seen.filter((x) => x !== v.id)].slice(0, 20); tube.played.push(v.id); shelf.playing = null; box.message = null; box.showing = 'https://www.youtube.com/watch?v=' + v.id;
-      setTimeout(() => { if (box.showing?.endsWith(v.id)) box.media = { pkg: 'yt', title: v.title, by: v.by, state: 'playing', at: 0, length: v.length, can: v.live ? ['toggle'] : ['toggle', 'seek'] }; }, tube.slow);
+      setTimeout(() => { if (box.showing?.endsWith(v.id)) box.media = { pkg: 'yt', title: v.by ? v.title : 'ویدیوی آن لینک', by: v.by || 'کانال آن لینک', state: 'playing', at: 0, length: v.length || 24e4, can: v.live ? ['toggle'] : ['toggle', 'seek'] }; }, tube.slow);
       return OK;
     }
-    case 'POST /api/youtube/keep': if (box.fewWords) return null; if (!v) return noTube('این ویدیو پیدا نشد'); tube.kept = [...(o.on ? [v.id] : []), ...tube.kept.filter((x) => x !== v.id)]; return OK;
+    case 'POST /api/youtube/keep': if (box.fewWords) return null; if (!VIDEOS.includes(v) && !tube.seen.includes(id)) return noTube('این ویدیو پیدا نشد'); tube.kept = [...(o.on ? [v.id] : []), ...tube.kept.filter((x) => x !== v.id)]; return OK;
     case 'POST /api/youtube/channels': {
       if (o.url === undefined) { if (!c) return noTube('این کانال پیدا نشد'); tube.channels = tube.channels.filter((x) => x !== c.at).concat(o.on ? c.at : []); if (o.on) tube.readAt = tube.tried = 0; return { status: 200, out: { id, name: c.name } }; }
       const u = String(o.url).trim(), of = u.startsWith('@') || /^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be)\//.test(u); await later(tube.slow);
       if (!of) return noTube('این نه لینک یوتیوب است و نه نام یک کانال با @');
       if (tube.out) return noTube(NO_TUBE);
       const x = TUBERS.find((y) => u.includes(y.id) || u.endsWith('@' + y.at) || y.videos.some((z) => u.includes(z.id)));
-      if (!x) return noTube(/@eu$/.test(u) ? 'کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده، یا اول کلید جست‌وجو را بگذار.' : 'این کانال پیدا نشد');
+      if (!x) return noTube(/@eu$/.test(u) ? 'کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده.' : 'این کانال پیدا نشد');
       if (!mineOf(x)) { tube.channels.push(x.at); tube.readAt = tube.tried = 0; } return { status: 200, out: { id: x.id, name: x.name } };
     }
     case 'POST /api/youtube/key': {

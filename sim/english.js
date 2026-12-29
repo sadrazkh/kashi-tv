@@ -58,12 +58,12 @@ const SAID = {
   // ---- YouTube
   'تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.': 'The TV couldn\'t reach YouTube. Check its internet and VPN.',
   'چیزی ننوشته‌ای': 'You haven\'t written anything',
-  'کلید جست‌وجو هنوز گذاشته نشده': 'There is no search key yet',
+  'نتیجه‌ی این جست‌وجو روی خود تلویزیون می‌آید': 'The results of this search come up on the TV itself',
   'جست‌وجوهای امروز تمام شد. فردا دوباره می‌شود.': 'Today\'s searches are used up. It works again tomorrow.',
   'این کانال پیدا نشد': 'This channel was not found',
   'این ویدیو پیدا نشد': 'This video was not found',
   'این نه لینک یوتیوب است و نه نام یک کانال با @': 'This is neither a YouTube link nor a channel name with @',
-  'کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده، یا اول کلید جست‌وجو را بگذار.': 'No channel was found from this link. Give a link like youtube.com/channel/…, or put in the search key first.',
+  'کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده.': 'No channel was found from this link. One like youtube.com/channel/… works.',
   'این کلید هنوز به یوتیوب راه ندارد. در کنسول گوگل «YouTube Data API v3» را روشن کن و چند دقیقه بعد دوباره بزن.': 'This key has no access to YouTube yet. Turn on “YouTube Data API v3” in the Google console and try again in a few minutes.',
   'کلید جست‌وجو درست نیست. از کنسول گوگل کامل کپی‌اش کن و دوباره بگذار.': 'The search key isn\'t right. Copy all of it from the Google console and put it in again.',
   // ---- what is on, and what is allowed
@@ -146,6 +146,7 @@ const NAMED = {
   'places.name': [/^(حافظه‌ی باکس|فلش)/, (x) => (x === 'فلش' ? 'USB drive' : 'Box storage')],
   'now.app': { 'فیلم‌ها': 'Films', 'کاشی لایو': 'Kashi Live' },
   'films.title': title, 'playing.title': title, 'now.title': title, 'entries.title': title, 'playing.subs': tongue, 'playing.sounds': tongue,
+  'seen.title': { 'یک ویدیو': 'A video' }, 'kept.title': { 'یک ویدیو': 'A video' },
   'servers.name': server, 'subs.name': server, 'chosen.name': server, 'trying.name': server, 'last.name': server, 'vpn.label': server
 };
 /** The tiles that Kashi named, as long as they are called that (Tile.kt): by what they open. */

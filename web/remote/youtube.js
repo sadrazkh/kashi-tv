@@ -1,6 +1,6 @@
 'use strict';
 // YouTube (docs/api.md): what is new on one's channels, and what is looked for; a tap plays it on the TV. It stands on
-// app.js, films.js and live.js; what plays is steered by the bar of now.js. Only the box asks YouTube, never this phone.
+// app.js, films.js and live.js; what plays is steered by the bar of now.js. Only the box asks YouTube, never this page.
 
 /** An older box does not say it: there its tile only opens the app on the TV. */
 const hasYoutube = () => !!state?.youtube;
@@ -10,7 +10,7 @@ const hasLater = () => state?.youtube > 1;
 const isTube = (pkg) => /^yt$|youtube|smarttube|teamsmart/i.test(pkg || '') && !/music|kids|unplugged/i.test(pkg);
 /** The one there is on this TV, to be opened as it is. */
 const tubeApp = () => [...state.tiles.map((t) => t.target), ...apps.map((a) => a.pkg)].find(isTube);
-/** Somebody seeking for something: from then on it is said where the results come. */
+/** Somebody seeking for something: from then on it is said what else there is where the results do not come here (drawHow). */
 let seeking = false;
 const NO_CHANNELS = tr`هنوز کانالی اینجا نیست. لینک یک کانال را پایین بگذار تا ویدیوهای تازه‌اش اینجا بیاید.`;
 
@@ -49,7 +49,11 @@ function loadTube() {
 /** Each time the box told how it is (refresh() in app.js). */
 function sawTube() {
   // the TV shows it by now
-  if (comes?.there && (Date.now() > comes.there + 8000 || (isTube(on?.pkg) && (on.title === comes.video.title || !comes.before.includes(on.title))))) comes = null;
+  const nameless = !!comes?.video.nameless, other = isTube(on?.pkg) && !comes?.before.includes(on.title) && (!nameless || !!on.title);
+  if (comes?.there && (Date.now() > comes.there + 8000 || other || (isTube(on?.pkg) && on.title === comes.video.title))) {
+    if (nameless && other) Object.assign(comes.video, { title: on.title, by: on.by || '', nameless: false });      // so its picture stays with it
+    comes = null;
+  }
   if (tab !== 'youtube') return;
   drawTube();
   if (!tubeWrong && (!tube || tube.busy || Date.now() - tubeAt > 3e5)) askTube();
@@ -60,8 +64,8 @@ function otherTube() {
   $('tubeFind').value = ''; $('tubeGroups').dataset.is = $('tubeStill').dataset.id = ''; for (const n of $('youtube').querySelectorAll('ul, .faces, .chips')) n.replaceChildren();
   if (tab === 'youtube') drawTube();
 }
-/** Its page is closed: neither a key nor a link is left behind. */
-function leaveTube() { $('tubeKeyIn').value = $('tubeLink').value = ''; sayIn($('tubeKeySaid'), ''); sayIn($('tubeLinkSaid'), ''); $('tubeKey').open = seeking = false; }
+/** Its page is closed: no link is left behind. */
+function leaveTube() { $('tubeLink').value = ''; sayIn($('tubeLinkSaid'), ''); seeking = false; }
 OPENS.youtube = loadTube; LEAVES.youtube = leaveTube;
 
 /* ---------- a video ---------- */
@@ -72,19 +76,21 @@ OPENS.youtube = loadTube; LEAVES.youtube = leaveTube;
 let comes = null, wanted = null;
 /** The list the one on the TV was taken out of: the next one and the one before are its neighbours there. */
 let row = [];
-/** The last one tapped is the one that stays, however slow the line is. */
+/** The last one tapped is the one that stays, however slow the line is. False: the TV did not take it, which was said. */
 async function watch(v, list = row) {
   if (comes?.id === v.id) return;
   navigator.vibrate?.(12);
   const first = !wanted; row = [...list]; wanted = comes = { id: v.id, video: v, before: comes ? [...comes.before, comes.video.title] : [on?.title] }; tellClips(); drawDeck();
   if (!first) return;
+  let done;
   while (wanted) {
-    const mine = wanted, done = await act('youtube/play', { id: mine.id });
+    const mine = wanted; done = await act('youtube/play', { id: mine.id });
     if (wanted !== mine) continue;
     wanted = null; tubeActs++;
     if (done) mine.there = Date.now(); else if (comes === mine) comes = null;
   }
   tellClips(); drawDeck(); refresh(); if (tab === 'youtube') askTube();
+  return done;
 }
 /** The list on the page that a row of it is in. */
 const listOf = (node) => (node.closest('#tubeFound') ? sought.videos : node.closest('#tubeChannel') ? opened.videos : shelved) || [];
@@ -191,7 +197,7 @@ function drawTube(behavior) {
   for (const b of line.children) b.setAttribute('aria-pressed', String(b.dataset.part === nook));
   if (behavior) alongTo(line, behavior);
 
-  $('tubeHow').hidden = !t || t.key || !seeking; sayIn($('tubeHow'), may ? tr`نتیجه‌ها روی خود تلویزیون می‌آید. اگر ته این صفحه کلید جست‌وجو بگذاری، همین‌جا می‌آید.` : tr`نتیجه‌ها روی خود تلویزیون می‌آید.`);
+  drawHow();
   if (!t?.busy || !fresh.length) fresh = t?.fresh || [];                      // while they are read the list stays as it is under the finger
   const read = c && channelsRead.get(c.id), old = nook === 'new', busy = c ? !read || read.busy : old && !!t?.busy;
   shelved = c ? read?.videos || fresh.filter((v) => v.channel === c.id) : nook === 'kept' ? t.kept : nook === 'seen' ? t.seen : fresh;
@@ -203,8 +209,7 @@ function drawTube(behavior) {
     : t.busy ? (t.fresh.length ? '' : tr`دارد تازه‌ها را می‌گیرد…`) : t.failed ? (t.fresh.length ? tr`تلویزیون به یوتیوب نرسید؛ این‌ها مال قبل است.` : tr`تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.`) : t.fresh.length ? '' : tr`کانال‌هایت چیز تازه‌ای نگذاشته‌اند.`));
   $('tubeAgain').hidden = !tubeWrong && !(c ? read?.wrong : old && t?.failed && some && !t.busy);
   if (waits && (!t || some)) drawWaiting(list); else drawClips(list, shelved);
-  $('tubeMine').hidden = $('tubeKey').hidden = !t || !may;
-  $('tubeKeyWipe').hidden = !t?.key; sayIn($('tubeKeyNow'), t?.key ? tr`گذاشته شده` : tr`هنوز نیست`);
+  $('tubeMine').hidden = !t || !may;
   tellClips(); if (opened) drawChannelHead();
 }
 $('tubeAgain').onclick = () => { if (nook.startsWith('c:') && !tubeWrong) return readChannel(nook.slice(2)); tubeWrong = ''; drawTube(); askTube(); };
@@ -235,12 +240,21 @@ function drawPane() {
 }
 OVER.tubeFound = OVER.tubeChannel = drawPane;
 
-const onTheTV = (q) => tell('link', { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) }, tr`روی تلویزیون باز شد`);
-/** Looks for these words: here where the box can, else on the TV itself, as an older box does. From the page's own box and from the one at home. */
+const TUBE = 'https://www.youtube.com/', resultsOf = (q) => TUBE + (q ? 'results?search_query=' + encodeURIComponent(q) : '');
+/** Opens on the TV what one goes on in with the arrows: the phone turns to them, unless somebody left for another page meanwhile. */
+async function onTheTV(url) {
+  const was = tab;
+  if (!await tell('link', { url }, tr`روی تلویزیون باز شد. با جهت‌نما یکی را انتخاب کن.`)) return false;
+  if (tab === was) go('keys');
+  return true;
+}
+/** Looks for these words: here where the box can, else on the TV itself. From the page's own box and from the one at home. A link is no words. */
 async function seek(q) {
-  if (!hasYoutube()) return onTheTV(q);
+  const to = leadIn(q); if (to) return follow(to);
+  if (/(^|[^\w-])(youtube\.com|youtu\.be)\//i.test(q)) { toast(tr`این لینک به ویدیویی نمی‌رسد. دوباره کپی‌اش کن.`); return false; }
+  if (!hasYoutube()) return onTheTV(resultsOf(q));
   if (!tube) { const asked = token; try { const r = await ask('youtube'); if (asked !== token) return false; sawTubeAll(r); } catch (e) { toast(why(e)); return false; } }
-  if (!tube.key) return onTheTV(q);
+  if (!tube.key) return onTheTV(resultsOf(q));
   if (tab !== 'youtube') go('youtube');
   $('tubeFind').value = q; $('tubeFind').blur(); find4(q);
   return true;
@@ -252,16 +266,67 @@ async function find4(q) {
   mine.busy = false; if (sought === mine) drawFound();
 }
 $('tubeFind').onfocus = () => { seeking = true; drawTube(); };
+$('tubeFind').oninput = drawHow;
+// beside the phone's keyboard there is room for the words and what stands under them, as on the page of the live TV
+room?.addEventListener('resize', () => {
+  if (document.activeElement !== $('tubeFind') || room.height >= screen.height - 180) return;
+  document.documentElement.toggleAttribute('data-finding', true); window.scrollTo(0, 0); $('tubeForm').scrollIntoView({ block: 'start' });
+});
 $('tubeForm').onsubmit = (e) => { e.preventDefault(); const q = $('tubeFind').value.trim(); if (q) seek(q).then((done) => { if (done) $('tubeFind').blur(); }); };
 function drawFound() {
   const { q, busy, wrong, tv, videos = [], channels = [] } = sought, list = $('tubeFound').querySelector('ul');
   $('tubeWords').replaceChildren(named('bdi', q));
   sayIn($('foundSaid'), busy ? tr`دارد در یوتیوب می‌گردد…` : wrong || (videos.length ? tr`${number(videos.length)} ویدیو پیدا شد` : channels.length ? tr`ویدیویی پیدا نشد.` : tr`چیزی پیدا نشد. کوتاه‌تر یا جور دیگری بنویس.`));
-  $('foundAgain').hidden = !wrong || !!tv; $('foundOnTV').hidden = !tv;
+  $('foundAgain').hidden = !wrong || !!tv; $('foundElse').hidden = $('foundOnTV').hidden = $('foundHere').hidden = !tv; $('foundHere').href = resultsOf(q);
   drawFaces($('foundFaces'), channels); if (busy) drawWaiting(list); else drawClips(list, videos);
 }
 $('foundAgain').onclick = () => find4(sought.q);
-$('foundOnTV').onclick = () => onTheTV(sought.q);
+$('foundOnTV').onclick = () => onTheTV(resultsOf(sought.q));
+
+/* ---------- a link ---------- */
+const LINK = /(^|[^\w.@/=%-])(?:https?:\/\/)?(?:(?:www|m|music)\.)?(youtube\.com|youtu\.be)\/([\p{L}\p{M}\p{N}\-_.~:/?#@!$&'()*+,;=%]*)/giu;
+/**
+ * Where a text leads on YouTube, by the first link in it that leads anywhere: to a { video }, to a { channel }, or to a { page } that only
+ * the TV itself can open: a channel by its name, for the box finds none by that without putting it among one's own, or a playlist. Null:
+ * nowhere. All of it goes on to the box, so only an id or a name is taken out of the link, and only a whole one.
+ */
+function leadIn(text) {
+  const video = (s) => (/^[\w-]{11}$/.test(s) && !/^(videoseries|live_stream)$/.test(s) ? { video: s } : null);      // these two stand in embed/ where an id does
+  const named = (before, s) => (/^[\p{L}\p{M}\p{N}._·-]{1,100}$/u.test(s) ? { page: before + encodeURIComponent(s) } : null);
+  const plain = (s) => { try { return decodeURIComponent(s); } catch { return ''; } }, whole = text.trim();
+  if (/^@\S+$/.test(whole)) return named('@', whole.slice(1));
+  for (const [, , host, rest] of text.matchAll(LINK)) {
+    const [path, query] = rest.replace(/[.,;:!?'()*&]+$/, '').split('#')[0].split('?'), [first = '', second = ''] = path.split('/').filter(Boolean).map(plain), asked = new URLSearchParams(query);
+    const to = host.toLowerCase() === 'youtu.be' ? video(first) : first === 'watch' ? video(asked.get('v')) : /^(shorts|live|embed|v)$/.test(first) ? video(second)
+      : first === 'channel' ? (/^UC[\w-]{22}$/.test(second) ? { channel: second } : null) : first[0] === '@' ? named('@', first.slice(1)) : /^(c|user)$/.test(first) ? named(first + '/', second)
+      : first === 'playlist' && /^[\w-]{10,64}$/.test(asked.get('list')) ? { page: 'playlist?list=' + asked.get('list') } : null;
+    if (to) return to;
+  }
+  return null;
+}
+/** Goes there. False: it did not work, which was said. */
+async function follow({ video, channel, page }) {
+  $('tubeFind').blur();
+  if (!state) await refresh();                           // the app was only just opened, by the link
+  if (page) return onTheTV(TUBE + page);
+  if (!hasYoutube()) return channel ? onTheTV(TUBE + 'channel/' + channel) : tell('link', { url: TUBE + 'watch?v=' + video }, tr`روی تلویزیون باز شد`);
+  go('youtube'); $('youtube').scrollTop = 0;
+  if (channel) openChannel(tube?.channels.find((c) => c.id === channel) || { id: channel, name: tr`یک کانال` });
+  else { const v = told().find((x) => x.id === video) || { id: video, title: tr`یک ویدیو`, by: '', at: 0, length: 0, nameless: true }; if (await watch(v, [v]) === false) return false; }
+  $('tubeFind').value = ''; drawHow();
+  return true;
+}
+/** What was copied, or what another app shared with the phone's (web/app/shell.js). True: there was a link of YouTube's in it, and it was seen to. */
+async function playLink(text) { const to = leadIn(String(text ?? '')); if (to) await follow(to); return !!to; }
+
+/** Where the results do not come here: the same words in this phone's own YouTube, out of which a link comes back. */
+function drawHow() { const q = $('tubeFind').value.trim(); $('tubeHow').hidden = !tube || tube.key || !(seeking || q); $('tubeHere').href = resultsOf(q); }
+$('tubePaste').hidden = !navigator.clipboard?.readText;  // the page of the home network is plain http, where the clipboard is not given
+$('tubePaste').onclick = async () => {
+  let text;
+  try { text = await navigator.clipboard.readText(); } catch { return toast(tr`گوشی اجازه نداد. انگشتت را روی کادر بالا نگه دار و لینک را بچسبان.`); }
+  if (!await playLink(text)) toast(tr`در چیزی که کپی کرده‌ای لینک یوتیوب نبود. لینک ویدیو را کپی کن و دوباره بزن.`);
+};
 
 async function openChannel(c) {
   const mine = opened = { id: c.id, name: c.name, busy: true };
@@ -283,7 +348,7 @@ function drawChannelHead() {
 }
 $('channelAgain').onclick = () => openChannel(opened);
 
-/* ---------- which channels, and the key ---------- */
+/* ---------- which channels ---------- */
 /** A change of the box's: what was asked before it says no more how it is. */
 async function changeTube(path, body, seconds) {
   tubeActs++;
@@ -303,25 +368,13 @@ async function holdChannel(id, name, on, b) {
 }
 $('channelHold').onclick = () => holdChannel(opened.id, opened.name, !isMine(opened.id), $('channelHold'));
 $('tubeDrop').onclick = () => { const c = tube.channels.find((x) => 'c:' + x.id === nook); if (c) holdChannel(c.id, c.name, false, $('tubeDrop')); };
-/** One field, one button, and what came of it in the line under them. */
-function small(form, input, said, send) {
-  $(form).onsubmit = async (e) => {
-    e.preventDefault();
-    const v = $(input).value.trim(), b = $(form).querySelector('button'), asked = token; if (!v || b.disabled) return;
-    b.disabled = true; sayIn($(said), tr`کمی صبر کن…`);
-    try { const done = await send(v); if (asked === token) { $(input).value = ''; sayIn($(said), done); } } catch (e2) { if (asked === token) sayIn($(said), why(e2)); }
-    b.disabled = false; drawTube(); askTube();
-  };
-}
-small('tubeAdd', 'tubeLink', 'tubeLinkSaid', async (url) => {
-  const c = await changeTube('youtube/channels', { url }, 30);
-  if (!isMine(c.id)) tube.channels.push(c);
-  return tr`«\u2068${c.name}\u2069» اضافه شد.`;
-});
-small('tubeKeyForm', 'tubeKeyIn', 'tubeKeySaid', async (key) => { await changeTube('youtube/key', { key }, 25); tube.key = true; return tr`کار کرد. از این به بعد نتیجه‌ی جست‌وجو همین‌جا می‌آید.`; });
-if (ENGLISH) $('tubeKeyForm').querySelector('button').textContent = 'Save';      // the page's Persian word for it is that of a pause, too
-$('tubeKeyWipe').onclick = async () => {
-  if (!confirm(tr`کلید جست‌وجو پاک شود؟`)) return;
-  try { await changeTube('youtube/key', { key: '' }, 20); tube.key = false; sayIn($('tubeKeySaid'), tr`پاک شد.`); } catch (e) { sayIn($('tubeKeySaid'), why(e)); }
-  drawTube();
+$('tubeAdd').onsubmit = async (e) => {
+  e.preventDefault();
+  const url = $('tubeLink').value.trim(), b = $('tubeAdd').querySelector('button'), said = $('tubeLinkSaid'), asked = token; if (!url || b.disabled) return;
+  b.disabled = true; sayIn(said, tr`کمی صبر کن…`);
+  try {
+    const c = await changeTube('youtube/channels', { url }, 30);
+    if (asked === token) { if (!isMine(c.id)) tube.channels.push(c); $('tubeLink').value = ''; sayIn(said, tr`«\u2068${c.name}\u2069» اضافه شد.`); }
+  } catch (e2) { if (asked === token) sayIn(said, why(e2)); }
+  b.disabled = false; drawTube(); askTube();
 };
