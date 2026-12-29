@@ -12,10 +12,10 @@ const HEARD = `window.fromBox = ''; window.toldMe = []; window.confirm = (t) => 
   document.addEventListener('DOMContentLoaded', () => { const go = way.request.bind(way), show = toast;
     way.request = async (p, o) => { const r = await go(p, o); if ((r.headers.get('Content-Type') || '').includes('json')) fromBox += await r.clone().text(); return r; };
     toast = (t) => { toldMe.push(t); show(t); }; });`;
-/** The Persian that somebody can see or hear on the page. */
+/** The Persian that somebody can see or hear on the page; the letters in a channel's picture are its own name's, and the page of the languages is called so in both. */
 const PERSIAN = `(() => {
   const out = [], own = (s) => (s.match(/[\\u0600-\\u06ff][\\u0600-\\u06ff\\u200c\\s]*/g) || []).every((w) => fromBox.includes(w.trim()));
-  const look = (e, s) => { if (/[\\u0600-\\u06ff]/.test(s) && !e.closest('[lang=fa], script') && e.checkVisibility() && !own(s)) out.push(tab + ': ' + s.trim().slice(0, 60)); };
+  const look = (e, s) => { if (/[\\u0600-\\u06ff]/.test(s) && !e.closest('[lang=fa], script, .logo') && e.checkVisibility() && s.trim() !== 'زبان Language' && !own(s)) out.push(tab + ': ' + s.trim().slice(0, 60)); };
   const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (all.nextNode()) look(all.currentNode.parentElement, all.currentNode.data);
   for (const e of document.querySelectorAll('[aria-label], [placeholder], [alt], [title]')) for (const a of ['aria-label', 'placeholder', 'alt', 'title']) if (e.hasAttribute(a)) look(e, e.getAttribute(a));
   return out; })()`;
