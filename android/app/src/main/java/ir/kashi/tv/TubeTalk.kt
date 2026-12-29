@@ -33,7 +33,7 @@ object TubeTalk {
     /** What is in the way, for the phone to show as it is. [tv]: the TV itself can still look for it. [gone]: YouTube has that channel no more. */
     class Trouble(val said: Words, val tv: Boolean = false, val gone: Boolean = false) : Exception() { override val message: String get() = said.toString() }
 
-    val NO_KEY = Words("کلید جست‌وجو هنوز گذاشته نشده", "There is no search key yet")
+    val ON_TV = Words("نتیجه‌ی این جست‌وجو روی خود تلویزیون می‌آید", "The results of this search come up on the TV itself")
     val WRONG = Words("کلید جست‌وجو درست نیست. از کنسول گوگل کامل کپی‌اش کن و دوباره بگذار.", "The search key isn’t right. Copy all of it from the Google console and put it in again.")
     val OFF = Words("این کلید هنوز به یوتیوب راه ندارد. در کنسول گوگل «YouTube Data API v3» را روشن کن و چند دقیقه بعد دوباره بزن.", "This key has no access to YouTube yet. Turn on “YouTube Data API v3” in the Google console and try again in a few minutes.")
     val LIMITED = Words("این کلید برای کار دیگری محدود شده. در کنسول گوگل فقط به «YouTube Data API v3» محدودش کن.", "This key is limited to something else. In the Google console, limit it to “YouTube Data API v3” only.")
@@ -44,7 +44,7 @@ object TubeTalk {
     val NO_CHANNEL = Words("این کانال پیدا نشد", "This channel was not found")
     val NO_VIDEO = Words("این ویدیو پیدا نشد", "This video was not found")
     val NO_LINK = Words("این نه لینک یوتیوب است و نه نام یک کانال با @", "This is neither a YouTube link nor a channel name with @")
-    val UNREAD = Words("کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده، یا اول کلید جست‌وجو را بگذار.", "No channel was found from this link. Give a link like youtube.com/channel/…, or put in the search key first.")
+    val UNREAD = Words("کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده.", "No channel was found from this link. Give a link like youtube.com/channel/….")
 
     // both go into addresses, file names and what the TV is told to open
     fun isVideo(id: String) = Regex("[A-Za-z0-9_-]{11}").matches(id)

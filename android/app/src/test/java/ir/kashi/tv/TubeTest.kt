@@ -161,7 +161,7 @@ class TubeBoxTest {
     }
 
     @Test fun aSearchIsAskedOnceADay() {
-        val b = box(); val none = b.search("گوگوش"); assertTrue(none.getBoolean("tv")); assertEquals(TubeTalk.NO_KEY.fa, none.getString("error")); assertTrue(asked.isEmpty())
+        val b = box(); val none = b.search("گوگوش"); assertTrue(none.getBoolean("tv")); assertEquals(TubeTalk.ON_TV.fa, none.getString("error")); assertTrue(asked.isEmpty())
         saved["key"] = KEY
         say("/search?", """{"items":[{"id":{"kind":"youtube#video","videoId":"${id(1)}"},"snippet":{"title":"پل","channelTitle":"گوگوش","channelId":"$A"}},{"id":{"kind":"youtube#channel","channelId":"$A"},"snippet":{"title":"گوگوش"}}]}""")
         say("contentDetails", lengths(1 to "PT4M"))
@@ -170,6 +170,8 @@ class TubeBoxTest {
         b.mine(A, "گوگوش", true); assertTrue(b.search("googoosh پل").getJSONArray("channels").getJSONObject(0).getBoolean("mine")); assertEquals(2, asked.size)
         now += 25 * 3_600_000L; say("/search?", no("quotaExceeded"), 403)
         val spent = b.search("googoosh پل"); assertTrue(spent.getBoolean("tv")); assertEquals(TubeTalk.SPENT.fa, spent.getString("error"))
+        say("/search?", no("badRequest", "API_KEY_INVALID"), 400)
+        val bad = b.search("مرضیه"); assertTrue(bad.getBoolean("tv")); assertEquals("who looks for a song hears nothing of keys", TubeTalk.ON_TV.fa, bad.getString("error"))
         way = false; val lost = b.search("هایده"); assertEquals(TubeTalk.NO_WAY.fa, lost.getString("error")); assertFalse(lost.has("tv"))
     }
 

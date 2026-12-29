@@ -19,6 +19,8 @@ import kotlin.math.abs
 /**
  * What the phones see of YouTube: the family's channels, what is new on them, what was watched, and a search. What the
  * channels last said stays in [file], so the page is there at once, and offline too. [kept] holds what must not be lost.
+ * Nobody is asked for a key of Google's: it is too much to ask, and Google allows none inside of an open project. Where
+ * one was given to an earlier Kashi it is used on; everywhere else the TV itself shows what a search finds.
  */
 class TubeBox(private val file: File, private val pictures: File, private val kept: Kept, private val web: Web, private val open: (String) -> String?, private val now: () -> Long = System::currentTimeMillis) : YouTube {
     interface Kept { fun get(name: String): String?; fun put(name: String, value: String?) }
@@ -135,7 +137,10 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
         val words = q.lowercase().split(Regex("\\s+")).joinToString(" ")
         val old = synchronized(this) { found[words]?.takeIf { abs(now() - it.at) < DAY } }
         val f = old ?: run {
-            val (videos, channels) = TubeTalk.found(api(TubeTalk.searchFor(q), key() ?: throw Trouble(TubeTalk.NO_KEY, true), end))
+            val none = Trouble(TubeTalk.ON_TV, true)
+            // what is wrong with a key is nothing for whoever only looks for a song
+            val said = try { api(TubeTalk.searchFor(q), key() ?: throw none, end) } catch (e: Trouble) { throw if (e.tv && e.said != TubeTalk.SPENT) none else e }
+            val (videos, channels) = TubeTalk.found(said)
             Found(now(), filled(videos, end), channels)
         }
         synchronized(this) {
