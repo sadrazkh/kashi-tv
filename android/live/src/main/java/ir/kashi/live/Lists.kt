@@ -38,6 +38,14 @@ internal class Lists(private val app: Context) {
                 some.asSequence().mapNotNull(found::get)
             }.drop(from).take(n).toList()
         }
+        // looked for in all of it: what is called so in the viewer's own list comes first, and the catalogue goes on where that ends
+        if (ids == null && scope.isEmpty() && words.isNotBlank() && playlist.installed()) {
+            val total = playlist.matchingCount(words)
+            if (total > 0) {
+                val own = if (from < total) playlist.search(words, n, from) else emptyList()
+                return if (own.size >= n) own else own + db.search(words, scope, n - own.size, maxOf(0, from - total))
+            }
+        }
         if (ids == null && scope != MINE && words.isNotBlank()) {
             val asked = ProgrammeQuery.parse(words)
             // «پایتخت»: no channel is called that, so those that will show it

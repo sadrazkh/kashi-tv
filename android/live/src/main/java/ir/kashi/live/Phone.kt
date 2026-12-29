@@ -209,6 +209,7 @@ object Phone {
             // it looks for them in a moment, by itself; what is asked for below comes in its place
             if (wordsOn(a) != p.words) { home.input.setText(p.words); home.input.setSelection(home.input.length()) }
             Inside.ids[a] = p.ids
+            Inside.rows[a] = emptyList()                          // the page of the list it had: the place is one in this list
         }
         p.hits?.let { h -> Inside.worker[a].execute { Inside.liveHits[a] = h.all; Inside.liveKey[a] = h.words to h.scope } }
         Inside.request(a, p.at / Inside.perPage, p.at % Inside.perPage, null, false)

@@ -54,6 +54,8 @@ internal object Inside {
     val page = Var<Int>(TV, "page", INT)
     /** The favourites or the last seen ones, as they were when one of them was chosen. */
     val ids = Var<List<String>?>(TV, "selectionIds", List::class.java)
+    /** The page that is shown. With one of the viewer's own channels on it, a channel to be played is taken from it and not looked up again. */
+    val rows = Var<List<Channel>>(TV, "pageRows", List::class.java)
     /** What was on by the guide when that was looked for. These two are its [worker]'s alone. */
     val liveHits = Var<List<Channel>?>(TV, "liveHits", List::class.java)
     val liveKey = Var<Pair<String, String>?>(TV, "liveKey", Pair::class.java)

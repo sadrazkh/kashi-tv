@@ -30,7 +30,7 @@ object BackupWhat {
     private const val MAX_WHAT = 16 shl 20
 
     /** Of this one box or moment: its Wi-Fi, what was measured or looked for, what is downloaded or being recorded. */
-    private val STAYS = setOf("wifi", "irnf-service", "irnf-diag", "source_health", "probe", "guide-check", "stream-check", "satellite-list-v1", "static-v1", "record_index")
+    private val STAYS = setOf("wifi", "irnf-service", "irnf-diag", "source_health", "probe", "guide-check", "stream-check", "satellite-list-v1", "static-v1", "record_index", "online-list")
     private val STAY = mapOf(
         "kashi" to Regex("clock|start|inFront|lookedForNew|updateLater|vpnBack|films|had|backupAt"),
         "irnetfree" to Regex("update(CheckedAt|Latest|Url|Dismissed)|notifAsked|batteryCardDismissed"),
@@ -53,6 +53,7 @@ object BackupWhat {
         "playlist" to mapOf("alternatives" to 'b', "approved" to 'S'),
         "recorder" to mapOf("budget" to 'l', "clean" to 'b'),
         "supplemental-guides" to TEXTS, "preferred_sources" to TEXTS, "reminders" to TEXTS, "video" to TEXTS,
+        "sports" to mapOf("teams" to 'S'),
         "tracks-v1" to mapOf("autoFa" to 'b', "offset" to 'i')
     ).mapValues { (_, k) -> k.map { (key, kind) -> Regex(key) to kind } }
     /** Null: the file is not known here, and what is in it neither. */
