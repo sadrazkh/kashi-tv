@@ -35,7 +35,7 @@ internal fun tag(version: String) = "\u2066$version\u2069"
 
 /** Which Kashi this is, in a corner of every home, on whatever drawing is behind it. */
 @Composable internal fun VersionLabel(modifier: Modifier) =
-    Text("کاشی ${tag(BuildConfig.VERSION_NAME)}", modifier.clip(TV_SHAPE).background(Color(0x99162135)).padding(horizontal = 10.dp, vertical = 1.dp),
+    Text(tx("کاشی ${tag(BuildConfig.VERSION_NAME)}", "Kashi ${tag(BuildConfig.VERSION_NAME)}"), modifier.clip(TV_SHAPE).background(Color(0x99162135)).padding(horizontal = 10.dp, vertical = 1.dp),
         color = CREAM, fontSize = 14.sp, maxLines = 1, style = TextStyle(fontFamily = VAZIR, fontWeight = FontWeight.Medium))
 
 /** In the place of the tiles: [version] is out, and is put on now or left for a day; or, when [going], how far it is. */
@@ -50,20 +50,20 @@ internal fun tag(version: String) = "\u2066$version\u2069"
     LaunchedEffect(Unit) { delay(1_000); ready = true }
     Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         if (going) {
-            Say("کاشی دارد به‌روز می‌شود", 38, bold = true)
-            Say(fa(said), 28, center = true)
-            Say("تا آماده شود می‌توانی تلویزیون ببینی. کاشی آخرش یک لحظه بسته می‌شود و خودش برمی‌گردد.", 22, center = true)
+            Say(tx("کاشی دارد به‌روز می‌شود", "Kashi is being updated"), 38, bold = true)
+            Say(fa(said?.toString().orEmpty()), 28, center = true)
+            Say(tx("تا آماده شود می‌توانی تلویزیون ببینی. کاشی آخرش یک لحظه بسته می‌شود و خودش برمی‌گردد.", "You can watch TV until it is ready. At the end Kashi closes for a moment and comes back by itself."), 22, center = true)
             Spacer(Modifier.height(6.dp))
-            if (ready) BigButton("باشه", onClick = notNow)
+            if (ready) BigButton(tx("باشه", "OK"), onClick = notNow)
         } else {
-            Say("نسخه‌ی ${tag(version)} کاشی آمده", 38, bold = true)
-            Say(trouble ?: if (own == Installer.Own.STOPPED) said else "الان نصب شود؟ دو سه دقیقه طول می‌کشد و چیزی از تنظیم‌ها عوض نمی‌شود.", 24, center = true)
+            Say(tx("نسخه‌ی ${tag(version)} کاشی آمده", "Kashi ${tag(version)} is out"), 38, bold = true)
+            Say(trouble ?: if (own == Installer.Own.STOPPED) said?.toString().orEmpty() else tx("الان نصب شود؟ دو سه دقیقه طول می‌کشد و چیزی از تنظیم‌ها عوض نمی‌شود.", "Install it now? It takes two or three minutes and changes none of your settings."), 24, center = true)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                BigButton(if (asking) "یک لحظه…" else "نصب کن", first = ready) {
+                BigButton(if (asking) tx("یک لحظه…", "One moment…") else tx("نصب کن", "Install"), first = ready) {
                     if (ready && !asking) { asking = true; scope.launch { trouble = withContext(Dispatchers.IO) { parts.box.update() }; asking = false } }
                 }
-                BigButton("بعداً", first = false) { if (ready) notNow() }
+                BigButton(tx("بعداً", "Later"), first = false) { if (ready) notNow() }
             }
         }
     }

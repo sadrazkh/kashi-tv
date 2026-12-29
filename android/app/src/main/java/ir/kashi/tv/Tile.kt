@@ -3,9 +3,15 @@ package ir.kashi.tv
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One tile of the TV's home: an installed app, a link, the family's photos, or the films. [color] is an index into the tile palette. */
+/**
+ * One tile of the TV's home: an installed app, a link, the family's photos, or the films. [color] is an index into the tile palette.
+ * [label] is what it is kept with, [shown] what it is called where somebody reads it.
+ */
 data class Tile(val kind: String, val label: String, val target: String, val color: Int) {
     fun toJson(): JSONObject = JSONObject().put("kind", kind).put("label", label).put("target", target).put("color", color)
+
+    /** What Kashi named itself is said in both languages; what somebody called it stays. */
+    val shown: String get() = named(kind, target)?.takeIf { it.fa == label }?.toString() ?: label
 
     /** The drawing it has on the TV and on the phones (web/remote/symbol-N.png, and symbol() in app.js); 6: the app's own icon instead. */
     val symbol: Int get() = when {
@@ -28,6 +34,19 @@ data class Tile(val kind: String, val label: String, val target: String, val col
         /** With the phone's own tile that is two rows of three: what fits at a size read from the sofa. */
         const val MAX = 5
 
+        private val FILMS_NAME = Words("فیلم‌ها", "Films")
+        private val PHOTOS_NAME = Words("عکس‌ها", "Photos")
+        private val LIVE_NAME = Words("کاشی لایو", "Kashi Live")
+        private fun named(kind: String, target: String): Words? = when {
+            kind == FILMS -> FILMS_NAME
+            kind == PHOTOS -> PHOTOS_NAME
+            kind == APP && target == LiveWay.PKG -> LIVE_NAME
+            else -> null
+        }
+
+        /** An app as the TV and the phones list it; the live TV, a part of Kashi, by the name it has in their language. */
+        fun appName(pkg: String, label: String): String = if (pkg == LiveWay.PKG) LIVE_NAME.toString() else label
+
         fun listJson(tiles: List<Tile>): JSONArray = JSONArray(tiles.map { it.toJson() })
 
         /** Null when any tile is not one: a home half saved is worse than one not saved. */
@@ -39,19 +58,20 @@ data class Tile(val kind: String, val label: String, val target: String, val col
                 if (t.label.isEmpty() || t.target.isEmpty()) return null
                 if (t.kind == LINK && !Links.allowed(t.target)) return null
                 if (t.kind !in listOf(LINK, APP, PHOTOS, FILMS)) return null
-                t
+                // a phone in English sends back the name it was given: nobody renamed the tile
+                named(t.kind, t.target)?.takeIf { it.en == t.label }?.let { t.copy(label = it.fa) } ?: t
             }
         }
 
-        val filmsTile = Tile(FILMS, "فیلم‌ها", FILMS, 1)
-        val liveTile = Tile(APP, "کاشی لایو", LiveWay.PKG, 2)
+        val filmsTile = Tile(FILMS, FILMS_NAME.fa, FILMS, 1)
+        val liveTile = Tile(APP, LIVE_NAME.fa, LiveWay.PKG, 2)
 
         /** Without those whose app was taken off the box. [apps]: null while they are not known yet. */
         fun there(tiles: List<Tile>, apps: List<Pair<String, String>>?): List<Tile> =
             if (apps == null) tiles else tiles.filter { t -> t.kind != APP || apps.any { it.first == t.target } }
 
         /** The first home, from what is installed: known by the names people see, since package names differ between builds. */
-        private val KNOWN = listOf("youtube", "یوتیوب", "smarttube", "filimo", "فیلیمو", "namava", "نماوا", "telewebion", "تلوبیون", "filmnet", "فیلم‌نت")
+        private val KNOWN = listOf("youtube", "یوتیوب", "smarttube", "filimo", "فیلیمو", "namava", "نماوا", "telewebion", "تلوبیون", "filmnet", "فیلم‌نت")      // fa
 
         fun firstHome(apps: List<Pair<String, String>>): List<Tile> =
             KNOWN.flatMap { k -> apps.filter { (_, label) -> label.contains(k, ignoreCase = true) } }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.media.session.PlaybackState
@@ -35,6 +36,17 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
+/** A sentence for whoever asked: kashi-live's own liveText is in the TV's language alone. */
+internal data class Words(val fa: String, val en: String) {
+    fun said(lang: String) = if (lang == EN) en else fa
+
+    companion object {
+        const val FA = "fa"
+        const val EN = "en"
+        val ALL = setOf(FA, EN)
+    }
+}
+
 /** Where Kashi's process asks this one for its phones: nothing but [call], and for Kashi alone (android/live's manifest). */
 class PhoneDoor : ContentProvider() {
     override fun onCreate() = true                 // made before the application is: nothing may be touched yet
@@ -57,7 +69,7 @@ object Phone {
     const val PICTURE = "picture"
 
     /** Said to the user. */
-    private class Trouble(text: String) : Exception(text)
+    private class Trouble(val words: Words) : Exception(words.fa)
 
     private lateinit var app: Application
     private val up = CountDownLatch(1)
@@ -65,6 +77,7 @@ object Phone {
 
     // the main thread's
     private var tv: MainActivity? = null
+    private val screens = LinkedHashSet<Activity>()
     private var front: Activity? = null
     private var engine: LiveEngine? = null
     private var said = ""
@@ -77,10 +90,10 @@ object Phone {
     fun take(app: Application) {
         this.app = app
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityCreated(a: Activity, state: Bundle?) { if (a is MainActivity) { tv = a; a.prepareScreen = { listen(a, it) } } }
+            override fun onActivityCreated(a: Activity, state: Bundle?) { screens += a; if (a is MainActivity) { tv = a; a.prepareScreen = { listen(a, it) } } }
             override fun onActivityResumed(a: Activity) { front = a }
             override fun onActivityPaused(a: Activity) { if (front === a) front = null }
-            override fun onActivityDestroyed(a: Activity) { if (tv === a) { tv = null; engine = null } }
+            override fun onActivityDestroyed(a: Activity) { screens -= a; if (tv === a) { tv = null; engine = null } }
             override fun onActivityStarted(a: Activity) {}
             override fun onActivityStopped(a: Activity) {}
             override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
@@ -113,34 +126,37 @@ object Phone {
 
     // ---- the calls, on Android's threads for them
 
+    /** "lang" in [arg]: the language of whoever asks, which need not be the TV's. */
     fun answer(what: String, arg: String?): Bundle {
         val out = Bundle()
+        val o = runCatching { JSONObject(arg ?: "{}") }.getOrDefault(JSONObject()); val lang = o.optString("lang")
         try {
             if (!up.await(6, TimeUnit.SECONDS)) throw Trouble(SLOW)
-            val o = JSONObject(arg ?: "{}"); val id = o.optString("id")
+            val id = o.optString("id")
             if (what == "logo") out.putByteArray(PICTURE, logo(id)) else out.putString(JSON, when (what) {
                 "front" -> JSONObject().put("front", onMain { front != null })
-                "groups" -> onLists { it.groups() }
-                "channels" -> channels(o.optString("in"), Lists.words(o.optString("q")), o.optInt("from"))
+                "groups" -> onLists { it.groups(lang) }
+                "channels" -> channels(o.optString("in"), Lists.words(o.optString("q")), o.optInt("from"), lang)
                 "programmes" -> JSONObject().put("programmes", JSONArray(onLists { it.programmes(id) }.map { Lists.json(it) }))
-                "now" -> now()
+                "now" -> now(lang)
                 "play" -> play(id, onLists { it.inward(o.optString("in")) }, Lists.words(o.optString("q")))
                 "do" -> act(o.optString("what"))
                 "fav" -> favourite(id, o.optBoolean("on"))
                 "enter" -> JSONObject().put("done", enter())
+                "language" -> JSONObject().put("done", speak(o.optString("language")))
                 else -> throw Trouble(NOT_NOW)
             }.toString())
         } catch (e: Throwable) {                   // whatever a newer kashi-live brings: an answer, and the TV goes on
             if (e !is Trouble) Log.w("Kashi", "live: $what", e)
-            out.putString(JSON, JSONObject().put("error", (e as? Trouble)?.message ?: NOT_NOW).toString())
+            out.putString(JSON, JSONObject().put("error", ((e as? Trouble)?.words ?: NOT_NOW).said(lang)).toString())
         }
         return out
     }
 
-    private fun channels(scope: String, words: String, from: Int): JSONObject {
+    private fun channels(scope: String, words: String, from: Int, lang: String): JSONObject {
         val ids = ids(scope, fresh = from == 0)
         val favourites = onMain { library().favorites.toSet() }
-        return onLists { it.channels(it.inward(scope), words, ids, from, favourites) }
+        return onLists { it.channels(it.inward(scope), words, ids, from, favourites, lang) }
     }
 
     /** The favourites and the last seen ones as the phone's list has them: watching a channel puts it first, and the list is not to turn under the finger. */
@@ -154,7 +170,7 @@ object Phone {
     /** The TV's own while it is there: it holds the favourites in memory and writes them whole. */
     private fun library(): Library = tv?.let { Inside.library[it] } ?: Library(app)
 
-    private fun now(): JSONObject {
+    private fun now(lang: String): JSONObject {
         class On(val open: Boolean, val state: String, val channel: Channel?, val favourite: Boolean, val sources: Int, val source: Int, val said: String)
         val on = onMain {
             val a = tv; val screen = a?.let { Inside.player[it] }; val c = screen?.let { Inside.channel[it] }
@@ -162,7 +178,7 @@ object Phone {
             else Inside.sources[screen].let { all -> On(front != null, state((engine as? Playback)?.let { e -> Inside.session[e].controller.playbackState?.state }), c, c.id in library().favorites, all.size, all.indexOf(engine?.activeSource) + 1, said) }
         }
         return JSONObject().put("open", on.open).put("state", on.state).put("said", on.said)
-            .put("channel", on.channel?.let { c -> onLists { Lists.json(c, on.favourite, it.programmes(c.id)) } } ?: JSONObject.NULL)
+            .put("channel", on.channel?.let { c -> onLists { Lists.json(c, on.favourite, it.programmes(c.id), lang = lang) } } ?: JSONObject.NULL)
             .put("sources", on.sources).put("source", on.source).put("recording", RecordService.running != null)
     }
 
@@ -187,7 +203,7 @@ object Phone {
         val a = shown(end)
         onMain { if (mine == asked.get()) choose(a, place) }
         settle(a, end)
-        if (mine == asked.get() && onMain { Inside.player[a]?.let { Inside.channel[it] }?.id } != id) throw Trouble("این شبکه باز نشد")
+        if (mine == asked.get() && onMain { Inside.player[a]?.let { Inside.channel[it] }?.id } != id) throw Trouble(Words("این شبکه باز نشد", "This channel did not open"))
         return done()
     }
 
@@ -228,7 +244,7 @@ object Phone {
     private fun shown(end: Long): MainActivity {
         while (true) {
             onMain { (front as? RecordingsActivity)?.finish(); tv?.takeIf { it === front } }?.let { return it }
-            if (SystemClock.uptimeMillis() > end - 5_000) throw Trouble("کاشی لایو روی تلویزیون باز نشد")
+            if (SystemClock.uptimeMillis() > end - 5_000) throw Trouble(Words("کاشی لایو روی تلویزیون باز نشد", "Kashi Live did not open on the TV"))
             Thread.sleep(80)
         }
     }
@@ -246,7 +262,7 @@ object Phone {
                     clear(a); press(a, if (what == "next") KeyEvent.KEYCODE_CHANNEL_UP else KeyEvent.KEYCODE_CHANNEL_DOWN)
                     Inside.pendingPlay[a]
                 }
-                if (!more) throw Trouble("شبکه‌ی دیگری در این فهرست نیست")
+                if (!more) throw Trouble(Words("شبکه‌ی دیگری در این فهرست نیست", "There is no other channel in this list"))
                 settle(a, end)
             }
             "last" -> {
@@ -256,13 +272,13 @@ object Phone {
                     val back = if (now == null) on else before
                     (back?.id ?: library().recent.firstOrNull { it != now }) to back
                 }
-                return play(id ?: throw Trouble("هنوز شبکه‌ای عوض نشده"), seen?.scope ?: "", seen?.words ?: "")
+                return play(id ?: throw Trouble(Words("هنوز شبکه‌ای عوض نشده", "The channel has not been changed yet")), seen?.scope ?: "", seen?.words ?: "")
             }
             "toggle" -> onMain { watching(); engine?.toggle() ?: throw Trouble(NOTHING_ON) }
             "source" -> onMain {
                 val a = watching(); clear(a)
                 val screen = Inside.player[a]!!; val all = Inside.sources[screen]
-                if (all.size < 2) throw Trouble("این شبکه منبع دیگری ندارد")
+                if (all.size < 2) throw Trouble(Words("این شبکه منبع دیگری ندارد", "This channel has no other source"))
                 Inside.tune(screen, (all.indexOf(engine?.activeSource) + 1) % all.size)
             }
             "record" -> onMain { val a = watching(); clear(a); press(a, KeyEvent.KEYCODE_MEDIA_RECORD) }
@@ -311,6 +327,23 @@ object Phone {
     }.getOrDefault(emptyList()).toList()
 
     // ---- the rest
+
+    /**
+     * The TV's language was changed: what kashi-live's own settings do then (LiveLanguage.choose). A screen of it that rests behind
+     * another one is closed, and comes up in the new language the next time. False: there is no such language.
+     */
+    private fun speak(language: String): Boolean {
+        if (language !in Words.ALL) return false
+        onMain {
+            val settings = app.getSharedPreferences(LANGUAGE_FILE, Context.MODE_PRIVATE)
+            if (settings.getString(LANGUAGE, Words.FA) == language) return@onMain
+            settings.edit().putString(LANGUAGE, language).commit()
+            LiveLanguage.load(app)
+            RecordService.updateLanguage?.invoke()
+            for (a in screens.toList()) if (a === front) a.recreate() else a.finish()
+        }
+        return true
+    }
 
     private fun favourite(id: String, on: Boolean): JSONObject {
         val c = onLists { it.channel(id) } ?: throw Trouble(GONE)
@@ -372,8 +405,12 @@ object Phone {
         catch (e: ExecutionException) { throw e.cause ?: e }
         catch (e: TimeoutException) { task.cancel(false); throw Trouble(SLOW) }
 
-    private const val SLOW = "کاشی لایو الان جواب نمی‌دهد. کمی بعد دوباره بزن."
-    private const val NOT_NOW = "کاشی لایو این کار را الان نمی‌کند"
-    private const val NOTHING_ON = "شبکه‌ای روی تلویزیون روشن نیست"
-    private const val GONE = "این شبکه دیگر در فهرست نیست"
+    /** Where kashi-live keeps the language it was given; InsideTest looks that it still does. */
+    internal const val LANGUAGE_FILE = "kashi-live-ui"
+    internal const val LANGUAGE = "language"
+
+    private val SLOW = Words("کاشی لایو الان جواب نمی‌دهد. کمی بعد دوباره بزن.", "Kashi Live isn't answering right now. Try again in a moment.")
+    private val NOT_NOW = Words("کاشی لایو این کار را الان نمی‌کند", "Kashi Live can't do that right now")
+    private val NOTHING_ON = Words("شبکه‌ای روی تلویزیون روشن نیست", "No channel is on")
+    private val GONE = Words("این شبکه دیگر در فهرست نیست", "This channel is no longer in the list")
 }

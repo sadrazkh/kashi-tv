@@ -114,7 +114,7 @@ object Discreet {
         """(?:\S*@)?\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:/\S*)?""",
         """\[?[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}\]?(?::\d+)?""",
         """(?:\S*@)?(?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]+(?::\d+)?(?:/\S*)?""",
-        """:\d{3,5}(?!\d)|(?:port|پورت)\s*:?\s*\d{2,5}(?!\d)""",
+        """:\d{3,5}(?!\d)|(?:port|پورت)\s*:?\s*\d{2,5}(?!\d)""",                                       // fa
         """[a-z0-9+/=]{20,}|[a-z0-9+/=_-]{40,}"""                                              // a key or a password
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
     private val CONTROLS = Regex("[\\u0000-\\u001f\\u007f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]")
@@ -134,13 +134,13 @@ object Discreet {
     /** The [n]th server of the list, which is what one without a name is called by. The flag in the name is told as its country. */
     fun server(name: String, address: String, n: Int): Shown {
         val flag = ServerLabel.flagIn(name)
-        return Shown(name(if (flag == null) name else ServerLabel.withoutFlag(name, flag), address) ?: "سرور ${Names.digits(n)}", if (flag == null) "" else country(flag))
+        return Shown(name(if (flag == null) name else ServerLabel.withoutFlag(name, flag), address) ?: tx("سرور ${Names.digits(n)}", "Server ${Names.digits(n)}"), if (flag == null) "" else country(flag))
     }
 
     /** The same as one name, its flag left in: what phones from before the servers' page show. */
-    fun label(name: String, address: String, n: Int): String = name(name, address) ?: "سرور ${Names.digits(maxOf(n, 1))}"
+    fun label(name: String, address: String, n: Int): String = name(name, address) ?: tx("سرور ${Names.digits(maxOf(n, 1))}", "Server ${Names.digits(maxOf(n, 1))}")
 
-    fun sub(name: String, n: Int): String = name(name, "") ?: "اشتراک ${Names.digits(n)}"
+    fun sub(name: String, n: Int): String = name(name, "") ?: tx("اشتراک ${Names.digits(n)}", "Subscription ${Names.digits(n)}")
 
     private fun country(flag: String): String = String(CharArray(2) { 'A' + (flag.codePointAt(it * 2) - 0x1F1E6) })
 }

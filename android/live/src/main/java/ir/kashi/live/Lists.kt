@@ -97,21 +97,21 @@ internal class Lists(private val app: Context) {
     /** Where the channel stands in that list. */
     fun place(id: String, scope: String, words: String, ids: List<String>?): Int? = find(id) { from, n -> rows(scope, words, ids, from, n, again = true) }
 
-    fun groups(): JSONObject = JSONObject()
-        .put("groups", JSONArray(GROUPS.map { (id, label) -> JSONObject().put("id", id).put("label", label) }))
+    fun groups(lang: String): JSONObject = JSONObject()
+        .put("groups", JSONArray(GROUPS.map { (id, label) -> JSONObject().put("id", id).put("label", label.said(lang)) }))
         .put("countries", JSONArray(db.countries().map { outward(it) }.distinct().sorted()))
 
     /** A country as this catalogue writes it. */
     fun inward(scope: String): String = written(scope, db.countries())
 
-    fun channels(scope: String, words: String, ids: List<String>?, from: Int, favourites: Set<String>): JSONObject {
+    fun channels(scope: String, words: String, ids: List<String>?, from: Int, favourites: Set<String>, lang: String): JSONObject {
         val rows = rows(scope, words, ids, from, MANY + 1)
         val shown = rows.take(MANY)
         val keys = shown.associate { it.id to key(it.id) }
         val on = guide.nowNext(keys.values.filterNotNull())
         val what = if (ids == null) hits(scope, words)?.what.orEmpty() else emptyMap()
         return JSONObject().put("more", rows.size > MANY)
-            .put("channels", JSONArray(shown.map { json(it, it.id in favourites, on[keys[it.id]].orEmpty(), found = what[it.id]) }))
+            .put("channels", JSONArray(shown.map { json(it, it.id in favourites, on[keys[it.id]].orEmpty(), found = what[it.id], lang = lang) }))
     }
 
     private var asked: Triple<String, Long, List<Programme>>? = null
@@ -137,13 +137,13 @@ internal class Lists(private val app: Context) {
 
         /** BrowseScreen's own filters: it has them for itself, and only while it is on the TV. InsideTest holds the two together. */
         val GROUPS = listOf(
-            "" to "همهٔ شبکه‌ها", "favorites" to "علاقه‌مندی‌ها", "mine" to "فهرست من", "recent" to "تازه دیده‌اید",
-            "fas" to "فارسی", "eng" to "انگلیسی", "tur" to "ترکی", "aze" to "آذری",
-            "documentary" to "مستند", "football" to "فوتبال",
-            "iran_movies" to "فیلم ایرانی", "iran_series" to "سریال ایرانی",
-            "ara" to "عربی", "news" to "خبری", "sports" to "ورزشی", "movies" to "فیلم",
-            "series" to "سریال", "music" to "موسیقی", "kids" to "کودک", "education" to "آموزشی",
-            "gem" to "شبکه‌های جم", "persiana" to "پرشیانا"
+            "" to Words("همهٔ شبکه‌ها", "All channels"), "favorites" to Words("علاقه‌مندی‌ها", "Favorites"), "mine" to Words("فهرست من", "My list"), "recent" to Words("تازه دیده‌اید", "Recently watched"),
+            "fas" to Words("فارسی", "Persian"), "eng" to Words("انگلیسی", "English"), "tur" to Words("ترکی", "Turkish"), "aze" to Words("آذری", "Azerbaijani"),
+            "documentary" to Words("مستند", "Documentary"), "football" to Words("فوتبال", "Football"),
+            "iran_movies" to Words("فیلم ایرانی", "Iranian films"), "iran_series" to Words("سریال ایرانی", "Iranian series"),
+            "ara" to Words("عربی", "Arabic"), "news" to Words("خبری", "News"), "sports" to Words("ورزشی", "Sports"), "movies" to Words("فیلم", "Movies"),
+            "series" to Words("سریال", "Series"), "music" to Words("موسیقی", "Music"), "kids" to Words("کودک", "Kids"), "education" to Words("آموزشی", "Education"),
+            "gem" to Words("شبکه‌های جم", "GEM TV"), "persiana" to Words("پرشیانا", "Persiana")
         )
 
         fun isMine(id: String) = id.startsWith("m3u:")
@@ -173,10 +173,13 @@ internal class Lists(private val app: Context) {
             }
         }
 
+        /** As the TV calls it in that language (Channel.displayName). */
+        fun named(c: Channel, lang: String) = if (lang == Words.EN) c.name.ifBlank { c.fa } else c.fa.ifBlank { c.name }
+
         fun json(p: Programme): JSONObject = JSONObject().put("title", p.title).put("start", p.start).put("end", p.end)
 
-        fun json(c: Channel, favourite: Boolean, programmes: List<Programme>, now: Long = System.currentTimeMillis(), found: Programme? = null): JSONObject = JSONObject()
-            .put("id", c.id).put("name", c.fa.ifBlank { c.name }).put("country", outward(c.country)).put("fav", favourite)
+        fun json(c: Channel, favourite: Boolean, programmes: List<Programme>, now: Long = System.currentTimeMillis(), found: Programme? = null, lang: String = Words.FA): JSONObject = JSONObject()
+            .put("id", c.id).put("name", named(c, lang)).put("country", outward(c.country)).put("fav", favourite)
             .put("now", programmes.firstOrNull { now in it.start until it.end }?.let { json(it) } ?: JSONObject.NULL)
             .put("next", programmes.firstOrNull { it.start > now }?.let { json(it) } ?: JSONObject.NULL)
             .put("found", found?.let { json(it) } ?: JSONObject.NULL)

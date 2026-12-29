@@ -45,6 +45,8 @@ class ControlService : Service() {
         ServiceCompat.startForeground(this, 41, notification(), type)
         // from Android 8 on most of what is sent to all does not get to a receiver that is only in the manifest
         ContextCompat.registerReceiver(this, quick, IntentFilter().apply { for (a in BootReceiver.QUICK) addAction(a) }, ContextCompat.RECEIVER_EXPORTED)
+        // the TV's language is known only once Kashi is made, and may be changed after that
+        scope.launch { Tongue.tv.collect { getSystemService(NotificationManager::class.java).notify(41, notification()) } }
         scope.launch(Dispatchers.IO) { keepHome() }
         scope.launch { serve() }
         scope.launch { keepVpn() }
@@ -252,9 +254,9 @@ class ControlService : Service() {
 
     private fun notification(): Notification {
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("control", getString(R.string.control_channel), NotificationManager.IMPORTANCE_MIN))
+            .createNotificationChannel(NotificationChannel("control", tx("کنترل با گوشی", "Phone remote"), NotificationManager.IMPORTANCE_MIN))
         return NotificationCompat.Builder(this, "control")
-            .setSmallIcon(R.drawable.ic_kashi).setContentTitle(getString(R.string.control_on)).setOngoing(true).build()
+            .setSmallIcon(R.drawable.ic_kashi).setContentTitle(tx("کنترل با گوشی روشن است", "Phone remote is on")).setOngoing(true).build()
     }
 
     companion object {

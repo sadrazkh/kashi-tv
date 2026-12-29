@@ -8,6 +8,7 @@ import android.util.Log
 import android.widget.Toast
 import com.irnetfree.vpn.core.DeepLink
 import com.irnetfree.vpn.core.Fastest
+import com.irnetfree.vpn.core.I18n
 import com.irnetfree.vpn.core.LinkParser
 import com.irnetfree.vpn.core.LocalProxyAuth
 import com.irnetfree.vpn.core.ServerConfig
@@ -16,7 +17,6 @@ import com.irnetfree.vpn.core.SubRefresh
 import com.irnetfree.vpn.core.Subscription
 import com.irnetfree.vpn.core.Subscriptions
 import com.irnetfree.vpn.core.newId
-import com.irnetfree.vpn.core.t
 import com.irnetfree.vpn.net.Diagnostics
 import com.irnetfree.vpn.vpn.ConnState
 import com.irnetfree.vpn.vpn.SubFetch
@@ -58,7 +58,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     /** The subscriptions that are being fetched. */
     private val busy = HashSet<String>()
     private var changes = 0
-    private var said = ""; private var saidAt = 0L
+    private var said: Words? = null; private var saidAt = 0L
 
     /** When it came up, by the clock that runs on while the box puts its wrong time right. */
     @Volatile private var upAt = 0L
@@ -86,7 +86,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
             .put("trying", trials.on?.let { put(it.id, shown(it.id)).put("left", (it.left(now) + 999) / 1000) } ?: JSONObject.NULL)
             .put("finding", finding?.let { JSONObject().put("done", it.done).put("of", it.of).put("only", it.only) } ?: JSONObject.NULL)
             .put("last", own.last.takeIf { it != store.selection && store.serverById(it) != null }?.let { put(it, shown(it)) } ?: JSONObject.NULL).put("self", own.self)
-            .put("busy", busy.isNotEmpty()).put("said", if (now - saidAt < SAID_MS) said else "").put("n", n())
+            .put("busy", busy.isNotEmpty()).put("said", if (now - saidAt < SAID_MS) said?.toString().orEmpty() else "").put("n", n())
     }
 
     /** The store's own count of its changes begins anew with the process, so that is in it too. */
@@ -108,7 +108,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
         val at = store.servers.indexOfFirst { it.id == id }
         if (at >= 0) return store.servers[at].let { Discreet.server(it.name, it.address, at + 1) }.let { s -> own.name(id)?.let { s.copy(name = it) } ?: s }
         val name = if (id != store.selection || id == Store.POOL_ID) "" else Discreet.text(store.selectionLabel()).dropWhile { !it.isLetterOrDigit() }
-        return Discreet.Shown(name.ifEmpty { "چند سرور با هم" }, "")
+        return Discreet.Shown(name.ifEmpty { tx("چند سرور با هم", "Several servers together") }, "")
     }
     /** What is connected, by the name IRNetFree gives it, as [VpnState.lastError] is its word about it. */
     fun label(): String = Kashi.onMain {
@@ -116,8 +116,11 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
         if (name.isEmpty()) "" else store.servers.getOrNull(at)?.let { own.name(it.id) } ?: Discreet.label(name, store.servers.getOrNull(at)?.address.orEmpty(), at + 1)
     }
     /** For a sentence. Set apart, so that a name in Latin letters does not turn it around. */
-    private fun name(id: String) = "«\u2068${shown(id).name}\u2069»"
-    private fun say(text: String) { said = text; saidAt = now }
+    private fun name(id: String) = tx("«\u2068${shown(id).name}\u2069»", "“\u2068${shown(id).name}\u2069”")
+    private fun say(text: Words?) { said = text; saidAt = now }
+    /** With a name in it: each language says those its own way, and it is read by phones of both. */
+    private fun say(text: () -> String) { say(both(text)) }
+    private fun both(text: () -> String) = Words(Tongue.speaking(Tongue.FA, text), Tongue.speaking(Tongue.EN, text))
 
     // ---- whether something goes through, and where it comes out
 
@@ -126,7 +129,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     private var found: Found? = null
     private var looking = false
 
-    private fun works(): Boolean? = VpnState.health.value.let { h -> Trials.works(found?.takeIf { it.session == VpnState.exit.value.session && it.health === h }?.ok, h?.ok, h?.text == t("health.stalled")) }
+    private fun works(): Boolean? = VpnState.health.value.let { h -> Trials.works(found?.takeIf { it.session == VpnState.exit.value.session && it.health === h }?.ok, h?.ok, h != null && h.text in STALLED) }
     /** That nothing goes through is known, and not from some time ago. */
     private fun dead() = works() == false && now - (found?.at ?: 0L) < 60_000
 
@@ -152,17 +155,17 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     // ---- choosing, with a way back
 
     override fun choose(id: String): String? = Kashi.onMain {
-        if (store.serverById(id) == null) return@onMain "این سرور پیدا نشد"
-        endFinding(); take(id, false)
+        if (store.serverById(id) == null) return@onMain tx("این سرور پیدا نشد", "Server not found")
+        endFinding(); take(id, false)?.toString()
     }
 
-    private fun take(id: String, found: Boolean): String? {
+    private fun take(id: String, found: Boolean): Words? {
         val was = if (store.selectionResolves()) store.selection else ""
         val up = VpnState.state.value == ConnState.CONNECTED
         if (!AndroidBox.hasNetwork(ctx)) return OFFLINE
-        if (id == was && up && !dead() && !trying) { say(if (found) "همین ${name(id)} از همه سریع‌تر است." else "همین حالا به ${name(id)} وصل است."); return null }
+        if (id == was && up && !dead() && !trying) { say { if (found) tx("همین ${name(id)} از همه سریع‌تر است.", "This one, ${name(id)}, is the fastest.") else tx("همین حالا به ${name(id)} وصل است.", "It is already connected to ${name(id)}.") }; return null }
         val t = trials.begin(id, was, if (up) !dead() else !failed, found, now)
-        store.saveSelection(id); parts.vpnWanted = true; say("")
+        store.saveSelection(id); parts.vpnWanted = true; say(null)
         if (VpnService.prepare(ctx) != null) { trials.over(); return parts.box.askConsent() ?: AndroidBox.CONSENT }
         parts.box.connect()?.let { Log.w(TAG, "a server: $it") }
         scope.launch {
@@ -185,12 +188,12 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
                     if ((marks[t.id] ?: 0L) < 0L) marks.remove(t.id)
                     found = Found(session, VpnState.health.value, true, now, false)
                     t.back?.let { own.last = it }
-                    say(if (t.found) "${name(t.id)} از همه سریع‌تر بود. به آن وصل شدم." else "به ${name(t.id)} وصل شدم.")
+                    say { if (t.found) tx("${name(t.id)} از همه سریع‌تر بود. به آن وصل شدم.", "${name(t.id)} was the fastest. Connected to it.") else tx("به ${name(t.id)} وصل شدم.", "Connected to ${name(t.id)}.") }
                 }
                 else -> {
                     marks[t.id] = -1L
-                    if (goBack(t.back)) { say("${name(t.id)} جواب نداد. به ${name(store.selection)} برگشتم."); parts.box.connect() }
-                    else say("${name(t.id)} جواب نداد. سرور دیگری را انتخاب کن.")
+                    if (goBack(t.back)) { say { tx("${name(t.id)} جواب نداد. به ${name(store.selection)} برگشتم.", "${name(t.id)} didn't answer. I went back to ${name(store.selection)}.") }; parts.box.connect() }
+                    else say { tx("${name(t.id)} جواب نداد. سرور دیگری را انتخاب کن.", "${name(t.id)} didn't answer. Choose another server.") }
                 }
             }
             changes++; trials.over()
@@ -207,13 +210,13 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     }
 
     /** The VPN is turned off: nothing goes on behind that, and what nobody has seen working is not left chosen. */
-    fun stop() = Kashi.onMain { endFinding(); trials.on?.let { goBack(it.back); trials.over(); say("") } }
+    fun stop() = Kashi.onMain { endFinding(); trials.on?.let { goBack(it.back); trials.over(); say(null) } }
 
     /** At the start, before anything connects: the power went while a server was on trial. */
     fun comeBack() = Kashi.onMain {
         if (trying || trials.kept == null) return@onMain
-        val tried = name(store.selection)
-        if (goBack(trials.kept)) { say("وسط امتحان $tried باکس خاموش شد. به ${name(store.selection)} برگشتم."); if (VpnState.isActive) parts.box.connect() }
+        val tried = store.selection
+        if (goBack(trials.kept)) { say { tx("وسط امتحان ${name(tried)} باکس خاموش شد. به ${name(store.selection)} برگشتم.", "The box went off while ${name(tried)} was being tried. I went back to ${name(store.selection)}.") }; if (VpnState.isActive) parts.box.connect() }
         trials.over()
     }
 
@@ -225,9 +228,9 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     private fun find(of: List<String>, only: Boolean, self: Boolean): String? = Kashi.onMain {
         val these = of.toHashSet(); val all = store.servers.filter { these.isEmpty() || it.id in these }
         if (finding != null) return@onMain null
-        if (all.isEmpty()) return@onMain "هنوز سروری نیست"
-        if (!AndroidBox.hasNetwork(ctx)) return@onMain OFFLINE
-        val f = Finding(all.size, only); finding = f; say("")
+        if (all.isEmpty()) return@onMain tx("هنوز سروری نیست", "There is no server yet")
+        if (!AndroidBox.hasNetwork(ctx)) return@onMain OFFLINE.toString()
+        val f = Finding(all.size, only); finding = f; say(null)
         f.job = scope.launch {
             val best = try { measure(all, f) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "the fastest", e); null }
             Kashi.onMain {
@@ -235,8 +238,8 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
                 finding = null; changes++
                 when {
                     best == null && self -> all.forEach { marks.remove(it.id) }
-                    best == null -> say(if (these.isEmpty()) "هیچ‌کدام از سرورها جواب نداد. چیزی عوض نشد." else "هیچ‌کدام از این سرورها جواب نداد. چیزی عوض نشد.")
-                    only -> if (store.serverById(best.id) != null) say(if (best.id == store.selection) "همین ${name(best.id)} از همه سریع‌تر است." else "از این‌ها ${name(best.id)} از همه سریع‌تر است. رویش بزن تا وصل شود.") else {}
+                    best == null -> say { if (these.isEmpty()) tx("هیچ‌کدام از سرورها جواب نداد. چیزی عوض نشد.", "None of the servers answered. Nothing was changed.") else tx("هیچ‌کدام از این سرورها جواب نداد. چیزی عوض نشد.", "None of these servers answered. Nothing was changed.") }
+                    only -> if (store.serverById(best.id) != null) say { if (best.id == store.selection) tx("همین ${name(best.id)} از همه سریع‌تر است.", "This one, ${name(best.id)}, is the fastest.") else tx("از این‌ها ${name(best.id)} از همه سریع‌تر است. رویش بزن تا وصل شود.", "Of these ${name(best.id)} is the fastest. Tap it to connect.") } else {}
                     store.serverById(best.id) != null -> take(best.id, true)?.let { say(it) }
                     else -> {}                              // taken away while it was measured
                 }
@@ -286,16 +289,16 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     // ---- the family's own word about them
 
     override fun favourite(id: String, on: Boolean): String? = Kashi.onMain {
-        if (store.serverById(id) == null) return@onMain "این سرور پیدا نشد"
+        if (store.serverById(id) == null) return@onMain tx("این سرور پیدا نشد", "Server not found")
         own.star(id, on); changes++; null
     }
 
     override fun name(id: String, sub: String, name: String): String? = Kashi.onMain {
         val shown = Discreet.text(name).take(60).trim()
         when {
-            id.isNotEmpty() && store.serverById(id) == null -> "این سرور پیدا نشد"
-            sub.isNotEmpty() && store.subs.none { it.id == sub } -> "این اشتراک پیدا نشد"
-            name.isNotEmpty() && shown.none { it.isLetterOrDigit() } -> "این اسم نمی‌شود. چند حرف ساده بنویس."
+            id.isNotEmpty() && store.serverById(id) == null -> tx("این سرور پیدا نشد", "Server not found")
+            sub.isNotEmpty() && store.subs.none { it.id == sub } -> tx("این اشتراک پیدا نشد", "Subscription not found")
+            name.isNotEmpty() && shown.none { it.isLetterOrDigit() } -> tx("این اسم نمی‌شود. چند حرف ساده بنویس.", "That name won't do. Write a few simple letters.")
             else -> { own.name(id + sub, shown); changes++; null }
         }
     }
@@ -315,7 +318,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
             else -> text.lines().filter { DeepLink.classify(it)?.kind != DeepLink.SUB }.joinToString("\n")
         }
         val read = if (configs.isBlank()) emptyList() else runCatching { LinkParser.parseMany(configs).first }.getOrDefault(emptyList())
-        if (read.isEmpty() && links.isEmpty()) return JSONObject().put("error", "این لینک کانفیگ نیست")
+        if (read.isEmpty() && links.isEmpty()) return JSONObject().put("error", tx("این لینک کانفیگ نیست", "This link is not a config"))
         fun same(s: ServerConfig) = if (s.isJson) s.json.toString() else SubRefresh.strictIdentity(s)
         val had = Kashi.onMain { store.servers.toList() }.mapTo(HashSet(), ::same); val fresh = read.filter { had.add(same(it)) }
         val subs = Kashi.onMain {
@@ -323,8 +326,12 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
             if (fresh.isNotEmpty()) store.addServers(fresh)
             val ids = links.map { l -> store.subs.firstOrNull { it.url == l.text }?.id ?: newId("sub").also { store.subs.add(Subscription(it, l.name.ifEmpty { Uri.parse(l.text).fragment.orEmpty().trim() }.ifEmpty { Subscriptions.defaultName(l.text) }, l.text)) } }
             if (ids.isNotEmpty()) store.saveSubs()
-            if (fresh.isNotEmpty() || ids.isNotEmpty()) Toast.makeText(ctx, "گوشی «$from» ${if (ids.isEmpty()) "سرور" else "اشتراک"} تازه‌ای به فیلترشکن اضافه کرد", Toast.LENGTH_LONG).show()
-            say(""); ids.forEach { fetch(it) }; ids
+            val told = Tongue.speaking(null) {                      // on the TV, in the TV's language
+                if (ids.isEmpty()) tx("گوشی «$from» سرور تازه‌ای به فیلترشکن اضافه کرد", "The phone “$from” added a new server to the VPN")
+                else tx("گوشی «$from» اشتراک تازه‌ای به فیلترشکن اضافه کرد", "The phone “$from” added a new subscription to the VPN")
+            }
+            if (fresh.isNotEmpty() || ids.isNotEmpty()) Toast.makeText(ctx, told, Toast.LENGTH_LONG).show()
+            say(null); ids.forEach { fetch(it) }; ids
         }
         if (fresh.isNotEmpty()) write()
         return JSONObject().apply { if (subs.isEmpty() || fresh.isNotEmpty()) put("added", fresh.size); if (subs.isNotEmpty()) put("sub", subs.first()) }
@@ -338,9 +345,9 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     }
 
     override fun refresh(sub: String): String? = Kashi.onMain {
-        if (store.subs.none { it.id == sub }) return@onMain "این اشتراک پیدا نشد"
-        if (!AndroidBox.hasNetwork(ctx)) return@onMain OFFLINE
-        say(""); fetch(sub); null
+        if (store.subs.none { it.id == sub }) return@onMain tx("این اشتراک پیدا نشد", "Subscription not found")
+        if (!AndroidBox.hasNetwork(ctx)) return@onMain OFFLINE.toString()
+        say(null); fetch(sub); null
     }
 
     private fun fetch(sub: String) { if (busy.add(sub)) scope.launch { bring(sub, true) } }
@@ -356,15 +363,19 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
             val i = store.subs.indexOfFirst { it.id == id }; if (sub == null || i < 0) return@onMain null          // taken away meanwhile
             val made = if (store.servers.toList() == had) first else merged(store.servers.toList())
             store.subs[i] = (made?.sub ?: SubRefresh.failed(sub, why, at)).copy(autoUpdate = store.subs[i].autoUpdate, userAgent = store.subs[i].userAgent)
-            val name = "«\u2068${own.name(id) ?: Discreet.sub(sub.name, i + 1)}\u2069»"; val new = made?.merged?.servers
-            if (new.isNullOrEmpty()) return@onMain if (sub.serverCount > 0) "اشتراک $name تازه نشد. همان سرورهای قبلی ماند." else "اشتراک $name سروری نداد. لینکش را نگاه کن، یا کمی بعد «تازه کن» را بزن."
+            val name = { (own.name(id) ?: Discreet.sub(sub.name, i + 1)).let { tx("«\u2068$it\u2069»", "“\u2068$it\u2069”") } }
+            val new = made?.merged?.servers
+            if (new.isNullOrEmpty()) return@onMain both {
+                if (sub.serverCount > 0) tx("اشتراک ${name()} تازه نشد. همان سرورهای قبلی ماند.", "The subscription ${name()} was not refreshed. The servers it had are still there.")
+                else tx("اشتراک ${name()} سروری نداد. لینکش را نگاه کن، یا کمی بعد «تازه کن» را بزن.", "The subscription ${name()} gave no servers. Check its link, or press “Refresh” in a while.")
+            }
             // what was measured was where it stood before
             for (s in new) store.serverById(s.id)?.let { if (it.address != s.address || it.port != s.port) marks.remove(s.id) }
             val here = store.serverById(store.selection)?.subId == id; val list = SubRefresh.replace(store.servers.toList(), id, new)
             store.servers.clear(); store.servers.addAll(list); changed = true
             if (store.selection.isEmpty()) store.saveSelection(new.first().id) else store.repairSelection(if (here) new.first().id else "")
             forgetGone()
-            "اشتراک $name تازه شد: ${Names.digits(new.size)} سرور."
+            both { tx("اشتراک ${name()} تازه شد: ${Names.digits(new.size)} سرور.", "The subscription ${name()} was refreshed: ${Names.digits(new.size)} servers.") }
         }
         // the servers first: a box that stops between the two must not have "refreshed" beside the old list
         if (changed) write()
@@ -384,17 +395,22 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
     override fun remove(id: String, sub: String): String? = Kashi.onMain {
         val used = store.serverById(store.selection)?.takeIf { parts.vpnWanted || VpnState.isActive }
         when {
-            sub.isEmpty() && store.serverById(id) == null -> "این سرور پیدا نشد"
-            sub.isNotEmpty() && store.subs.none { it.id == sub } -> "این اشتراک پیدا نشد"
-            used != null && sub.isEmpty() && used.id == id -> "فیلترشکن همین حالا از این سرور استفاده می‌کند. اول سرور دیگری را انتخاب کن."
-            used != null && sub.isNotEmpty() && used.subId == sub -> "سروری که حالا وصل است مال همین اشتراک است. اول سرور دیگری را انتخاب کن."
-            else -> { if (sub.isEmpty()) store.deleteServer(id) else store.deleteSubscription(sub); forgetGone(); say(""); null }
+            sub.isEmpty() && store.serverById(id) == null -> tx("این سرور پیدا نشد", "Server not found")
+            sub.isNotEmpty() && store.subs.none { it.id == sub } -> tx("این اشتراک پیدا نشد", "Subscription not found")
+            used != null && sub.isEmpty() && used.id == id -> tx("فیلترشکن همین حالا از این سرور استفاده می‌کند. اول سرور دیگری را انتخاب کن.", "The VPN is using this server right now. Choose another one first.")
+            used != null && sub.isNotEmpty() && used.subId == sub -> tx("سروری که حالا وصل است مال همین اشتراک است. اول سرور دیگری را انتخاب کن.", "The server that is connected now is from this subscription. Choose another one first.")
+            else -> { if (sub.isEmpty()) store.deleteServer(id) else store.deleteSubscription(sub); forgetGone(); say(null); null }
         }
     }
 
+    /** IRNetFree's own screens and its notification in the TV's language. */
+    fun speak(language: String) = Kashi.onMain { store.run { if (settings.lang != language) updateSettings { it.copy(lang = language) } } }
+
     private companion object {
         const val TAG = "VpnServers"
-        const val OFFLINE = "تلویزیون الان اینترنت ندارد. اول وای‌فای یا کابلش را درست کن."
+        val OFFLINE = Words("تلویزیون الان اینترنت ندارد. اول وای‌فای یا کابلش را درست کن.", "The TV has no internet right now. Fix its Wi-Fi or cable first.")
+        /** IRNetFree's word for that, in the language it had at that moment. */
+        val STALLED = listOf(I18n.FA, I18n.EN).map { I18n.word(it, "health.stalled") }
         /** The last word is news for so long. */
         const val SAID_MS = 3_600_000L
         /** A subscription is asked for by itself at most this often, whatever its settings say. */

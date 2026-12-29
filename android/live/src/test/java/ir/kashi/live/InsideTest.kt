@@ -20,9 +20,28 @@ class InsideTest {
     }
 
     @Test fun theGroupsAreTheTVsOwn() {
-        val own = Regex("\"([^\"]*)\" to liveText\\(\"([^\"]*)\"").findAll(source("BrowseScreen.kt").part("private val filters = listOf(", "\n    )")).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        val own = Regex("\"([^\"]*)\" to liveText\\(\"([^\"]*)\", \"([^\"]*)\"\\)").findAll(source("BrowseScreen.kt").part("private val filters = listOf(", "\n    )"))
+            .map { it.groupValues[1] to Words(it.groupValues[2], it.groupValues[3]) }.toList()
+        assertTrue("none found", own.size > 10)
         assertEquals(own, Lists.GROUPS)
         assertEquals("lists that are none of these and are made anew each time", ChannelGroups.availability.keys + ChannelGroups.sourceFilters.keys, Lists.ANEW)
+    }
+
+    /** Kashi's language is told to it by its own preference, and then by what its own choice of a language does (Phone.speak). */
+    @Test fun itsLanguageIsStillKeptThere() {
+        val s = source("LiveLanguage.kt")
+        assertTrue("getSharedPreferences(\"${Phone.LANGUAGE_FILE}\"," in s); assertTrue("getString(\"${Phone.LANGUAGE}\", \"${Words.FA}\")" in s)
+        assertTrue("\"${Words.EN}\" -> true" in s)
+        for (step in listOf("load(activity)", "RecordService.updateLanguage?.invoke()", "activity.recreate()")) assertTrue(step, step in s.part("fun choose(", "setNegativeButton"))
+    }
+
+    @Test fun aPhoneIsAnsweredInItsOwnLanguage() {
+        val both = channel("a", "شبکه‌ی الف"); val nameless = Channel("b", "", "ب", "IR", "fas", "news")
+        assertEquals("شبکه‌ی الف", Lists.json(both, false, emptyList(), 1).getString("name")); assertEquals("Name a", Lists.json(both, false, emptyList(), 1, lang = "en").getString("name"))
+        assertEquals("ب", Lists.named(nameless, "en")); assertEquals("Name c", Lists.named(channel("c"), "fa"))
+        assertTrue("changed in kashi-live, see Lists.named", "if (LiveLanguage.english) name.ifBlank { fa } else fa.ifBlank { name }" in source("LiveLanguage.kt"))
+        val w = Lists.GROUPS.toMap().getValue("favorites")
+        assertEquals("Favorites", w.said("en")); assertEquals("علاقه‌مندی‌ها", w.said("fa")); assertEquals("a phone that says none", "علاقه‌مندی‌ها", w.said(""))
     }
 
     @Test fun theNoteOfANewerFileIsWhereItWas() {

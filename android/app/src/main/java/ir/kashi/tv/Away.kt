@@ -37,8 +37,8 @@ class Away(private val api: Api, private val secret: String, private val line: (
 
     /** Null when the relay is one and takes the key. */
     fun check(p: Place): String? = try {
-        if (hello(p).optString("box") == idOf(secret)) null else "در این نشانی رله‌ی کاشی نیست"
-    } catch (e: Refused) { "کلید رله درست نیست" } catch (e: Exception) { "به این نشانی نرسیدم. باکس باید اینترنت داشته باشد." }
+        if (hello(p).optString("box") == idOf(secret)) null else tx("در این نشانی رله‌ی کاشی نیست", "There is no Kashi relay at this address")
+    } catch (e: Refused) { tx("کلید رله درست نیست", "The relay key is not right") } catch (e: Exception) { tx("به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.", "I couldn't reach this address. The box needs internet.") }
 
     /** One wait for requests; throws when the relay is not reached. */
     fun wait(p: Place) {
@@ -55,8 +55,10 @@ class Away(private val api: Api, private val secret: String, private val line: (
     private fun answer(p: Place, a: JSONObject) {
         val path = a.getString("path"); val body = Base64.getDecoder().decode(a.getString("body"))
         val query = a.getJSONObject("query").let { q -> q.keys().asSequence().associateWith { q.getString(it) } } + ("far" to "1") + (Api.OUTSIDE to "1")
-        val r = try { if (path == "/api/line") introduce(p, query["udp"], body) else api.handle(a.getString("method"), path, query, a.optString("token"), body) }
-        catch (e: Exception) { Api.error(500, "نشد") }
+        val r = Tongue.speaking(Api.asked(query["lang"])) {
+            try { if (path == "/api/line") introduce(p, query["udp"], body) else api.handle(a.getString("method"), path, query, a.optString("token"), body) }
+            catch (e: Exception) { Api.error(500, tx("نشد", "That didn't work")) }
+        }
         val id = a.getString("id")
         val (out, about) = if (raw) r.body to mapOf("Content-Type" to r.type, "X-Ask" to id, "X-Status" to "${r.status}")
         else JSONObject().put("id", id).put("status", r.status).put("type", r.type).put("body", Base64.getEncoder().encodeToString(r.body)).toString().toByteArray() to JSON
@@ -70,7 +72,7 @@ class Away(private val api: Api, private val secret: String, private val line: (
         val port = udp?.toIntOrNull()?.takeIf { it in 1..65535 }
         val relay = InetAddress.getAllByName(URL(p.url).host).firstOrNull { it is Inet4Address }?.hostAddress
         val at = if (port == null || relay == null || !LINE.matches(name)) null else line(name, "$relay:$port")
-        return if (at == null) Api.error(409, "این راه آماده نیست") else Api.json(JSONObject().put("at", JSONArray(at)))
+        return if (at == null) Api.error(409, tx("این راه آماده نیست", "This way is not ready")) else Api.json(JSONObject().put("at", JSONArray(at)))
     }
 
     private class Refused : IOException()

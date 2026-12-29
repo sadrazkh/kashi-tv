@@ -73,7 +73,7 @@ private enum class Way { OWN, PHONE, REMOTE }
     val close = { hotspot.open.value = false }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (way != Way.OWN) return@rememberLauncherForActivityResult
-        if (hotspot.may()) hotspot.start(false) else hotspot.fail("بی این اجازه، اندروید نمی‌گذارد وای‌فای موقت بسازم. با هات‌اسپات گوشی امتحان کن.")
+        if (hotspot.may()) hotspot.start(false) else hotspot.fail(Words("بی این اجازه، اندروید نمی‌گذارد وای‌فای موقت بسازم. با هات‌اسپات گوشی امتحان کن.", "Without this permission Android doesn't let me make a temporary Wi-Fi. Try with the phone's hotspot."))
     }
 
     // its net is there only while the TV shows it; back from the TV's settings it begins anew
@@ -86,7 +86,7 @@ private enum class Way { OWN, PHONE, REMOTE }
         screen.lifecycle.addObserver(see)                   // it is told of ON_START now, too
         onDispose { screen.lifecycle.removeObserver(see); hotspot.stop() }
     }
-    if (now.step == Hotspot.Step.PERMISSION) LaunchedEffect(now) { runCatching { ask.launch(hotspot.permissions) }.onFailure { hotspot.fail("این باکس اجازه‌اش را نپرسید. با هات‌اسپات گوشی امتحان کن.") } }
+    if (now.step == Hotspot.Step.PERMISSION) LaunchedEffect(now) { runCatching { ask.launch(hotspot.permissions) }.onFailure { hotspot.fail(Words("این باکس اجازه‌اش را نپرسید. با هات‌اسپات گوشی امتحان کن.", "This box didn't ask for the permission. Try with the phone's hotspot.")) } }
     // left alone it closes: while it is open nobody brings the box back onto a net it knows
     if (now.step in listOf(Hotspot.Step.FAILED, Hotspot.Step.LOCATION, Hotspot.Step.PERMISSION)) LaunchedEffect(now) { delay(600_000); close() }
     if (now.step == Hotspot.Step.DONE) LaunchedEffect(now) { delay(6_000); close() }
@@ -94,25 +94,25 @@ private enum class Way { OWN, PHONE, REMOTE }
     Scaled {
         if (way == Way.REMOTE) Remote(parts, close)
         else Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
-            val byPhone = "با هات‌اسپات گوشی" to { trouble = null; way = Way.PHONE }
-            val byBox = "با وای‌فای موقت تلویزیون" to { trouble = null; way = Way.OWN }
-            val byRemote = "با همین کنترل" to { trouble = null; way = Way.REMOTE }
-            val byTv = "تنظیمات خود تلویزیون" to { trouble = parts.box.setup("wifi") }
-            val no = "بستن" to close
+            val byPhone = tx("با هات‌اسپات گوشی", "With the phone's hotspot") to { trouble = null; way = Way.PHONE }
+            val byBox = tx("با وای‌فای موقت تلویزیون", "With the TV's own Wi-Fi") to { trouble = null; way = Way.OWN }
+            val byRemote = tx("با همین کنترل", "With this remote") to { trouble = null; way = Way.REMOTE }
+            val byTv = tx("تنظیمات خود تلویزیون", "TV's own settings") to { trouble = parts.box.setup("wifi") }
+            val no = tx("بستن", "Close") to close
             val other = if (way == Way.OWN) byPhone else byBox
             when (now.step) {
-                Hotspot.Step.OFF, Hotspot.Step.LOOKING -> Told("یک لحظه…", now.said, "دارم وای‌فای‌های دور و بر را پیدا می‌کنم.", no, byRemote)
-                Hotspot.Step.PERMISSION -> Told("تلویزیون یک اجازه می‌خواهد", null, "«Allow» یا «While using the app» را بزن.", no, other, byRemote)
-                Hotspot.Step.LOCATION -> Told("مکان‌یابی این باکس خاموش است", trouble,
-                    "بی آن، اندروید نمی‌گذارد وای‌فای موقت بسازم. «Location» را روشن کن و با دکمه‌ی برگشت بیا همین‌جا.",
-                    "روشنش می‌کنم" to { trouble = runCatching { screen.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.exceptionOrNull()?.let { "این باکس آن صفحه را ندارد. با هات‌اسپات گوشی امتحان کن." } },
+                Hotspot.Step.OFF, Hotspot.Step.LOOKING -> Told(tx("یک لحظه…", "One moment…"), now.said?.toString(), tx("دارم وای‌فای‌های دور و بر را پیدا می‌کنم.", "I'm looking for the Wi-Fi networks around."), no, byRemote)
+                Hotspot.Step.PERMISSION -> Told(tx("تلویزیون یک اجازه می‌خواهد", "The TV needs a permission"), null, tx("«Allow» یا «While using the app» را بزن.", "Press “Allow” or “While using the app”."), no, other, byRemote)
+                Hotspot.Step.LOCATION -> Told(tx("مکان‌یابی این باکس خاموش است", "Location is off on this box"), trouble,
+                    tx("بی آن، اندروید نمی‌گذارد وای‌فای موقت بسازم. «Location» را روشن کن و با دکمه‌ی برگشت بیا همین‌جا.", "Without it Android doesn't let me make a temporary Wi-Fi. Turn on “Location” and come back here with the Back button."),
+                    tx("روشنش می‌کنم", "Turn it on") to { trouble = runCatching { screen.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.exceptionOrNull()?.let { tx("این باکس آن صفحه را ندارد. با هات‌اسپات گوشی امتحان کن.", "This box doesn't have that page. Try with the phone's hotspot.") } },
                     other, byRemote, no)
                 Hotspot.Step.OWN -> Own(now, no, other, byRemote)
                 Hotspot.Step.WAITING -> Asked(now, no, other, byRemote)
                 Hotspot.Step.PHONE -> Opened(now, no, other, byRemote)
-                Hotspot.Step.JOINING -> Told("دارم به «\u2068${now.net?.ssid}\u2069» وصل می‌شوم…", null, "تا یک دقیقه صبر کن. اگر روی تلویزیون سؤالی آمد، «Allow» را بزن.", no)
-                Hotspot.Step.DONE -> Told("به «\u2068${now.net?.ssid}\u2069» وصل شد", null, "از این به بعد خودش وصل می‌شود. گوشی را هم به همین وای‌فای وصل کن.", "باشه" to close)
-                Hotspot.Step.FAILED -> if (now.settings) Told("از اینجا نشد", trouble ?: now.said, "", byTv, no) else Told("از این راه نشد", trouble ?: now.said, "", other, byRemote, byTv, no)
+                Hotspot.Step.JOINING -> Told(tx("دارم به «\u2068${now.net?.ssid}\u2069» وصل می‌شوم…", "Connecting to “\u2068${now.net?.ssid}\u2069”…"), null, tx("تا یک دقیقه صبر کن. اگر روی تلویزیون سؤالی آمد، «Allow» را بزن.", "It can take a minute. If the TV asks a question, press “Allow”."), no)
+                Hotspot.Step.DONE -> Told(tx("به «\u2068${now.net?.ssid}\u2069» وصل شد", "Connected to “\u2068${now.net?.ssid}\u2069”"), null, tx("از این به بعد خودش وصل می‌شود. گوشی را هم به همین وای‌فای وصل کن.", "From now on it connects by itself. Connect the phone to the same Wi-Fi, too."), tx("باشه", "OK") to close)
+                Hotspot.Step.FAILED -> if (now.settings) Told(tx("از اینجا نشد", "It didn't work from here"), trouble ?: now.said?.toString(), "", byTv, no) else Told(tx("از این راه نشد", "It didn't work this way"), trouble ?: now.said?.toString(), "", other, byRemote, byTv, no)
             }
         }
     }
@@ -135,21 +135,21 @@ private enum class Way { OWN, PHONE, REMOTE }
 /** Its two squares are as far apart as the TV lets them: a camera is to see one of them only. */
 @Composable private fun Own(now: Hotspot.Now, vararg ways: Pair<String, () -> Unit>) {
     val net = now.net ?: return
-    Say("با گوشی وای‌فای خانه را به تلویزیون بده", 28, bold = true)
-    if (now.said != null) Say(now.said, 20, bold = true, lines = 2)
+    Say(tx("با گوشی وای‌فای خانه را به تلویزیون بده", "Give the TV your home Wi-Fi with a phone"), 28, bold = true)
+    now.said?.let { Say("$it", 20, bold = true, lines = 2) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Square(Hotspot.qrText(net))
         Column(Modifier.width(205.dp)) {
-            Say("۱. دوربین گوشی را روی این بگیر و به وای‌فای تلویزیون وصل شو.", 20, bold = true)
-            Say("\u2066${net.ssid}\u2069\nرمز: \u2066${net.pass}\u2069", 16)
+            Say(tx("۱. دوربین گوشی را روی این بگیر و به وای‌فای تلویزیون وصل شو.", "1. Point the phone's camera at this and join the TV's Wi-Fi."), 20, bold = true)
+            Say(tx("\u2066${net.ssid}\u2069\nرمز: \u2066${net.pass}\u2069", "\u2066${net.ssid}\u2069\nPassword: \u2066${net.pass}\u2069"), 16)
         }
         Column(Modifier.width(205.dp)) {
-            Say("۲. بعد روی این بگیر و وای‌فای خانه را انتخاب کن.", 20, bold = true)
-            Say("\u2066${now.url}\u2069\nکد: ${fa(now.code.chunked(3).joinToString(" "))}", 16)
+            Say(tx("۲. بعد روی این بگیر و وای‌فای خانه را انتخاب کن.", "2. Then point it at this and choose your home Wi-Fi."), 20, bold = true)
+            Say(tx("\u2066${now.url}\u2069\nکد: ${fa(now.code.chunked(3).joinToString(" "))}", "\u2066${now.url}\u2069\nCode: ${fa(now.code.chunked(3).joinToString(" "))}"), 16)
         }
         Square("${now.url}#${now.code}")
     }
-    Say("اگر گوشی گفت این وای‌فای اینترنت ندارد، بگو وصل بماند. اگر صفحه باز نشد، اینترنت سیم‌کارت را خاموش کن.", 18, lines = 2)
+    Say(tx("اگر گوشی گفت این وای‌فای اینترنت ندارد، بگو وصل بماند. اگر صفحه باز نشد، اینترنت سیم‌کارت را خاموش کن.", "If the phone says this Wi-Fi has no internet, let it stay connected. If the page doesn't open, turn off mobile data."), 18, lines = 2)
     Ways("own", *ways)
 }
 
@@ -161,22 +161,22 @@ private enum class Way { OWN, PHONE, REMOTE }
 /** The net a phone is to make. iPhones have no Persian menus. */
 @Composable private fun Asked(now: Hotspot.Now, vararg ways: Pair<String, () -> Unit>) {
     val net = now.net ?: return
-    Say("هات‌اسپات گوشی را با این اسم و رمز روشن کن", 28, bold = true)
-    if (now.said != null) Say(now.said, 20, bold = true, lines = 2)
-    Say("\u2066${net.ssid}\u2069      رمز: \u2066${net.pass}\u2069", 36, bold = true)
-    Say("آیفون: اسمش را در \u2066Settings > General > About > Name\u2069 بگذار. بعد در \u2066Settings > Personal Hotspot\u2069 رمز را بگذار، «Maximize Compatibility» را روشن کن و همان صفحه را باز نگه دار.", 20)
-    Say("اندروید: در تنظیمات هات‌اسپات، اسم و رمز را همین بگذار و باند ۲٫۴ را انتخاب کن.", 20)
-    Say("تلویزیون خودش پیدایش می‌کند؛ تا یک دقیقه طول می‌کشد. اگر سؤالی آمد، «Allow» را بزن.", 20)
+    Say(tx("هات‌اسپات گوشی را با این اسم و رمز روشن کن", "Turn on the phone's hotspot with this name and password"), 28, bold = true)
+    now.said?.let { Say("$it", 20, bold = true, lines = 2) }
+    Say(tx("\u2066${net.ssid}\u2069      رمز: \u2066${net.pass}\u2069", "\u2066${net.ssid}\u2069      Password: \u2066${net.pass}\u2069"), 36, bold = true)
+    Say(tx("آیفون: اسمش را در \u2066Settings > General > About > Name\u2069 بگذار. بعد در \u2066Settings > Personal Hotspot\u2069 رمز را بگذار، «Maximize Compatibility» را روشن کن و همان صفحه را باز نگه دار.", "iPhone: set the name in Settings > General > About > Name. Then in Settings > Personal Hotspot set the password, turn on “Maximize Compatibility” and keep that page open."), 20)
+    Say(tx("اندروید: در تنظیمات هات‌اسپات، اسم و رمز را همین بگذار و باند ۲٫۴ را انتخاب کن.", "Android: in the hotspot settings use this name and password, and choose the 2.4 GHz band."), 20)
+    Say(tx("تلویزیون خودش پیدایش می‌کند؛ تا یک دقیقه طول می‌کشد. اگر سؤالی آمد، «Allow» را بزن.", "The TV finds it by itself; it can take a minute. If a question comes up, press “Allow”."), 20)
     Ways("asked", *ways)
 }
 
 @Composable private fun Opened(now: Hotspot.Now, vararg ways: Pair<String, () -> Unit>) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Say("به گوشی وصل شدم", 32, bold = true)
-            if (now.said != null) Say(now.said, 20, bold = true, lines = 2)
-            Say("با همان گوشی روی این مربع بگیر، یا این نشانی را باز کن، و وای‌فای خانه را انتخاب کن.", 22)
-            Say("\u2066${now.url}\u2069\nکد: ${fa(now.code.chunked(3).joinToString(" "))}", 22, bold = true)
+            Say(tx("به گوشی وصل شدم", "Connected to the phone"), 32, bold = true)
+            now.said?.let { Say("$it", 20, bold = true, lines = 2) }
+            Say(tx("با همان گوشی روی این مربع بگیر، یا این نشانی را باز کن، و وای‌فای خانه را انتخاب کن.", "Point the same phone at this square, or open this address, and choose your home Wi-Fi."), 22)
+            Say(tx("\u2066${now.url}\u2069\nکد: ${fa(now.code.chunked(3).joinToString(" "))}", "\u2066${now.url}\u2069\nCode: ${fa(now.code.chunked(3).joinToString(" "))}"), 22, bold = true)
         }
         Square("${now.url}#${now.code}")
     }
@@ -207,8 +207,8 @@ private class Around(val ssid: String, val level: Int, val lock: Boolean, val kn
     fun join(n: Around, pass: String) {
         busy = n.ssid; said = null; typed = pass
         scope.launch {
-            val no = withContext(Dispatchers.IO) { runCatching { wifi.join(n.ssid, pass, 75) }.getOrElse { "نشد. یک بار دیگر بزن." } }
-            busy = null; said = no
+            val no = withContext(Dispatchers.IO) { runCatching { wifi.join(n.ssid, pass, 75) }.getOrElse { Words("نشد. یک بار دیگر بزن.", "It didn't work. Try once more.") } }
+            busy = null; said = no?.toString()
             if (no == null) done = n.ssid else if (n.lock) at = n
         }
     }
@@ -219,23 +219,23 @@ private class Around(val ssid: String, val level: Int, val lock: Boolean, val kn
     val a = seen; val n = at
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
         when {
-            done != null -> Told("به «\u2068$done\u2069» وصل شد", null, "از این به بعد خودش وصل می‌شود.", "باشه" to close)
-            busy != null -> Told("دارم به «\u2068$busy\u2069» وصل می‌شوم…", null, "تا یک دقیقه صبر کن. اگر روی تلویزیون سؤالی آمد، «Allow» را بزن.")
+            done != null -> Told(tx("به «\u2068$done\u2069» وصل شد", "Connected to “\u2068$done\u2069”"), null, tx("از این به بعد خودش وصل می‌شود.", "From now on it connects by itself."), tx("باشه", "OK") to close)
+            busy != null -> Told(tx("دارم به «\u2068$busy\u2069» وصل می‌شوم…", "Connecting to “\u2068$busy\u2069”…"), null, tx("تا یک دقیقه صبر کن. اگر روی تلویزیون سؤالی آمد، «Allow» را بزن.", "It can take a minute. If the TV asks a question, press “Allow”."))
             n != null -> key(n) { Keyboard(n, said, typed) { ssid, pass -> join(Around(ssid, 0, n.lock, n.known), pass) } }
-            a == null -> Told("یک لحظه…", null, "دارم وای‌فای‌های دور و بر را پیدا می‌کنم.", "بستن" to close)
-            a.optString("can").isEmpty() -> Told("این باکس نمی‌گذارد", said, "وای‌فایش را در تنظیمات خود تلویزیون وصل کن.", "تنظیمات خود تلویزیون" to { said = parts.box.setup("wifi") }, "بستن" to close)
+            a == null -> Told(tx("یک لحظه…", "One moment…"), null, tx("دارم وای‌فای‌های دور و بر را پیدا می‌کنم.", "I'm looking for the Wi-Fi networks around."), tx("بستن", "Close") to close)
+            a.optString("can").isEmpty() -> Told(tx("این باکس نمی‌گذارد", "This box doesn't allow it"), said, tx("وای‌فایش را در تنظیمات خود تلویزیون وصل کن.", "Connect its Wi-Fi in the TV's own settings."), tx("تنظیمات خود تلویزیون", "TV's own settings") to { said = parts.box.setup("wifi") }, tx("بستن", "Close") to close)
             else -> {
                 val nets = remember(a) { a.optJSONArray("nets")?.objects().orEmpty().map { Around(it.getString("ssid"), it.getInt("level"), it.getBoolean("lock"), it.getBoolean("known")) } }
-                Say("وای‌فای خانه کدام است؟", 30, bold = true)
+                Say(tx("وای‌فای خانه کدام است؟", "Which one is your home Wi-Fi?"), 30, bold = true)
                 said?.let { Say(it, 20, bold = true, lines = 2) }
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     nets.forEachIndexed { i, net -> NetButton(net, net.ssid == a.optString("ssid"), first = i == 0) { if (net.lock && !net.known) { said = null; typed = ""; at = net } else join(net, "") } }
-                    BigButton("یکی دیگر، اسمش را می‌نویسم", first = nets.isEmpty(), size = 20) { said = null; typed = ""; at = Around("", 0, lock = true, known = false) }
+                    BigButton(tx("یکی دیگر، اسمش را می‌نویسم", "Another one, I'll type its name"), first = nets.isEmpty(), size = 20) { said = null; typed = ""; at = Around("", 0, lock = true, known = false) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BigButton("دوباره بگرد", first = false, size = 20) { said = null; round++ }
-                    BigButton("تنظیمات خود تلویزیون", first = false, size = 20) { said = parts.box.setup("wifi") }
-                    BigButton("بستن", first = false, size = 20, onClick = close)
+                    BigButton(tx("دوباره بگرد", "Search again"), first = false, size = 20) { said = null; round++ }
+                    BigButton(tx("تنظیمات خود تلویزیون", "TV's own settings"), first = false, size = 20) { said = parts.box.setup("wifi") }
+                    BigButton(tx("بستن", "Close"), first = false, size = 20, onClick = close)
                 }
             }
         }
@@ -259,7 +259,7 @@ private class Around(val ssid: String, val level: Int, val lock: Boolean, val kn
             for (i in 1..4) Box(Modifier.size(6.dp, (6 * i).dp).background(if (i <= net.level) ink else ink.copy(alpha = .25f)))
         }
         Say("\u2068${net.ssid}\u2069", 24, Modifier.weight(1f), color = ink, bold = true, lines = 1)
-        Say(if (here) "وصل است" else if (net.known) "رمزش را دارم" else if (net.lock) "رمز دارد" else "بی‌رمز", 18, color = ink)
+        Say(if (here) tx("وصل است", "Connected") else if (net.known) tx("رمزش را دارم", "Saved") else if (net.lock) tx("رمز دارد", "Locked") else tx("بی‌رمز", "Open"), 18, color = ink)
     }
 }
 
@@ -281,10 +281,10 @@ internal object Keys {
     fun go() {
         if (naming) { if (text.isNotBlank()) { ssid = text.trim(); text = ""; trouble = null; naming = false } }
         // a net whose name was written may be an open one
-        else if (text.length in 1..7 || text.isEmpty() && net.ssid.isNotEmpty() && !net.known) trouble = "رمز وای‌فای دست‌کم ۸ حرف است"
+        else if (text.length in 1..7 || text.isEmpty() && net.ssid.isNotEmpty() && !net.known) trouble = tx("رمز وای‌فای دست‌کم ۸ حرف است", "A Wi-Fi password has at least 8 characters")
         else onDone(ssid, text)
     }
-    Say(if (naming) "اسم وای‌فای را بنویس" else "رمز «\u2068$ssid\u2069»", 28, bold = true, lines = 1)
+    Say(if (naming) tx("اسم وای‌فای را بنویس", "Enter the Wi-Fi name") else tx("رمز «\u2068$ssid\u2069»", "Password of “\u2068$ssid\u2069”"), 28, bold = true, lines = 1)
     trouble?.let { Say(it, 20, bold = true, lines = 2) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(Modifier.fillMaxWidth().clip(TV_SHAPE).background(Color.White).padding(horizontal = 20.dp, vertical = 6.dp)) { Say("\u2066$text\u2069▏", 26, color = INK, bold = true) }
@@ -298,9 +298,9 @@ internal object Keys {
                 @Composable fun wide(label: String, onClick: () -> Unit) = Pressed(Modifier.weight(1f).height(46.dp), first = false, onClick) { ink -> Say(label, 20, color = ink, bold = true, lines = 1) }
                 wide(if (side == Keys.large) "abc" else "ABC") { side = if (side == Keys.large) Keys.small else Keys.large }
                 wide(if (side == Keys.signs) "abc" else "!#$") { side = if (side == Keys.signs) Keys.small else Keys.signs }
-                wide("فاصله") { text += ' ' }
-                wide("پاک کن") { text = text.dropLast(1) }
-                wide(if (naming) "بعدی" else "وصل کن", ::go)
+                wide(tx("فاصله", "Space")) { text += ' ' }
+                wide(tx("پاک کن", "Delete")) { text = text.dropLast(1) }
+                wide(if (naming) tx("بعدی", "Next") else tx("وصل کن", "Connect"), ::go)
             }
         }
     }

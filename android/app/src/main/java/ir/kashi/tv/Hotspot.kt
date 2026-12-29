@@ -32,7 +32,7 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
     enum class Step { OFF, LOOKING, PERMISSION, LOCATION, OWN, WAITING, PHONE, JOINING, DONE, FAILED }
 
     /** What the TV shows. [net]: the one to join, to make, or that the box goes to; [url] and [code]: the page. [settings]: only the TV's own settings help. */
-    class Now(val step: Step, val said: String? = null, val net: Net? = null, val url: String = "", val code: String = "", val settings: Boolean = false)
+    class Now(val step: Step, val said: Words? = null, val net: Net? = null, val url: String = "", val code: String = "", val settings: Boolean = false)
 
     val now = MutableStateFlow(Now(Step.OFF))
     /** The Wi-Fi screen is on the TV. */
@@ -66,7 +66,7 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
     }
 
     @Synchronized fun stop() { turn++; now.value = Now(Step.OFF) }
-    @Synchronized fun fail(said: String) { turn++; now.value = Now(Step.FAILED, said) }
+    @Synchronized fun fail(said: Words) { turn++; now.value = Now(Step.FAILED, said) }
     /** Waits until its net is down: before that the box may see no other. */
     fun settle() { worker.submit { }.get() }
     @Synchronized private fun show(me: Int, n: Now) { if (me == turn) now.value = n }
@@ -76,7 +76,7 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
         fun on() = me == turn && SystemClock.elapsedRealtime() < end
         val door = Door()
         val page = DoorPage(door)
-        var said: String? = null
+        var said: Words? = null
         lost = false
         try {
             if (!phone) allow()?.let { return show(me, Now(it)) }
@@ -104,8 +104,8 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
                 Thread.sleep(2_000)                             // the phone is to have its answer first
                 show(me, Now(Step.JOINING, net = Net(got.ssid, "")))
                 unmake()
-                said = wifi.join(got.ssid, got.pass, 90) ?: return show(me, Now(Step.DONE, net = Net(got.ssid, "")))
-                said = "«\u2068${got.ssid}\u2069»: $said"
+                val no = wifi.join(got.ssid, got.pass, 90) ?: return show(me, Now(Step.DONE, net = Net(got.ssid, "")))
+                said = Words("«\u2068${got.ssid}\u2069»: ${no.fa}", "“\u2068${got.ssid}\u2069”: ${no.en}")
             }
             // the time is over
             if (me == turn) open.value = false
@@ -117,9 +117,9 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
     }
 
     /** Nothing a phone gives would help. */
-    private fun inTheWay(a: JSONObject): String? = when {
-        a.getString("can").isEmpty() -> "این باکس نمی‌گذارد کاشی وای‌فایش را تنظیم کند. در تنظیمات خود تلویزیون وصلش کن."
-        !a.getBoolean("on") -> "وای‌فای این باکس خاموش است. از تنظیمات خود تلویزیون روشنش کن."
+    private fun inTheWay(a: JSONObject): Words? = when {
+        a.getString("can").isEmpty() -> Words("این باکس نمی‌گذارد کاشی وای‌فایش را تنظیم کند. در تنظیمات خود تلویزیون وصلش کن.", "This box doesn't let Kashi set its Wi-Fi. Connect it in the TV's own settings.")
+        !a.getBoolean("on") -> Words("وای‌فای این باکس خاموش است. از تنظیمات خود تلویزیون روشنش کن.", "The box's Wi-Fi is off. Turn it on in the TV's own settings.")
         else -> null
     }
 
@@ -135,7 +135,7 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
             if (name != null) {
                 val no = wifi.join(name, asked.pass, 60, keep = false) ?: return true
                 // it is there to be seen, so its password is another one
-                if (a.getString("can") == "list") show(me, Now(Step.WAITING, "هات‌اسپات گوشی را دیدم، ولی وصل نشد. رمزش باید همین باشد. ($no)", asked))
+                if (a.getString("can") == "list") show(me, Now(Step.WAITING, Words("هات‌اسپات گوشی را دیدم، ولی وصل نشد. رمزش باید همین باشد. (${no.fa})", "I saw the phone's hotspot, but it did not connect. Its password must be this one. (${no.en})"), asked))
             }
             if (on()) Thread.sleep(2_000)
             a = wifi.json()
@@ -252,7 +252,7 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
         private const val TAG = "Hotspot"
         const val PORT = 8767
         private const val TEN_MINUTES = 600_000L
-        private const val NO_NET = "این باکس نتوانست وای‌فای موقت بسازد. با هات‌اسپات گوشی امتحان کن."
+        private val NO_NET = Words("این باکس نتوانست وای‌فای موقت بسازد. با هات‌اسپات گوشی امتحان کن.", "This box couldn't make a temporary Wi-Fi. Try with the phone's hotspot.")
 
         /** As the cameras of iPhones and Androids read a net. */
         internal fun qrText(n: Net): String = "WIFI:T:WPA;S:${escaped(n.ssid)};P:${escaped(n.pass)};;"
@@ -275,25 +275,25 @@ internal class Door {
     /** Another number: the box was away in between and is back, with something [said]. */
     private var round = 0
     private var nets = JSONArray()
-    private var said = ""
+    private var said: Words? = null
 
-    @Synchronized fun open(nets: JSONArray, said: String?) { this.nets = nets; this.said = said ?: ""; got = null; round++ }
+    @Synchronized fun open(nets: JSONArray, said: Words?) { this.nets = nets; this.said = said; got = null; round++ }
 
     @Synchronized fun answer(path: String, o: JSONObject): JSONObject {
         val given = WifiNets.digits(o.optString("code")).filterNot { it == ' ' }
         if (given != code) {
             // as in Pairing: guessing never closes in on it
             if (given.isNotEmpty() && ++misses >= Pairing.MAX_MISSES) { misses = 0; code = fresh() }
-            return no("کد درست نیست. کد روی تلویزیون را نگاه کن.").put("code", true)
+            return no(tx("کد درست نیست. کد روی تلویزیون را نگاه کن.", "That code is not right. Look at the code on the TV.")).put("code", true)
         }
-        if (path != "/join") return JSONObject().put("round", round).put("nets", nets).put("said", said)
+        if (path != "/join") return JSONObject().put("round", round).put("nets", nets).put("said", said?.toString() ?: "")
         val ssid = o.optString("ssid"); val pass = o.optString("pass")
         val net = nets.objects().firstOrNull { it.optString("ssid") == ssid }
         return when {
-            !WifiNets.fits(ssid, pass) -> no("این اسم یا رمز برای وای‌فای درست نیست")
-            pass.isNotEmpty() && pass.length !in 8..63 -> no("رمز وای‌فای باید ۸ تا ۶۳ حرف باشد")
-            pass.isEmpty() && net != null && net.optBoolean("lock") && !net.optBoolean("known") -> no("رمز این وای‌فای را هم بنویس")
-            got != null -> no("تلویزیون دارد وصل می‌شود. روی خودش را نگاه کن.")
+            !WifiNets.fits(ssid, pass) -> no(tx("این اسم یا رمز برای وای‌فای درست نیست", "This name or password can't be a Wi-Fi's"))
+            pass.isNotEmpty() && pass.length !in 8..63 -> no(tx("رمز وای‌فای باید ۸ تا ۶۳ حرف باشد", "A Wi-Fi password has 8 to 63 characters"))
+            pass.isEmpty() && net != null && net.optBoolean("lock") && !net.optBoolean("known") -> no(tx("رمز این وای‌فای را هم بنویس", "Enter this Wi-Fi's password too"))
+            got != null -> no(tx("تلویزیون دارد وصل می‌شود. روی خودش را نگاه کن.", "The TV is connecting. Look at its screen."))
             else -> { got = Net(ssid, pass); JSONObject().put("ok", true).put("round", round) }
         }
     }
@@ -308,7 +308,7 @@ private class DoorPage(private val door: Door) : NanoHTTPD(Hotspot.PORT) {
 
     override fun serve(s: IHTTPSession): Response {
         if (!WebServer.isHome(s.remoteIpAddress)) return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "home network only")
-        if (s.method != Method.POST) return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", DOOR_PAGE).apply { addHeader("Cache-Control", "no-store") }
+        if (s.method != Method.POST) return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", doorPage()).apply { addHeader("Cache-Control", "no-store") }
         val size = s.headers["content-length"]?.toIntOrNull() ?: 0
         if (size !in 0..4096) return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "too large").apply { addHeader("Connection", "close") }
         val b = ByteArray(size)
@@ -319,9 +319,14 @@ private class DoorPage(private val door: Door) : NanoHTTPD(Hotspot.PORT) {
     }
 }
 
-/** For every phone there is, old ones too, and with nothing to fetch: there is no internet behind it. */
-internal const val DOOR_PAGE = """<!doctype html>
-<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>وای‌فای تلویزیون</title>
+/**
+ * For every phone there is, old ones too, and with nothing to fetch: there is no internet behind it. It speaks as the TV beside it
+ * does. In the script an English ’ is no ': that one ends the text.
+ */
+internal fun doorPage(): String {
+    val ltr = Tongue.english
+    return """<!doctype html>
+<html lang="${if (ltr) "en" else "fa"}" dir="${if (ltr) "ltr" else "rtl"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${tx("وای‌فای تلویزیون", "TV Wi-Fi")}</title>
 <style>
 body { margin: 0 auto; max-width: 30em; padding: 20px 16px 40px; background: #251c35; color: #fff1d7; font: 18px/1.7 -apple-system, Roboto, sans-serif; }
 h1 { font-size: 25px; margin: 0 0 8px; }
@@ -329,21 +334,21 @@ h1 { font-size: 25px; margin: 0 0 8px; }
 #said { min-height: 1.7em; margin: 0 0 12px; color: #ffbf66; font-weight: bold; }
 label { display: block; margin: 14px 0; }
 input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 13px; border: 2px solid #6d5670; border-radius: 13px; background: #fff; color: #15201f; font: 20px/1.4 ui-monospace, Menlo, monospace; }
-button { display: block; width: 100%; margin: 9px 0; padding: 14px 16px; border: 2px solid transparent; border-radius: 14px; background: #452e47; color: inherit; font: inherit; text-align: right; }
+button { display: block; width: 100%; margin: 9px 0; padding: 14px 16px; border: 2px solid transparent; border-radius: 14px; background: #452e47; color: inherit; font: inherit; text-align: ${if (ltr) "left" else "right"}; }
 button.on { border-color: #ffbf66; }
 #go { background: #ffbf66; color: #291d33; font-weight: bold; text-align: center; font-size: 21px; }
-small { float: left; opacity: .75; }
+small { float: ${if (ltr) "right" else "left"}; opacity: .75; }
 </style></head><body>
-<h1>وای‌فای خانه را به تلویزیون بده</h1>
+<h1>${tx("وای‌فای خانه را به تلویزیون بده", "Give the TV your home Wi-Fi")}</h1>
 <p id="said" role="status"></p>
 <form id="form">
-<label id="codeBox" hidden>کد روی تلویزیون<input id="code" dir="ltr" inputmode="numeric" autocomplete="off"></label>
+<label id="codeBox" hidden>${tx("کد روی تلویزیون", "The code on the TV")}<input id="code" dir="ltr" inputmode="numeric" autocomplete="off"></label>
 <div id="rest" hidden>
 <div id="nets"></div>
-<label id="nameBox" hidden>اسم وای‌فای، درست همان‌طور که هست<input id="name" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-<label id="passBox" hidden>رمز این وای‌فای<input id="pass" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+<label id="nameBox" hidden>${tx("اسم وای‌فای، درست همان‌طور که هست", "Wi-Fi name, exactly as it is")}<input id="name" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+<label id="passBox" hidden>${tx("رمز این وای‌فای", "Password of this Wi-Fi")}<input id="pass" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
 </div>
-<button id="go">ادامه</button>
+<button id="go">${tx("ادامه", "Continue")}</button>
 </form>
 <script>
 var by = function (id) { return document.getElementById(id); }, code = location.hash.slice(1), round = 0, net = null, tries = 0;
@@ -352,15 +357,15 @@ function ask(path, o) {
   o.code = code;
   return fetch(path, { method: 'POST', body: JSON.stringify(o) }).then(function (r) { return r.json(); });
 }
-function wantCode(why) { code = ''; by('codeBox').hidden = false; by('rest').hidden = true; by('go').hidden = false; by('go').textContent = 'ادامه'; say(why || 'کد روی تلویزیون را بنویس.'); by('code').focus(); }
+function wantCode(why) { code = ''; by('codeBox').hidden = false; by('rest').hidden = true; by('go').hidden = false; by('go').textContent = '${tx("ادامه", "Continue")}'; say(why || '${tx("کد روی تلویزیون را بنویس.", "Enter the code on the TV.")}'); by('code').focus(); }
 function pick(n, b) {
   net = n;
   var all = by('nets').children;
   for (var i = 0; i < all.length; i++) all[i].className = all[i] === b ? 'on' : '';
   by('nameBox').hidden = !!n.ssid;
   by('passBox').hidden = !!n.ssid && !n.lock;
-  by('pass').value = ''; by('pass').placeholder = n.known ? 'خالی: همان که تلویزیون دارد' : '';
-  by('go').hidden = false; by('go').textContent = 'وصل کن';
+  by('pass').value = ''; by('pass').placeholder = n.known ? '${tx("خالی: همان که تلویزیون دارد", "Empty: the one the TV has")}' : '';
+  by('go').hidden = false; by('go').textContent = '${tx("وصل کن", "Connect")}';
   if (n.ssid && n.lock && !n.known) by('pass').focus();
 }
 function draw(a) {
@@ -368,18 +373,18 @@ function draw(a) {
   by('nets').textContent = ''; by('nameBox').hidden = by('passBox').hidden = true;
   a.nets.concat([{ ssid: '' }]).forEach(function (n) {
     var b = document.createElement('button'), s = document.createElement('small'), t = document.createElement('bdi');
-    b.type = 'button'; t.textContent = n.ssid || 'یکی دیگر، اسمش را می‌نویسم…';
-    s.textContent = !n.ssid ? '' : n.known ? 'رمزش را دارم' : n.lock ? '' : 'بی‌رمز';
+    b.type = 'button'; t.textContent = n.ssid || '${tx("یکی دیگر، اسمش را می‌نویسم…", "Another one, I’ll type its name…")}';
+    s.textContent = !n.ssid ? '' : n.known ? '${tx("رمزش را دارم", "Password saved")}' : n.lock ? '' : '${tx("بی‌رمز", "No password")}';
     b.appendChild(t); b.appendChild(s); b.onclick = function () { pick(n, b); };
     by('nets').appendChild(b);
     if (!n.ssid && !a.nets.length) pick(n, b);
   });
-  say(a.said || 'وای‌فای خانه کدام است؟');
+  say(a.said || '${tx("وای‌فای خانه کدام است؟", "Which one is your home Wi-Fi?")}');
 }
 function look() {
   if (!code) return wantCode();
-  say('یک لحظه…');
-  ask('/look', {}).then(function (a) { if (a.error) wantCode(a.error); else draw(a); }, function () { say('تلویزیون جواب نداد. گوشی هنوز به وای‌فای تلویزیون وصل است؟'); by('go').hidden = false; by('go').textContent = 'دوباره'; });
+  say('${tx("یک لحظه…", "One moment…")}');
+  ask('/look', {}).then(function (a) { if (a.error) wantCode(a.error); else draw(a); }, function () { say('${tx("تلویزیون جواب نداد. گوشی هنوز به وای‌فای تلویزیون وصل است؟", "The TV didn’t answer. Is the phone still on the TV’s Wi-Fi?")}'); by('go').hidden = false; by('go').textContent = '${tx("دوباره", "Try again")}'; });
 }
 /* the box went to the home's net: where it can, it comes back to say that it was the wrong password */
 function wait() {
@@ -392,15 +397,16 @@ by('form').onsubmit = function (e) {
   if (!net) return look();
   var ssid = net.ssid || by('name').value.trim(), pass = by('passBox').hidden ? '' : by('pass').value;
   if (!ssid) return by('name').focus();
-  if (net.ssid && net.lock && !net.known && !pass) { say('رمز را هم بنویس.'); return by('pass').focus(); }
-  by('go').hidden = true; say('یک لحظه…');
+  if (net.ssid && net.lock && !net.known && !pass) { say('${tx("رمز را هم بنویس.", "Enter the password too.")}'); return by('pass').focus(); }
+  by('go').hidden = true; say('${tx("یک لحظه…", "One moment…")}');
   ask('/join', { ssid: ssid, pass: pass }).then(function (a) {
     if (a.error) { by('go').hidden = false; if (a.code) return wantCode(a.error); return say(a.error); }
     by('rest').hidden = true; tries = 0; wait();
-    say('رسید. حالا تلویزیون را نگاه کن: دارد وصل می‌شود. اگر رمز درست نبود، مربع‌های تازه‌ی روی تلویزیون را دوباره بگیر.');
-  }, function () { by('go').hidden = false; say('تلویزیون جواب نداد. یک بار دیگر بزن.'); });
+    say('${tx("رسید. حالا تلویزیون را نگاه کن: دارد وصل می‌شود. اگر رمز درست نبود، مربع‌های تازه‌ی روی تلویزیون را دوباره بگیر.", "Got it. Now look at the TV: it is connecting. If the password was wrong, scan the new squares on the TV again.")}');
+  }, function () { by('go').hidden = false; say('${tx("تلویزیون جواب نداد. یک بار دیگر بزن.", "The TV didn’t answer. Try once more.")}'); });
 };
 /* its square was scanned again, with another code */
 onhashchange = function () { location.reload(); };
 look();
 </script></body></html>"""
+}

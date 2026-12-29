@@ -18,7 +18,7 @@ class Incoming private constructor(private val root: File, val key: String, val 
     @Synchronized fun piece(at: Long, b: ByteArray) {
         if (!whole && file.length() < got) got = Films.sure(file)   // a flash that was out for a moment
         if (at != got || b.isEmpty() || whole) return
-        if (at + b.size > size) throw No("این فایل عوض شده. دوباره از اول بفرست.")
+        if (at + b.size > size) throw No(tx("این فایل عوض شده. دوباره از اول بفرست.", "This file has changed. Send it again from the start."))
         RandomAccessFile(file, "rw").use { it.seek(at); it.write(b); if (at + b.size == size) it.fd.sync() }
         if (at + b.size == size) arrive()
         got += b.size
