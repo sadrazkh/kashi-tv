@@ -122,7 +122,7 @@ window.way = new class {
   /** The open TV as it is to be looked for now by this [way], and whether that is as the one it is to become. */
   #as(way) { const b = this.box, n = b.next && this.#looked[way]++ % 2; return [n ? { ...b, ...b.next } : b, !!n]; }
 
-  /** What a new TV is called, until it is given a name. Kept in Persian on every phone, and said in the phone's own language by called() of shell.js: that must not be the name of another one either. */
+  /** What a new TV is called, until it is given a name. Kept in Persian on every phone, and said in the phone's own language by tvCalled() of shell.js: that must not be the name of another one either. */
   #name() {
     const names = this.tvs.map((b) => b.name); if (!names.length) return 'تلویزیون';                // fa
     let n = names.length + 1; const name = () => 'تلویزیون ' + n.toLocaleString('fa-IR');      // fa
