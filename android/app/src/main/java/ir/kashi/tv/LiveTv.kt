@@ -38,7 +38,7 @@ class LiveTv(private val ctx: Context, private val open: () -> String?) : Live {
 
     override fun act(what: String): String? {
         if (what in OPENING) opened()?.let { return it }
-        else if (!runs()) return if (what == "stop") null else "شبکه‌ای روی تلویزیون روشن نیست"
+        else if (!runs()) return if (what == "stop") null else tx("شبکه‌ای روی تلویزیون روشن نیست", "No channel is on")
         return error(ask("do", JSONObject().put("what", what), 20))
     }
 
@@ -47,6 +47,9 @@ class LiveTv(private val ctx: Context, private val open: () -> String?) : Live {
     /** The end of the writing in it. False: it is not in front, or nobody writes there. */
     fun enter(): Boolean = runs() && ask("enter", seconds = 5, again = false).optBoolean("done")
 
+    /** Kashi's own language for its screens on the TV. False: it could not be told. */
+    fun speak(language: String): Boolean = ask("language", JSONObject().put("language", language)).optBoolean("done")
+
     private fun opened(): String? = if (runs() && ask("front", seconds = 5, again = false).optBoolean("front")) null else open()
 
     private fun runs() = ctx.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.processName == "${ctx.packageName}:live" }
@@ -54,11 +57,12 @@ class LiveTv(private val ctx: Context, private val open: () -> String?) : Live {
     private fun error(o: JSONObject): String? = o.optString("error").ifEmpty { null }
 
     private fun ask(what: String, o: JSONObject = JSONObject(), seconds: Long = 10, again: Boolean = true): JSONObject =
-        call(what, o, seconds, lines, again)?.getString(Phone.JSON)?.let { JSONObject(it) } ?: JSONObject().put("error", "کاشی لایو الان جواب نمی‌دهد. کمی بعد دوباره بزن.")
+        call(what, o, seconds, lines, again)?.getString(Phone.JSON)?.let { JSONObject(it) } ?: JSONObject().put("error", tx("کاشی لایو الان جواب نمی‌دهد. کمی بعد دوباره بزن.", "Kashi Live isn't answering right now. Try again in a moment."))
 
     /** Null: no answer in that time. [again]: once more where the process went down over it, which starts it anew. */
     private fun call(what: String, o: JSONObject, seconds: Long, lines: Semaphore, again: Boolean = true): Bundle? {
         if (!lines.tryAcquire(3, TimeUnit.SECONDS)) return null
+        o.put("lang", Tongue.now ?: Tongue.tv.value)                // it answers in the language it is asked in
         val task = FutureTask(Callable { try { once(what, o) ?: if (again) once(what, o) else null } finally { lines.release() } })
         thread(name = "live") { task.run() }
         return try { task.get(seconds, TimeUnit.SECONDS) }

@@ -113,10 +113,20 @@ class WifiTest {
         assertEquals("a wrong one", d.got?.pass)
         assertTrue("the box is on its way", ask(d, "/join", d.code, "cafe").has("error")); assertEquals("home", d.got?.ssid)
         val round = ask(d, "/look", d.code).getInt("round")
-        d.open(JSONArray(), "رمز درست نبود"); assertNull(d.got)
+        d.open(JSONArray(), Words("رمز درست نبود", "The password was wrong")); assertNull(d.got)
         val a = ask(d, "/look", d.code)
         assertTrue(a.getInt("round") > round); assertEquals("رمز درست نبود", a.getString("said")); assertFalse("$a".contains("a wrong one"))
         assertTrue("one that was not seen", ask(d, "/join", d.code, "hidden").getBoolean("ok"))
+    }
+
+    @Test fun itsPageSpeaksAsTheTvDoes() {
+        val fa = doorPage(); val en = Tongue.speaking(Tongue.EN) { doorPage() }
+        assertTrue(fa.contains("<html lang=\"fa\" dir=\"rtl\">")); assertTrue(en.contains("<html lang=\"en\" dir=\"ltr\">"))
+        assertEquals("", en.filter { it in '\u0600'..'\u06ff' }); assertEquals(fa.lines().size, en.lines().size)
+        // a ' in a sentence would end the script's text there
+        for (l in en.lines().filter { !it.startsWith("/*") }) assertEquals(l, 0, l.count { it == '\'' } % 2)
+        val d = door(); d.open(JSONArray(), Words("رمز درست نبود", "The password was wrong"))
+        Tongue.speaking(Tongue.EN) { assertEquals("The password was wrong", ask(d, "/look", d.code).getString("said")); assertEquals("", ask(d, "/look", "").getString("error").filter { it in '\u0600'..'\u06ff' }) }
     }
 
     @Test fun theKeyboardHasAllAPasswordMayBeMadeOf() {

@@ -24,7 +24,7 @@ import java.util.concurrent.FutureTask
 object Kashi {
     const val PORT = 8765
 
-    /** [ring]: with a sound, until it is seen. [reminder]: the one it is of. [at]: when it was made, by Kashi's clock. */
+    /** [from]: the phone; empty with a [reminder], which is the one it is of. [ring]: with a sound, until it is seen. [at]: when it was made, by Kashi's clock. */
     class Message(val from: String, val text: String, val ring: Boolean, val reminder: String? = null, val at: Long = 0) {
         /** It came over another app, which is gone back to after it. */
         @Volatile var over = false
@@ -65,7 +65,7 @@ object Kashi {
     }
 
     /** Why the question about the home screen led nowhere; null: it did not. */
-    val homeTrouble = MutableStateFlow<String?>(null)
+    val homeTrouble = MutableStateFlow<Words?>(null)
 
     /** Back to the tiles, from whatever of ours is on the screen. */
     fun toTiles(parts: Parts) = onMain {
@@ -96,6 +96,21 @@ object Kashi {
             require(language in Tongue.ALL)
             prefs.edit().putString("lang", language).commit()
             Tongue.tv.value = language
+            passOn()
+        }
+
+        private val telling = Executors.newSingleThreadExecutor()
+        /**
+         * The live TV and the VPN keep a language of their own. They are told when Kashi's is another than they were told last, and at no
+         * other time: so what somebody chose in their own settings stays, and after a start all agree where the last word did not get there.
+         */
+        fun passOn() = telling.execute {
+            try {
+                val language = Tongue.tv.value
+                if (language == prefs.getString("langTold", Tongue.FA)) return@execute
+                box.servers.speak(language)
+                if (box.live.speak(language)) prefs.edit().putString("langTold", language).apply()
+            } catch (e: Exception) { Log.w("Kashi", "language", e) }
         }
 
         /** The VPN is to be up — kept, so it comes back by itself after a power cut. */
@@ -187,7 +202,7 @@ object Kashi {
     }
 
     fun of(ctx: Context): Parts = made ?: synchronized(this) {
-        made ?: Parts(ctx.applicationContext).also { made = it; it.loadTiles(); it.followApps(ctx.applicationContext) }
+        made ?: Parts(ctx.applicationContext).also { made = it; it.loadTiles(); it.followApps(ctx.applicationContext); it.passOn() }
     }
 
     /** IRNetFree's store is read and written on the main thread only. */

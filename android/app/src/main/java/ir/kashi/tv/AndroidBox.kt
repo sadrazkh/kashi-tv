@@ -68,7 +68,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
                 .put("all", JSONArray(Link.homeAddresses())))
             .put("clock", parts.clock.json())
             .put("wifi", JSONObject().put("wired", parts.wifi.wired()))
-            .put("install", installer.said.value)
+            .put("install", installer.said.value?.toString() ?: "")
             .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up).put("version", if (parts.place != null && parts.away.up) parts.away.version else ""))
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
             .put("start", wish.name.lowercase())                    // what is missing for Kashi to be there after a start
@@ -208,7 +208,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun apps(): JSONArray {
         val s = Kashi.onMain { Store.get(ctx).settings }
         return JSONArray((Kashi.apps.value ?: launchable()).map { (pkg, label) ->
-            JSONObject().put("pkg", pkg).put("label", label).put("bypass", Bypass.has(s.perAppMode, s.perApps, pkg))
+            JSONObject().put("pkg", pkg).put("label", Tile.appName(pkg, label)).put("bypass", Bypass.has(s.perAppMode, s.perApps, pkg))
         })
     }
 
@@ -221,18 +221,18 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     override fun openApp(pkg: String): String? {
-        if (pkg == LiveWay.PKG) return start(Intent(ctx, ir.kashi.live.MainActivity::class.java))
-        val i = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg) ?: return "این برنامه روی تلویزیون نصب نیست"
-        return start(i)
+        if (pkg == LiveWay.PKG) return start(Intent(ctx, ir.kashi.live.MainActivity::class.java))?.toString()
+        val i = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg) ?: return tx("این برنامه روی تلویزیون نصب نیست", "This app is not on the TV")
+        return start(i)?.toString()
     }
 
     override fun openLink(url: String): String? {
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         if (Links.isYoutube(url)) {
             val app = YOUTUBE.map { Intent(view).setPackage(it) }.firstOrNull { it.resolveActivity(pm) != null }
-            if (app != null) return start(app)
+            if (app != null) return start(app)?.toString()
         }
-        return start(view)
+        return start(view)?.toString()
     }
 
     fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); Tile.FILMS -> parts.cinema.showFilms(); else -> openApp(t.target) }
@@ -259,7 +259,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
      * Android's own "which home?", and where it does not ask that, the page of its settings. The question comes only while
      * none is chosen for always, and it forgets that one when there is a home screen it has not seen before.
      */
-    fun chooseHome(by: Context): String? {
+    fun chooseHome(by: Context): Words? {
         if (isHome()) return null
         if (home() != ASKS && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val oneMore = ComponentName(ctx, "ir.kashi.tv.OneMoreHome")
@@ -272,11 +272,11 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     /** One of the TV's own pages. [no]: what is said where it has none. */
-    private fun toPage(page: Intent, by: Context? = null, no: String = NO_PAGE): String? =
+    private fun toPage(page: Intent, by: Context? = null, no: Words = NO_PAGE): Words? =
         if (pm.resolveActivity(page, 0)?.activityInfo?.name?.let { Access.empty(it) } == true) no else start(page, by)?.let { if (it == NOT_ALLOWED) it else no }
 
     /** The page where one app is let over another. Not every TV has it. */
-    fun askOver(by: Context? = null): String? {
+    fun askOver(by: Context? = null): Words? {
         val page = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
         return start(Intent(page).setData(Uri.parse("package:${ctx.packageName}")), by)?.let { start(page, by) }?.let { if (it == NOT_ALLOWED) it else NO_PAGE }
     }
@@ -298,8 +298,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     /** Out to the box's own home screen. Kashi comes back when it is opened, when a phone presses Home, and with the next start of the box. */
-    fun leave(by: Context? = null): String? {
-        val there = otherHome() ?: return "این باکس صفحه‌ی خانه‌ی دیگری ندارد. از «تنظیمات تلویزیون» برو."
+    fun leave(by: Context? = null): Words? {
+        val there = otherHome() ?: return Words("این باکس صفحه‌ی خانه‌ی دیگری ندارد. از «تنظیمات تلویزیون» برو.", "This box has no other home screen. Go through “TV settings”.")
         Kashi.left = true
         parts.starts.answer()                                   // nor asked whether it is to be the home screen
         return start(Intent(HOME).setComponent(there), by)?.also { Kashi.left = false }
@@ -322,8 +322,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private fun stays(): Boolean = HomeActivity.live != null && run { Thread.sleep(600); HomeActivity.live != null }
 
     /** The same for what is to be seen on it. Null: it is there. */
-    fun toFront(once: Boolean = false): String? = if (goHome(sure = true, once)) null else NOT_ALLOWED
-    fun view(i: Intent): String? = start(i)
+    fun toFront(once: Boolean = false): String? = if (goHome(sure = true, once)) null else NOT_ALLOWED.toString()
+    fun view(i: Intent): String? = start(i)?.toString()
 
     private fun shows(): Boolean {
         repeat(20) { if (HomeActivity.live != null) return true; Thread.sleep(200) }
@@ -341,14 +341,14 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private fun byShell(): Boolean = Looper.myLooper() != Looper.getMainLooper() &&
         parts.shell.output("am start -n ${ctx.packageName}/.HomeActivity --es ${HomeActivity.BY} adb", 5) != null && shows()
 
-    private fun start(i: Intent, by: Context? = null): String? {
+    private fun start(i: Intent, by: Context? = null): Words? {
         val from = by ?: starter() ?: (if (byShell()) HomeActivity.live else null) ?: return NOT_ALLOWED
         return try {
             RemoteKeys.opened = SystemClock.elapsedRealtime()
             from.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             if (i.component?.className != HomeActivity::class.java.name) Kashi.used = true
             null
-        } catch (e: Exception) { "برنامه‌ای برای باز کردن این پیدا نشد" }
+        } catch (e: Exception) { Words("برنامه‌ای برای باز کردن این پیدا نشد", "No app was found that opens this") }
     }
 
     // ---- VPN (IRNetFree)
@@ -360,17 +360,17 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             parts.vpnWanted = false; servers.stop()
             return Kashi.onMain { XrayVpnService.disconnect(ctx) }?.let { Discreet.text(it) }
         }
-        if (!hasConfig()) return "هنوز کانفیگی اضافه نشده"
+        if (!hasConfig()) return tx("هنوز کانفیگی اضافه نشده", "No config has been added yet")
         parts.vpnWanted = true
         if (VpnService.prepare(ctx) != null) {
-            return askConsent() ?: CONSENT
+            return (askConsent() ?: CONSENT).toString()
         }
         val state = VpnState.state.value                // the word of this moment: the keeper goes on from here
         if (state == ConnState.CONNECTED || state == ConnState.CONNECTING) return null
         return connect()
     }
 
-    fun askConsent(): String? = start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_VPN, true))
+    fun askConsent(): Words? = start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_VPN, true))
 
     override fun vpnUp(seconds: Int): Boolean {
         repeat(seconds * 2) { if (VpnState.state.value == ConnState.CONNECTED) return true; Thread.sleep(500) }
@@ -379,8 +379,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     fun connect(): String? = Kashi.onMain {
         // with this Android takes Kashi for the one whose VPN is to come, and ends another's
-        if (VpnService.prepare(ctx) != null) return@onMain "اندروید هنوز اجازه‌ی وی‌پی‌ان را نداده"
-        try { XrayVpnService.connect(ctx, Store.get(ctx)); null } catch (e: Exception) { Discreet.text(e.message.orEmpty()).ifEmpty { "وصل نشد" } }
+        if (VpnService.prepare(ctx) != null) return@onMain tx("اندروید هنوز اجازه‌ی وی‌پی‌ان را نداده", "Android has not allowed the VPN yet")
+        try { XrayVpnService.connect(ctx, Store.get(ctx)); null } catch (e: Exception) { Discreet.text(e.message.orEmpty()).ifEmpty { tx("وصل نشد", "It did not connect") } }
     }
 
     /** IRNetFree's own import: it shows what the link holds on the TV and asks there before it adds anything. */
@@ -437,7 +437,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         return null
     }
 
-    private fun message(r: Reminders.Reminder) = Kashi.Message("یادآور", r.text, ring = true, r.id, parts.clock.ms())
+    private fun message(r: Reminders.Reminder) = Kashi.Message("", r.text, ring = true, r.id, parts.clock.ms())
 
     /** Over whatever is on the TV, this moment. What cannot come there is not left lying, to appear hours later unasked. */
     @Synchronized private fun say(m: Kashi.Message): String? {
@@ -446,8 +446,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         Kashi.message.value = m
         if (!goHome(sure = true)) {
             Kashi.message.compareAndSet(m, before)
-            return if (power.isInteractive) "روی تلویزیون نیامد. در گوشی «بیشتر» و بعد «دسترسی‌ها» را ببین، یا با کنترل تلویزیون برو به خانه."
-            else "تلویزیون خاموش است. روشن که شد دوباره بفرست."
+            return if (power.isInteractive) tx("روی تلویزیون نیامد. در گوشی «بیشتر» و بعد «دسترسی‌ها» را ببین، یا با کنترل تلویزیون برو به خانه.", "It did not come up on the TV. On the phone look at “More”, then “Permissions”, or go Home with the TV's remote.")
+            else tx("تلویزیون خاموش است. روشن که شد دوباره بفرست.", "The TV is off. Send it again once it is on.")
         }
         if (before?.reminder != null && before.reminder != m.reminder) waiting = before
         else if (waiting?.reminder == m.reminder) waiting = null
@@ -514,27 +514,31 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     override fun wifi(): JSONObject = parts.wifi.json()
-    override fun joinWifi(ssid: String, pass: String): String? = parts.wifi.join(ssid, pass)
+    override fun joinWifi(ssid: String, pass: String): String? = parts.wifi.join(ssid, pass)?.toString()
     override fun laterWifi(ssid: String, pass: String): String? = parts.wifi.later(ssid, pass)
     override fun forgetWifi(ssid: String): String? = parts.wifi.forget(ssid)
 
     override fun setup(what: String): String? = when (what) {
+        "auto" -> parts.shell.connect(setUp = true)
+        "files" -> askForFiles()
+        else -> page(what)
+    }?.toString()
+
+    private fun page(what: String): Words? = when (what) {
         "keys", "now", "install" -> toPage(parts.access.page(what))
         // these two come before the automatic set-up, which cannot help here
-        "dev" -> toPage(parts.access.page(what), no = "این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «درباره» (About)، و روی «Build» هفت بار بزن.")
-        "usb" -> toPage(parts.access.page(what), no = "این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «Developer options».")
+        "dev" -> toPage(parts.access.page(what), no = Words("این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «درباره» (About)، و روی «Build» هفت بار بزن.", "This TV doesn't open that page. With the remote go to “Settings”, then “About”, and press “Build” seven times."))
+        "usb" -> toPage(parts.access.page(what), no = Words("این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «Developer options».", "This TV doesn't open that page. With the remote go to “Settings”, then “Developer options”."))
         "home" -> if (wish() == HomeKeeper.Wish.OVER) askOver() else start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_HOME, true))
         "over" -> askOver()
         "vpn" -> if (!Access.vpn(ctx) && hasConfig()) askConsent() else start(vpnScreen())
-        "auto" -> parts.shell.connect(setUp = true)
         "settings" -> start(Intent(Settings.ACTION_SETTINGS))
         "wifi" -> start(Intent(Settings.ACTION_WIFI_SETTINGS))
         "clock" -> start(Intent(Settings.ACTION_DATE_SETTINGS))
-        "files" -> askForFiles()
         "leave" -> leave()
         // Android asks on the TV before it does so
         "remove" -> start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ctx.packageName}")))
-        else -> "این تنظیم را نمی‌شناسم"
+        else -> Words("این تنظیم را نمی‌شناسم", "I don't know this setting")
     }
 
     override val films: Shelf get() = parts.cinema
@@ -549,11 +553,11 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun access(): JSONObject = parts.access.json()
 
     /** As the TV's list of apps has it. */
-    private fun nameOf(pkg: String): String = if (pkg == ctx.packageName) ctx.getString(R.string.app_name)
-        else Kashi.apps.value?.firstOrNull { it.first == pkg }?.second ?: runCatching { pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString() }.getOrDefault("یک برنامه‌ی دیگر")
+    private fun nameOf(pkg: String): String = if (pkg == ctx.packageName) tx("کاشی", "Kashi")
+        else Kashi.apps.value?.firstOrNull { it.first == pkg }?.let { Tile.appName(pkg, it.second) } ?: runCatching { pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString() }.getOrDefault(tx("یک برنامه‌ی دیگر", "Another app"))
 
     /** The files that are not Kashi's: by the box's own ADB, else asked for on the TV. */
-    private fun askForFiles(): String? {
+    private fun askForFiles(): Words? {
         if (parts.cinema.places.may() || (Looper.myLooper() != Looper.getMainLooper() && parts.cinema.places.allow())) return null
         if (Build.VERSION.SDK_INT < 30) return start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_FILES, true))
         val me = Uri.parse("package:${ctx.packageName}")
@@ -590,13 +594,13 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun addPhoto(jpeg: ByteArray): String? = parts.photos.add(jpeg)
     override fun removePhoto(name: String): Boolean = parts.photos.remove(name)
     override fun showPhotos(): String? {
-        if (parts.photos.list().isEmpty()) return "هنوز عکسی فرستاده نشده"
+        if (parts.photos.list().isEmpty()) return tx("هنوز عکسی فرستاده نشده", "No photos have been sent yet")
         Kashi.message.value = null
         Kashi.onMain { parts.cinema.run { player.close(); picture.value = null } }
         Kashi.slides.value = true
         if (goHome(sure = true)) return null
         Kashi.slides.value = false
-        return NOT_ALLOWED
+        return NOT_ALLOWED.toString()
     }
 
     override fun away(url: String, key: String): String? {
@@ -608,9 +612,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     companion object {
-        const val CONSENT = "روی تلویزیون یک بار «تأیید» را بزن"
-        private const val NOT_ALLOWED = "اول اجازه‌ی دکمه‌ها را روی تلویزیون بده، یا با کنترل برو به خانه"
-        private const val NO_PAGE = "این تلویزیون صفحه‌ای برای این کار ندارد. در گوشی، «بیشتر» و بعد «دسترسی‌ها»، «همه را بده» همین را درست می‌کند."
+        val CONSENT = Words("روی تلویزیون یک بار «تأیید» را بزن", "Press “OK” on the TV once")
+        private val NOT_ALLOWED = Words("اول اجازه‌ی دکمه‌ها را روی تلویزیون بده، یا با کنترل برو به خانه", "First allow the buttons on the TV, or go Home with the remote")
+        private val NO_PAGE = Words("این تلویزیون صفحه‌ای برای این کار ندارد. در گوشی، «بیشتر» و بعد «دسترسی‌ها»، «همه را بده» همین را درست می‌کند.", "This TV has no page for this. On the phone, “More”, then “Permissions”, “Allow all” does the same.")
         private val HOME = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         /** The package of Android's own question, which app to take. */
         private const val ASKS = "android"

@@ -70,7 +70,7 @@ class Pairing(
             _code.value = null
         }
         val token = hex(ByteArray(32).also(random::nextBytes))
-        list.add(Device(hex(ByteArray(4).also(random::nextBytes)), name.trim().take(30).ifEmpty { "گوشی" }, sha256(token), now()))
+        list.add(Device(hex(ByteArray(4).also(random::nextBytes)), name.trim().take(30).ifEmpty { tx("گوشی", "Phone") }, sha256(token), now()))
         write()
         return token
     }

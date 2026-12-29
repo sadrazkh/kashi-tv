@@ -123,7 +123,8 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
 
     private val sessions = ctx.getSystemService(MediaSessionManager::class.java)
     // these two wait for another app's process, and every phone asks every few seconds
-    private val liveNow = Kept(SystemClock::elapsedRealtime) { live.now() }
+    private val liveIn = Tongue.ALL.associateWith { language -> Kept(SystemClock::elapsedRealtime) { Tongue.speaking(language) { live.now() } } }
+    private val liveNow get() = liveIn.getValue(Tongue.now ?: Tongue.tv.value)
     private val front = Kept(SystemClock::elapsedRealtime) { RemoteKeys.live?.shown() }
 
     /** Null: nothing. Waits for nobody but Android itself. */
@@ -133,8 +134,8 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
 
     /** [pkg]: what the phone showed. A button that was pressed for one thing is not to hit another. */
     fun act(what: String, ms: Long, pkg: String): String? {
-        val on = on(wait = true) ?: return "الان چیزی روی تلویزیون پخش نمی‌شود"
-        return if (on.pkg == pkg) on.act(what, ms) else "الان چیز دیگری روی تلویزیون است. نگاهش کن و دوباره بزن."
+        val on = on(wait = true) ?: return tx("الان چیزی روی تلویزیون پخش نمی‌شود", "Nothing is playing on the TV right now")
+        return if (on.pkg == pkg) on.act(what, ms) else tx("الان چیز دیگری روی تلویزیون است. نگاهش کن و دوباره بزن.", "Something else is on the TV now. Take a look and press again.")
     }
 
     /** The play key. False: there is nothing here that it could be for. */
@@ -155,8 +156,8 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
             listOfNotNull("toggle".takeIf { !n.broken }, "seek".takeIf { n.length > 0 }, "next".takeIf { next })) { what, ms ->
             when (what) {
                 "toggle" -> { Kashi.onMain { p.toggle() }; null }
-                "next" -> cinema.next().let { if (it == null) "بعد از این فیلم دیگری نیست" else cinema.playFile(it) }
-                "prev" -> "قبل از این فیلم دیگری نیست"
+                "next" -> cinema.next().let { if (it == null) tx("بعد از این فیلم دیگری نیست", "There is no film after this one") else cinema.playFile(it) }
+                "prev" -> tx("قبل از این فیلم دیگری نیست", "There is no film before this one")
                 else -> cinema.player(what, ms)
             }
         }
@@ -177,7 +178,7 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
                 "toggle", "next", "prev" -> live.act(what)
                 "play" -> if (rests) live.act("toggle") else null
                 "pause" -> if (rests) null else live.act("toggle")
-                else -> "پخش زنده جلو و عقب نمی‌رود"
+                else -> tx("پخش زنده جلو و عقب نمی‌رود", "Live TV can't be moved forward or back")
             }.also { runCatching { liveNow.fresh() } }              // the phone looks right after it
         }
     }
@@ -242,5 +243,5 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         if (play) c.transportControls.play() else c.transportControls.pause()
     }
 
-    private companion object { const val NO = "این برنامه این کار را از گوشی قبول نمی‌کند" }
+    private companion object { val NO get() = tx("این برنامه این کار را از گوشی قبول نمی‌کند", "This app doesn't take that from a phone") }
 }

@@ -57,19 +57,19 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             if (first !is AdbShellPacket.StdOut) {
                 Log.w(TAG, "key shell: ${String(first.payload)}")
                 close()
-                return "اجازه‌ها داده شد، ولی این باکس جهت‌نمای ADB را قبول نکرد"
+                return tx("اجازه‌ها داده شد، ولی این باکس جهت‌نمای ADB را قبول نکرد", "The permissions were given, but this box did not take the arrow keys over ADB")
             }
             stream = s
             refused = 0; pressed = 0
             allowed.createNewFile()
             null
-        } catch (e: ConnectException) { "ADB این باکس روشن نیست. در تنظیمات تلویزیون «USB debugging» را روشن کن." }
+        } catch (e: ConnectException) { tx("ADB این باکس روشن نیست. در تنظیمات تلویزیون «USB debugging» را روشن کن.", "ADB is off on this box. Turn on USB debugging in the TV's settings.") }
         catch (e: Exception) {
             Log.w(TAG, "adb", e)
             close()
             // not kept with "Always": each try would put the question on the TV again
             if (!setUp && ++refused >= 3) allowed.delete()
-            "روی تلویزیون «Allow» را بزن (با تیک Always)، بعد اینجا دوباره امتحان کن"
+            tx("روی تلویزیون «Allow» را بزن (با تیک Always)، بعد اینجا دوباره امتحان کن", "Press Allow on the TV (with Always ticked), then try again here")
         }
     }
 

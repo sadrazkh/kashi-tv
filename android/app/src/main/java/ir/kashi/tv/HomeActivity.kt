@@ -29,6 +29,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,6 +61,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -84,6 +86,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
@@ -169,7 +172,7 @@ class HomeActivity : ComponentActivity() {
             inFront = true
             coming(intent); starts.came(way!!); way = null
             // with another one chosen the last time, Android opens the one pressed now for this once, and has "always" for it only when it asks again
-            if (choosing) { choosing = false; if (!box.isHome()) Kashi.homeTrouble.value = "یک قدم مانده: دوباره «بله» را بزن و این بار برای «کاشی»، «Always» یا «همیشه» را انتخاب کن." }
+            if (choosing) { choosing = false; if (!box.isHome()) Kashi.homeTrouble.value = Words("یک قدم مانده: دوباره «بله» را بزن و این بار برای «$APP_NAME»، «Always» یا «همیشه» را انتخاب کن.", "One step left: press “Yes” again and this time choose “Always” for “$APP_NAME” (Kashi).") }
         }
     }
     override fun onPause() { if (live === this) live = null; super.onPause() }
@@ -283,12 +286,15 @@ internal val TV_SHAPE = RoundedCornerShape(18.dp)
 /** Can be the one OK presses after a click with a mouse too, when Android takes the focus off everything that is only clickable. */
 internal fun Modifier.always() = focusProperties { canFocus = true }
 
-internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
+/** The digits as the TV's language writes them. */
+internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")  // fa
 
 @Composable internal fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalLook.current.header, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) =
     Text(text, modifier, color = color, fontSize = size.sp, maxLines = lines, overflow = TextOverflow.Ellipsis,
         style = TextStyle(fontFamily = VAZIR, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Medium,
-            lineHeight = (size * 1.5f).sp, textAlign = if (center) TextAlign.Center else TextAlign.Start))
+            // in English there are Persian names and messages still: each runs its own way, from the same side as the rest
+            textDirection = if (Tongue.english) TextDirection.ContentOrLtr else TextDirection.Unspecified,
+            lineHeight = (size * 1.5f).sp, textAlign = if (center) TextAlign.Center else if (Tongue.english) TextAlign.Left else TextAlign.Start))
 
 @Composable private fun Home(parts: Kashi.Parts, turn: Int) {
     val saved by Kashi.tiles.collectAsState()
@@ -428,7 +434,8 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
                 if (id != 1) assetBitmap("theme-$id.webp", true)?.let {
                     Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
                 }
-                Row(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 27.dp, end = 48.dp)
+                // the drawings leave the right half free, whichever way is written
+                Row(Modifier.align(AbsoluteAlignment.TopRight).padding(start = 48.dp, top = 27.dp, end = 48.dp)
                     .width(if (compact) 414.dp else 864.dp).height(if (id == 2 || id == 4 || id == 5) 98.dp else 64.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     if (info.isNotEmpty()) {
@@ -439,7 +446,7 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
                         if (id == 2 || compact) Clock(parts.clock, look.header, id)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(painterResource(R.drawable.ic_kashi), null, Modifier.size(if (compact) 34.dp else 43.dp))
-                            Say("کاشی", if (compact) 25 else 29, color = look.header, bold = true)
+                            Say(tx("کاشی", "Kashi"), if (compact) 25 else 29, color = look.header, bold = true)
                         }
                         if (id != 2 && !compact) Clock(parts.clock, look.header, id)
                     }
@@ -452,8 +459,8 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
                     id == 8 -> 390
                     else -> 864
                 }
-                val panel = Modifier.align(if (isRow) Alignment.BottomCenter else Alignment.TopStart)
-                    .padding(start = if (isRow) 0.dp else 48.dp, top = if (isRow) 0.dp else 108.dp, bottom = 36.dp)
+                val panel = Modifier.align(if (isRow) Alignment.BottomCenter else AbsoluteAlignment.TopRight)
+                    .absolutePadding(right = if (isRow) 0.dp else 48.dp, top = if (isRow) 0.dp else 108.dp, bottom = 36.dp)
                     .size(panelWidth.dp, (if (isRow) 147 else 396).dp)
                 val gap = if (id == 8) 7.dp else 13.dp
                 // the phone's and the one with every app: beside the tiles in a row, else a low row of their own under them
@@ -485,9 +492,10 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
 }
 
 /** Kashi's own two buttons, after the tiles on every home. */
-private val PHONE = Tile("phone", "کنترل با گوشی", "", 0)
-private val APPS = Tile("apps", "همه‌ی برنامه‌ها", "", 0)
+private val PHONE = Tile("phone", "", "", 0)
+private val APPS = Tile("apps", "", "", 0)
 private val OWN = listOf(PHONE, APPS)
+private fun Tile.said() = when (this) { PHONE -> tx("کنترل با گوشی", "Phone remote"); APPS -> tx("همه‌ی برنامه‌ها", "All apps"); else -> shown }
 
 @Composable private fun HomeButton(box: AndroidBox, tile: Tile, id: Int, look: Look, own: Boolean,
                                    count: Int, modifier: Modifier, onClick: () -> Unit) {
@@ -508,7 +516,7 @@ private val OWN = listOf(PHONE, APPS)
         id == 7 || id == 1 -> CREAM
         else -> look.selected
     }
-    val label = tile.label
+    val label = tile.said()
     val shape = RoundedCornerShape(if (horizontal) 16.dp else 21.dp)
     val outer = modifier.always().zIndex(if (focused) 1f else 0f).scale(scale)
         .onFocusChanged { focused = it.isFocused }
@@ -582,13 +590,13 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
         val columns = ((maxWidth.value - 96) / 140).toInt().coerceIn(3, 8)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 27.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Say(trouble ?: APPS.label, 30, Modifier.weight(1f), bold = true)
-                BigButton("فیلم‌ها و فایل‌ها", first = false, size = 20) { trouble = films() }
+                Say(trouble ?: APPS.said(), 30, Modifier.weight(1f), bold = true)
+                BigButton(tx("فیلم‌ها و فایل‌ها", "Films and files"), first = false, size = 20) { trouble = films() }
             }
             apps.chunked(columns).forEachIndexed { y, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
                     row.forEachIndexed { x, (pkg, label) ->
-                        key(pkg) { AppButton(box, pkg, label, Modifier.weight(1f).then(if (x == 0 && y == 0) Modifier.focusRequester(first) else Modifier)) { trouble = box.openApp(pkg) } }
+                        key(pkg) { AppButton(box, pkg, Tile.appName(pkg, label), Modifier.weight(1f).then(if (x == 0 && y == 0) Modifier.focusRequester(first) else Modifier)) { trouble = box.openApp(pkg) } }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -615,8 +623,8 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
     // the minute and the zone: one set from a phone shows at once, and nothing is drawn anew in between
     val at by produceState(clock.ms() / 60_000 to clock.zone) { while (true) { delay(1_000); value = clock.ms() / 60_000 to clock.zone } }
     val (time, day) = remember(at.second) {
-        val fa = ULocale("fa_IR@calendar=persian")
-        listOf(DateFormat.getPatternInstance("Hm", fa), SimpleDateFormat("EEEE d MMMM", fa)).onEach { it.timeZone = icu(at.second) }
+        val here = ULocale(if (Tongue.english) "en_GB" else "fa_IR@calendar=persian")
+        listOf(DateFormat.getPatternInstance("Hm", here), SimpleDateFormat("EEEE d MMMM", here)).onEach { it.timeZone = icu(at.second) }
     }
     val now = Date(at.first * 60_000)
     val dayText = if (now.time >= BuildConfig.BUILT_AT) fa(day.format(now)) else ""
@@ -641,11 +649,11 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
     val vpn by VpnState.state.collectAsState()
     val consent by Kashi.consent.collectAsState()
     return when {
-        consent -> "فیلترشکن یک اجازه می‌خواهد. با گوشی روشنش کن و اینجا تأیید کن."
-        step == VpnKeeper.Step.WAIT_NETWORK -> "منتظر اینترنتم، یکی دو دقیقه صبر کن"
-        step == VpnKeeper.Step.WAIT_CLOCK -> "دارم ساعت را درست می‌کنم"
-        vpn == ConnState.CONNECTING -> "دارم اینترنت را آماده می‌کنم"
-        parts.vpnWanted && vpn != ConnState.CONNECTED -> "اینترنت آزاد وصل نشد، دوباره امتحان می‌کنم"
+        consent -> tx("فیلترشکن یک اجازه می‌خواهد. با گوشی روشنش کن و اینجا تأیید کن.", "The VPN needs a permission. Turn it on with the phone and confirm here.")
+        step == VpnKeeper.Step.WAIT_NETWORK -> tx("منتظر اینترنتم، یکی دو دقیقه صبر کن", "Waiting for the internet, give it a minute or two")
+        step == VpnKeeper.Step.WAIT_CLOCK -> tx("دارم ساعت را درست می‌کنم", "Setting the clock")
+        vpn == ConnState.CONNECTING -> tx("دارم اینترنت را آماده می‌کنم", "Getting the internet ready")
+        parts.vpnWanted && vpn != ConnState.CONNECTED -> tx("اینترنت آزاد وصل نشد، دوباره امتحان می‌کنم", "The VPN did not connect, trying again")
         else -> ""
     }
 }
@@ -660,19 +668,19 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
     val here by produceState<String?>(null) { while (true) { value = withContext(Dispatchers.IO) { if (parts.link.site) parts.link.here() else null }; delay(1_000) } }
     Row(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Say(if (alone) "تلویزیون به شبکه وصل نیست" else "با گوشی این را اسکن کن", 38, bold = true)
+            Say(if (alone) tx("تلویزیون به شبکه وصل نیست", "The TV is not on a network") else tx("با گوشی این را اسکن کن", "Scan this with a phone"), 38, bold = true)
             Spacer(Modifier.height(12.dp))
-            Say(if (alone) "کابل را وصل کن یا وای‌فای را تنظیم کن." else "دوربین گوشی را باز کن و روی مربع بگیر. گوشی باید به همین وای‌فای وصل باشد.", 24)
+            Say(if (alone) tx("کابل را وصل کن یا وای‌فای را تنظیم کن.", "Plug in the cable or set up Wi-Fi.") else tx("دوربین گوشی را باز کن و روی مربع بگیر. گوشی باید به همین وای‌فای وصل باشد.", "Open the phone's camera and point it at the square. The phone must be on this same Wi-Fi."), 24)
             if (url != null) {
                 Spacer(Modifier.height(20.dp))
-                Say("کد", 20)
+                Say(tx("کد", "Code"), 20)
                 Say(fa(code.chunked(3).joinToString(" ")), 52, bold = true)
                 Say("\u2066$url\u2069", 20)              // left to right, as an address is
             }
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                BigButton("بستن", first = !alone) { pairing.close() }
-                BigButton("تنظیم وای‌فای", first = alone) { parts.wifi.hotspot.open.value = true }
+                BigButton(tx("بستن", "Close"), first = !alone) { pairing.close() }
+                BigButton(tx("تنظیم وای‌فای", "Set up Wi-Fi"), first = alone) { parts.wifi.hotspot.open.value = true }
             }
         }
         Spacer(Modifier.width(40.dp))
@@ -683,7 +691,7 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
                 Spacer(Modifier.height(16.dp))
             }
             // each in the other language: who needs it cannot read the one that is on
-            BigButton(if (Tongue.english) "فارسی" else "English", first = false, size = 20) { parts.speak(if (Tongue.english) Tongue.FA else Tongue.EN) }
+            BigButton(if (Tongue.english) "فارسی" else "English", first = false, size = 20) { parts.speak(if (Tongue.english) Tongue.FA else Tongue.EN) }      // fa
             Spacer(Modifier.height(12.dp))
             BigButton(tx("خروج از کاشی", "Leave Kashi"), first = false) { pairing.close(); Kashi.leaving.value = true }
         }
@@ -695,17 +703,17 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
     var trouble by remember { mutableStateOf<String?>(null) }
     fun go(what: String) { trouble = box.setup(what); if (trouble == null) Kashi.leaving.value = false }
     Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-        Say("خروج از کاشی", 38, bold = true)
-        Say(trouble ?: "کاشی پاک نمی‌شود. با باز کردن دوباره‌اش، یا خاموش و روشن شدن باکس، برمی‌گردد.", 22, center = true)
+        Say(tx("خروج از کاشی", "Leave Kashi"), 38, bold = true)
+        Say(trouble ?: tx("کاشی پاک نمی‌شود. با باز کردن دوباره‌اش، یا خاموش و روشن شدن باکس، برمی‌گردد.", "Kashi is not deleted. It comes back when you open it again, or when the box is turned off and on."), 22, center = true)
         Spacer(Modifier.height(6.dp))
-        BigButton("برگشت به کاشی") { Kashi.leaving.value = false }
-        BigButton("صفحه‌ی خود باکس", first = false) { go("leave") }
-        BigButton("تنظیمات تلویزیون", first = false) { go("settings") }
-        BigButton("حذف کاشی", first = false) { go("remove") }
+        BigButton(tx("برگشت به کاشی", "Back to Kashi")) { Kashi.leaving.value = false }
+        BigButton(tx("صفحه‌ی خود باکس", "The box's own screen"), first = false) { go("leave") }
+        BigButton(tx("تنظیمات تلویزیون", "TV settings"), first = false) { go("settings") }
+        BigButton(tx("حذف کاشی", "Remove Kashi"), first = false) { go("remove") }
     }
 }
 
-/** One photo after another; left and right go to the next and the one before, OK and Back leave. */
+/** One photo after another; the arrow the writing runs to goes to the next, the other to the one before. OK and Back leave. */
 @Composable private fun <T> PhotosScreen(first: Int, list: () -> List<T>, read: (T) -> Bitmap?, close: () -> Unit) {
     val me = remember { FocusRequester() }
     var at by remember { mutableIntStateOf(first) }
@@ -717,7 +725,8 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
     }
     LaunchedEffect(turned) { while (true) { delay(9_000); at++ } }
     Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(me).always().onPreviewKeyEvent { e ->
-        val step = when (e.nativeKeyEvent.keyCode) { KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN -> 1; KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP -> -1; else -> 0 }
+        val left = if (Tongue.english) -1 else 1
+        val step = when (e.nativeKeyEvent.keyCode) { KeyEvent.KEYCODE_DPAD_LEFT -> left; KeyEvent.KEYCODE_DPAD_RIGHT -> -left; KeyEvent.KEYCODE_DPAD_DOWN -> 1; KeyEvent.KEYCODE_DPAD_UP -> -1; else -> 0 }
         if (step != 0 && e.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) { at += step; turned++ }
         step != 0
     }.clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
@@ -732,11 +741,11 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
         try { while (true) { repeat(3) { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); delay(900) }; delay(180_000) } } finally { tone.release() }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Say(if (m.reminder != null) m.from else "پیام از ${m.from}", 26)
+        Say(if (m.reminder != null) tx("یادآور", "Reminder") else tx("پیام از ${m.from}", "Message from ${m.from}"), 26)
         Spacer(Modifier.height(16.dp))
         Say(m.text, if (m.text.length < 80) 52 else 34, bold = true, center = true)
         Spacer(Modifier.height(36.dp))
-        BigButton("دیدم", onClick = onSeen)
+        BigButton(tx("دیدم", "Got it"), onClick = onSeen)
     }
 }
 
