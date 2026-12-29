@@ -48,7 +48,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     val installer = Installer(ctx, parts.shell, { parts.news.found(it) }) { start(it) }
 
     override fun state(): JSONObject {
-        val stream = AudioManager.STREAM_MUSIC; val wish = wish()
+        val stream = AudioManager.STREAM_MUSIC; val wish = wish(); val onNow = onTv.json()
         return JSONObject()
             .put("name", Build.MODEL)
             .put("android", Build.VERSION.RELEASE)
@@ -73,7 +73,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
             .put("start", wish.name.lowercase())                    // what is missing for Kashi to be there after a start
             .put("access", parts.access.missing(wish))
-            .put("now", onTv.json() ?: JSONObject.NULL)
+            .put("now", onNow ?: JSONObject.NULL).put("front", onTv.front(quiet = onNow == null) ?: "")
             .put("network", hasNetwork(ctx))
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
                 .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))

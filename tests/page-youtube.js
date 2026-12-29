@@ -49,7 +49,7 @@ let sim, chrome;
   check('to YouTube on this phone, which learns nothing of this page', await way() === 'https://www.youtube.com/' && await P.js(`$('tubeHere').target === '_blank' && $('tubeHere').rel === 'noopener noreferrer'`), await way()); await P.snap('how-9');
   await type('مرضیه'); await sleep(500); check('nothing is asked while one writes', (await tv()).youtube.searches === 0 && await showing() === null); check('and that way has the same words', await way() === RESULTS + encodeURIComponent('مرضیه'), await way());
   await P.press('#tubeForm button'); check('then it is looked for on the TV', await shown(RESULTS + encodeURIComponent('مرضیه')), await showing());
-  check('and the phone has the arrows, and says what they are for', await P.sees(`tab === 'keys' && !$('keys').hidden`) && await toasted('با جهت‌نما')); await P.snap('arrows-9');
+  check('and the phone has the arrows, and says what they are for', await P.sees(`tab === 'youtube' && $('hand').contains($('pad'))`) && await toasted('با جهت‌نما')); await P.snap('arrows-9');
   await P.js(`history.back()`); check('back is the page, with the words and the other way', await P.sees(`tab === 'youtube' && $('tubeFind').value === 'مرضیه' && ${on('tubeHow')}`), await P.js(`tab`));
   await some({ key: 'home' }); await P.js(`go('home')`); await P.fill({ yt: 'هایده' }); await P.press('#ytForm button');
   check('and so from the home page', await shown(RESULTS + encodeURIComponent('هایده')) && await P.sees(`tab === 'keys' && !$('yt').value`));
@@ -81,7 +81,7 @@ let sim, chrome;
   await fresh1(); await type(W); await P.js(`{ const a = way.request; way.request = async (p, o) => { if (p !== 'youtube/play') return a(p, o); way.request = a; return new Response('{"error":"این ویدیو پیدا نشد"}', { status: 409 }); }; }`); await P.press('#tubeForm button');
   check('one the TV does not take: it is said, and the link stays to be tried again', await toasted('این ویدیو پیدا نشد') && await P.sees(`!comes && ${deck(false)}`) && await P.js(`$('tubeFind').value === ${JSON.stringify(W)}`) && !(await last()));
   await fresh1(); await type(`https://www.youtube.com/channel/${TRAINS}`); await P.press('#tubeForm button'); check('a channel by its link opens here', await P.sees(`${on('tubeChannel')} && $('channelName').textContent === 'Slow Trains of Europe' && $('tubeChannel').querySelectorAll('.clip b').length === 2`) && await showing() === null && !(await tv()).youtube.channels.includes('trains'), await P.text('channelName')); await P.snap('link-channel-9');
-  await fresh1(); await type('@trains'); await P.press('#tubeForm button'); check('by its name it opens on the TV, and nothing is put among one\'s own', await shown('https://www.youtube.com/@trains') && await P.sees(`tab === 'keys'`) && await toasted('با جهت‌نما') && !(await tv()).youtube.channels.includes('trains'), await showing());
+  await fresh1(); await type('@trains'); await P.press('#tubeForm button'); check('by its name it opens on the TV, and nothing is put among one\'s own', await shown('https://www.youtube.com/@trains') && await P.sees(`tab === 'youtube' && $('hand').contains($('pad'))`) && await toasted('با جهت‌نما') && !(await tv()).youtube.channels.includes('trains'), await showing());
 
   // ---- the link one copied
   const board = (what, p = P) => p.js(`window.reads = 0; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => { reads++; ${what} } } })`);
@@ -106,7 +106,7 @@ let sim, chrome;
     check(`in English on ${w} by ${h}`, await E.sees(on('tubeHow')) && /^Or find the video in YouTube on this phone.*Play the link you copied$/s.test(await E.text('tubeHow')) && !await fits(E), await fits(E) + await E.text('tubeHow')); await E.js(`$('tubeForm').scrollIntoView()`); await E.snap('english-how-' + w);
     await E.js(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => 'nothing' } })`); await E.press('#tubePaste'); check('and what it says', await E.sees(`$('toast').textContent.startsWith('What you copied has no YouTube link')`), await E.text('toast')); await E.snap('english-none-' + w);
     await E.js(`playLink('https://youtu.be/dQw4w9WgXcQ')`); check('with a video that nobody told of', await E.sees(`tube?.seen[0].title === 'A video' && !comes`, 12), await E.js(`tube?.seen[0].title`));
-    await some({ key: 'home' }); await E.js(`seek('rain')`); check('and the arrows', await E.sees(`tab === 'keys' && $('toast').textContent === 'It’s open on the TV. Choose one with the arrows.'`), await E.text('toast')); await E.snap('english-arrows-' + w); await some({ key: 'home' }); await E.close();
+    await some({ key: 'home' }); await E.js(`seek('rain')`); check('and the arrows', await E.sees(`tab === 'youtube' && $('hand').contains($('pad')) && $('toast').textContent === 'It’s open on the TV. Choose one with the arrows.'`), await E.text('toast')); await E.snap('english-arrows-' + w); await some({ key: 'home' }); await E.close();
   }
 
   // ---- a box that was given a key by an earlier version
@@ -129,7 +129,7 @@ let sim, chrome;
   await tube({ spent: true }); await P.fill({ tubeFind: 'باران' }); await P.press('#tubeForm button');
   check('no more searches today: it is said, and the TV can', await P.sees(`$('foundSaid').textContent.includes('امروز تمام شد') && ${on('foundOnTV')} && $('foundAgain').hidden`)); await P.snap('search-spent-9');
   check('or this phone\'s own YouTube, beside it', await P.js(`${on('foundHere')} && $('foundHere').href === ${JSON.stringify(RESULTS + encodeURIComponent('باران'))} && $('foundHere').target === '_blank' && $('foundHere').rel === 'noopener noreferrer' && Math.abs($('foundHere').getBoundingClientRect().top - $('foundOnTV').getBoundingClientRect().top) < 2`), await P.js(`$('foundHere').href`));
-  await P.press('#foundOnTV'); check('and does', await until(async () => await showing() === RESULTS + encodeURIComponent('باران')) && await P.sees(`tab === 'keys'`));
+  await P.press('#foundOnTV'); check('and does', await until(async () => await showing() === RESULTS + encodeURIComponent('باران')) && await P.sees(`tab === 'youtube' && $('hand').contains($('pad'))`));
   await tube({ spent: false, refused: true }); await P.fill({ tubeFind: 'باران' }); await P.press('#tubeForm button'); check('a key that is refused is not spoken of', await P.sees(`$('foundSaid').textContent === 'نتیجه‌ی این جست‌وجو روی خود تلویزیون می‌آید' && ${on('foundOnTV')} && ${on('foundHere')} && $('foundAgain').hidden`), await P.text('foundSaid')); await tube({ refused: false });
   await tube({ spent: false, out: true }); await P.fill({ tubeFind: 'کویر' }); await P.press('#tubeForm button'); check('no way to YouTube is said, and can be tried again', await P.sees(`$('foundSaid').textContent.includes('نرسید') && ${on('foundAgain')} && $('foundOnTV').hidden && $('foundHere').hidden`));
   await tube({ out: false }); await P.press('#foundAgain'); check('which it is', await P.sees(`$('tubeFound').querySelectorAll('.clip b').length === 1`));

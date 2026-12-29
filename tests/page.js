@@ -436,7 +436,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     check('and the page shows its programme and what is left of it', await L.sees(`!$('onAir').classList.contains('loading') && /مانده$/.test($('airLeft').textContent) && !$('airMeter').classList.contains('none')`), await text('airLeft'));
     check('nothing moved, and the focus and the row are the same ones', await under() === was && await L.js(`kept.isConnected && document.activeElement === kept.querySelector('.channel')`), `${was} ${await under()}`);
     await L.js(`document.activeElement.blur()`); await L.shot('phone-channels.png'); await L.shot('live-on.png', process.env.SHOTS);
-    await L.js(`go('home')`); await L.press('#liveWay'); check('the way on the home page opens it as it was left', await L.js(`tab === 'channels' && !$('channels').hidden && $('topName').textContent === 'زنده' && document.querySelector('[data-tab=home]').hasAttribute('aria-current') && kept.isConnected`));
+    await L.js(`go('home')`); await L.press('#liveWay'); check('the way on the home page opens it as it was left', await L.js(`tab === 'channels' && !$('channels').hidden && $('hereTab').textContent === 'زنده' && $('hereTab').hasAttribute('aria-current') && $('top').hidden && kept.isConnected`));
     await L.js(`$('onAir').scrollIntoView()`); await L.press('#airNext'); const order = await L.js(`[...document.querySelectorAll('#channelList li')].map((n) => n.dataset.id)`);
     check('the next one is its neighbour in the list it was chosen from', await L.sees(`air.channel?.id === '${order[2]}' && air.state === 'playing'`)); await L.press('#airPrev'); await L.sees(`air.channel?.id === '${third}' && air.state === 'playing'`);
     await L.press('#airPrev'); check('so is the one before', await L.sees(`air.channel?.id === '${order[0]}' && air.state === 'playing'`)); await L.press('#airLast'); check('and the last one seen is one press away', await L.sees(`air.channel?.id === '${third}' && air.state === 'playing'`));
@@ -479,8 +479,8 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
     await sleep(3500); await L.js(`go('home'); calls.length = 0`); await sleep(3000); check('and none is asked with the page closed', await times('live/now') <= 1); await L.js(`calls.length = 0`); await sleep(2500); check('not one', await times('live/now') === 0);
 
     // on the TV itself
-    await L.js(`go('channels')`); await L.sees(`air?.channel`); await L.press('#airRecord'); check('to record is asked on the TV, with the arrows at hand', await until(async () => (await tv()).showing?.includes('ضبط کنم؟')) && await L.sees(`tab === 'keys'`));
-    for (const [id, name] of [['liveRecordings', 'ضبط‌ها'], ['liveGuide', 'جدول پخش'], ['liveSettings', 'تنظیمات']]) { await L.js(`go('channels')`); await L.press('#' + id); check('on the TV: ' + name, await until(async () => (await tv()).showing?.includes(name)) && await L.sees(`tab === 'keys'`)); }
+    await L.js(`go('channels')`); await L.sees(`air?.channel`); await L.press('#airRecord'); check('to record is asked on the TV, with the arrows at hand', await until(async () => (await tv()).showing?.includes('ضبط کنم؟')) && await L.sees(`tab === 'channels' && $('hand').contains($('pad'))`));
+    for (const [id, name] of [['liveRecordings', 'ضبط‌ها'], ['liveGuide', 'جدول پخش'], ['liveSettings', 'تنظیمات']]) { await L.js(`go('channels')`); await L.press('#' + id); check('on the TV: ' + name, await until(async () => (await tv()).showing?.includes(name)) && await L.sees(`tab === 'channels' && $('hand').contains($('pad'))`)); }
     check('the box is as strict as it is written', (await on({ what: 'dance' })).status === 400 && (await on({ what: 'next' })).status === 409 && (await post('/api/live/play', { id: 'none', in: '', q: '' }, token)).status === 404 && (await post('/api/live/fav', { id: third, on: 1 }, token)).status === 400);
 
     // small phones, all themes

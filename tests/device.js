@@ -741,6 +741,8 @@ const socks = (port) => net.createServer((c) => {
     const own = await tv('groups'), fas = await tv('channels?in=fas'), fas2 = await tv('channels?in=fas&from=30'), hits = await tv('channels?q=' + words), at = (fas.channels || []).findIndex((c) => c.id === BBC);
     check('the phone has its groups and countries', own.groups?.length === 22 && own.groups[0].id === '' && ['GB', 'IR'].every((c) => own.countries.includes(c)), JSON.stringify(own));
     check('and its channels, page after page', fas.channels?.length === 30 && fas.more === true && at > 0 && fas2.channels?.length && !fas.channels.some((c) => c.id === fas2.channels[0].id), JSON.stringify(fas));
+    const every = []; for (let from = 0, more = true; more && from < 3000; from += 30) { const r = await tv('channels?in=fas&from=' + from); more = r.more; every.push(...(r.channels || [{ id: 'none at ' + from }]).map((c) => c.id)); }
+    note(`${every.length} Persian channels`); check('to the last of them, each once', every.length > 60 && new Set(every).size === every.length && !every.some((id) => id.startsWith('none')), every.length + ' ' + every.slice(-3));
     check('a search finds the channel', hits.channels?.[0]?.id === BBC && hits.channels[0].name === 'بی\u200cبی\u200cسی فارسی' && hits.channels[0].country === 'GB', JSON.stringify(hits));
     check('and so does its country', (await tv('channels?in=country:GB&q=' + words)).channels?.[0]?.id === BBC);
     const sharp = await tv('channels?in=sports&q=' + encodeURIComponent('کیفیت بالا')), allSports = await tv('channels?in=sports'); check('those with a sharp picture can be asked for', sharp.channels?.length > 0 && sharp.channels.map((c) => c.id).join() !== allSports.channels.map((c) => c.id).join(), JSON.stringify(sharp).slice(0, 300));
@@ -789,7 +791,7 @@ db.commit()`, file, ...mine3]);
         check('after one\'s own list the channel that was chosen comes on, and no other', [o1, o2, o3].every((r) => r.status === 200) && m3 === mine3[0] && m4 === fas.channels[1].id, `${m3} ${m4} ${JSON.stringify([o1, o2, o3])}`);
       }
       quiet(() => sh(`su 0 rm -f ${ownDb} ${there}`));
-      const pages = [await turn('guide'), await turn('settings'), await turn('recordings')]; check('its own pages open', pages.every((r) => r.status === 200) && await until(() => top().includes('RecordingsActivity'), 10), JSON.stringify(pages) + top());
+      const pages = [await turn('guide'), await turn('settings'), await turn('recordings')]; check('the phone is told that the live TV is open, though it plays nothing', await until(async () => { const s = await state(); return s.front === LIVE && s.now?.from !== 'live'; }, 15), JSON.stringify([(await state()).front, (await state()).now])); check('its own pages open', pages.every((r) => r.status === 200) && await until(() => top().includes('RecordingsActivity'), 10), JSON.stringify(pages) + top());
       check('and a channel comes on over them', (await tv('play', { id: BBC, in: 'favorites', q: '' })).status === 200 && liveOn() && await on() === BBC, top());
     }
     await ask('open', { pkg: LIVE }); await until(liveOn, 15);

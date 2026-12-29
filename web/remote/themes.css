@@ -209,7 +209,8 @@ nav [aria-current] { color: var(--gold); box-shadow: 0 3px 0 var(--gold) inset; 
   }
   #strip > * { min-height: 0; }
   #volume, #nowOpen { grid-column: span 2; }
-  #strip.on { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 8px; }
+  #strip.on, #strip.stage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 8px; }
+  #hand { grid-area: 2 / 1; z-index: 1; align-self: end; background: var(--night); }
   #sheet { max-width: 760px; }
   #sheetPart { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: center; } #sheetLine { grid-column: 1 / -1; }
   nav { grid-row: 3; position: static; }

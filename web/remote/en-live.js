@@ -222,6 +222,10 @@
     'به تلویزیون نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.': 'I couldn’t reach the TV, so I didn’t send it. Once it’s connected, share it again.',
     'به «{}» نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.': 'I couldn’t reach “{}”, so I didn’t send it. Once it’s connected, share it again.',
     'روی «{}» باز شد': 'Opened on “{}”',
-    '{} روی تلویزیون باز شود؟': 'Open {} on the TV?'
+    '{} روی تلویزیون باز شود؟': 'Open {} on the TV?',
+    'بقیه دارند می‌آیند…': 'The rest are on their way…',
+    'نیامد. دوباره بزن': 'That did not work. Tap again',
+    'شبکه‌های بیشتر': 'More channels',
+    'همه‌اش همین بود: {} شبکه': 'That was all of them: {} channels'
   });
 }

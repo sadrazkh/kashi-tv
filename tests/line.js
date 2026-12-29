@@ -119,6 +119,16 @@ async function remote() {
   const n = Number(live.dataset.drawn); await tv({ key: 'home' }); await tv({ focus: 5 }); tell('it goes on with the TV', await until(() => live.dataset.drawn > n));
   await tv({ field: { id: 9, text: '', hint: 'x', password: false } });
   tell('a place to write in ends it and opens the writing', await until(() => !$('textForm').hidden && !$('app').classList.contains('full'))); await tv({ field: null, key: 'home' });
+  // the channels: all of them, on the phone whose browser may forget who looks at the end of a list
+  const rows = () => document.querySelectorAll('#channelList li').length; go('channels'); await until(() => groups); pickGroup(''); await until(() => listed?.in === '' && rows() === 30);
+  let told = 0; for (const n of document.querySelectorAll('#channelList li')) new IntersectionObserver((seen, w) => { if (seen.some((s) => s.isIntersecting)) { w.disconnect(); told++; } }, { root: null, rootMargin: '0px' }).observe(n);
+  const was = told, junk = []; for (let i = 0; i < 40; i++) { junk.length = 0; for (let j = 0; j < 40; j++) junk.push(new Uint8Array(5e5), document.createElement('div')); await new Promise((r) => setTimeout(r, 50)); }
+  await until(() => { $('channels').scrollTop = 1e6; return listed && !listed.more; }); const last = rows();
+  tell('all of the channels come as one scrolls', last > 60 && $('listMore').hidden && $('listEnd').textContent !== '', last);
+  for (let y = 0; y < 30 * 80; y += 300) { $('channels').scrollTop = y; await new Promise((r) => setTimeout(r, 60)); }
+  tell('watchers of the first thirty rows that nobody holds', true, `${was} told at once, ${told} of 30 after a while`);
+  await tv({ key: 'home' }); hand(true); await new Promise((r) => setTimeout(r, 300)); const q = $('pad').getBoundingClientRect(), s = $('strip').getBoundingClientRect();
+  tell('the arrows stand over the bar of that page', $('hand').contains($('pad')) && q.width > 150 && q.bottom <= s.top + 1 && !$('stripBack').hidden, `${Math.round(q.width)} wide, ${Math.round(q.bottom)} over ${Math.round(s.top)}`); hand(false);
   return out;
 }
 const said = (where, list) => { if (!list) return check(where + ': the page said something', false); for (const [what, ok, more] of list) check(`${where}: ${what}`, ok, more); };

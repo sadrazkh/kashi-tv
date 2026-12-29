@@ -330,6 +330,8 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 .finding #found { min-height: 80vh; }
 #listSaid:empty { display: none; }
 #listAgain { justify-self: start; }
+#listMore { min-height: 60px; border: 2px solid var(--line); border-radius: 16px; background: var(--well); font-size: 1.05rem; font-weight: 800; } #listMore[aria-busy] { color: var(--soft); }
+#listEnd { text-align: center; } #listEnd:empty { display: none; }
 #channelList { min-width: 0; }
 #channelList[aria-busy] { opacity: .6; }
 /* one channel */
@@ -348,7 +350,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #onLive .small { min-height: 48px; padding: 2px 4px; line-height: 1.35; }
 /* beside a phone's keyboard: only what is found */
 [data-finding] #app { height: var(--room); }
-[data-finding] :is(#strip, nav) { display: none; }
+[data-finding] #app :is(#strip, #hand, nav) { display: none; }
 @media (max-height: 745px), (max-width: 360px) {      /* a small phone: the channels are what one came for */
   #onAir { padding: 8px 10px; } #onAir > div, #airKeys, #airMore { gap: 6px; }
   #airKeys button { min-height: 58px; gap: 0; font-size: .85rem; line-height: 1.3; } #app #airKeys svg { width: 25px; height: 25px; }
@@ -434,14 +436,22 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #loud { display: flex; align-items: center; justify-content: center; }
 #volume #loud { flex: none; min-width: 0; font-size: .9rem; opacity: 1; }
 #strip.on { grid-template-columns: minmax(0, 1fr) 104px 58px 58px; gap: 8px; padding-inline: 12px; }
-#strip.on #volume { position: relative; } #strip.on #volume > [data-key] { padding: 0 0 14px; }
-#strip.on #volume #loud { position: absolute; inset: auto 0 5px; height: auto; font-size: .74rem; line-height: 1.2; pointer-events: none; } #strip.on #loud svg { display: none; }
-#strip.on > * { min-width: 0; padding: 0; border-radius: 16px; font-size: .8rem; }
+#strip:is(.on, .stage) #volume { position: relative; } #strip:is(.on, .stage) #volume > [data-key] { padding: 0 0 14px; }
+#strip:is(.on, .stage) #volume #loud { position: absolute; inset: auto 0 5px; height: auto; font-size: .74rem; line-height: 1.2; pointer-events: none; } #strip:is(.on, .stage) #loud svg { display: none; }
+#strip:is(.on, .stage) > * { min-width: 0; padding: 0; border-radius: 16px; font-size: .8rem; }
 #strip.on #nowOpen { align-items: stretch; gap: 0; padding: 0 10px; border: 2px solid var(--gold); text-align: start; }
 #nowTitle { overflow: hidden; overflow-wrap: anywhere; font-size: .88rem; line-height: 1.35; text-align: var(--start); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #nowApp { overflow: hidden; color: var(--soft); font-size: .74rem; font-weight: 500; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
 #strip .toggle { background: var(--gold); color: var(--ink); border: 0; }
 #app .toggle svg { width: 26px; height: 26px; }
+/* on the page of what is open on the TV: its own Back, and the arrows over the bar */
+#strip.stage { display: flex; gap: 7px; padding-inline: 12px; } #strip.stage > * { flex: 1 1 0; } #strip.stage > #volume { flex: 0 0 104px; }
+#stripHand[aria-expanded=true] { border-color: var(--gold); color: var(--gold); }
+#hand { flex: none; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 10px 14px 2px; border-top: 1px solid var(--line); }
+#app #hand #pad { width: 192px; } #handMore { display: grid; gap: 10px; width: 112px; } #handMore .small { min-height: 52px; font-weight: 800; line-height: 1.4; }
+#handMute[aria-pressed=true] { background: var(--gold); color: var(--ink); }
+:is(#channels, #youtube, #films):focus { outline: 0; }
+#app:has(#hand:not([hidden])) ~ #toast { bottom: calc(385px + env(safe-area-inset-bottom)); }
 nav button { position: relative; }
 #sendBadge { position: absolute; top: 6px; inset-inline-start: calc(50% + 12px); padding: 0 7px; border-radius: 10px; background: var(--gold); color: var(--ink); font-size: .75rem; font-style: normal; line-height: 1.6; }
 #large { position: fixed; z-index: 4; inset: 0; display: grid; align-items: end; justify-items: center; background: #000a; }
@@ -472,7 +482,7 @@ nav button { position: relative; }
 #sheetWay { min-height: 52px; font-size: 1rem; font-weight: 800; }
 @media (max-height: 745px), (max-width: 360px) {
   #strip.on { grid-template-columns: minmax(0, 1fr) 94px 50px 50px; gap: 6px; padding-inline: 9px; }
-  #strip.on #nowOpen { padding-inline: 7px; }
+  #strip.on #nowOpen { padding-inline: 7px; } #strip.stage { gap: 5px; padding-inline: 9px; } #strip.stage > #volume { flex-basis: 94px; }
   #nowTitle { font-size: .8rem; line-height: 1.3; } #nowApp { font-size: .7rem; line-height: 1.3; }
   #sheet { gap: 12px; padding-inline: 13px; }
 }
@@ -599,7 +609,7 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 
 /* ---------- in English ---------- */
 /* what points back or on; what plays, and what points on the TV itself, stays */
-:root[dir=ltr] :is(#topBack, #back, #browseUp, #airPrev, #airNext, #tubePrev, #tubeNext, #vpnPrev, #vpnNext, #sheetPrev, #sheetNext) svg { transform: scaleX(-1); }
+:root[dir=ltr] :is(#topBack, #back, #stripBack, #browseUp, #airPrev, #airNext, #tubePrev, #tubeNext, #vpnPrev, #vpnNext, #sheetPrev, #sheetNext) svg { transform: scaleX(-1); }
 :root[dir=ltr] :is(.rows button, .tile)::after, :root[dir=ltr] #crumbs button + button::before { transform: scaleX(-1) rotate(45deg); }
 :root[dir=ltr] #sheetKeys { direction: ltr; }                 /* the channels' too are read that way there (now.js) */
 :root[dir=ltr] #steps h2 small { display: none; }             /* the English name beside the Persian one */

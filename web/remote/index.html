@@ -101,7 +101,7 @@
     </form>
   </main>
 
-  <main id="channels" class="screen" hidden>
+  <main id="channels" tabindex="-1" class="screen" hidden>
     <section id="onAir" aria-label="الان روی تلویزیون">
       <div id="airOff">
         <img src="symbol-8.png" alt="">
@@ -146,10 +146,12 @@
       <p id="listSaid" class="hint" role="status"></p>
       <button id="listAgain" class="small" hidden>دوباره</button>
       <ul id="channelList" aria-label="شبکه‌ها"></ul>
+      <button id="listMore" hidden></button>
+      <p id="listEnd" class="hint"></p>
     </div>
   </main>
 
-  <main id="youtube" class="screen page" hidden>
+  <main id="youtube" tabindex="-1" class="screen page" hidden>
     <section id="tubeDeck" class="deck" aria-label="الان روی تلویزیون">
       <div id="tubeOff">
         <img src="symbol-0.png" alt="">
@@ -219,7 +221,7 @@
     </div>
   </main>
 
-  <main id="films" class="screen" hidden>
+  <main id="films" tabindex="-1" class="screen" hidden>
     <section id="playing" hidden>
       <div><h2 id="playTitle" dir="auto"></h2><span id="playSaid" class="hint" role="status"></span></div>
       <div id="playLine" dir="ltr"><span id="playAt"></span><input id="playSlide" class="slide" type="range" min="0" step="1000" aria-label="کجای فیلم"><span id="playLeft"></span></div>
@@ -659,7 +661,12 @@
     </section>
   </main>
 
+  <div id="hand" role="group" aria-label="جهت‌ها روی تلویزیون" hidden>
+    <div id="handMore"><button id="handSee" class="small">تصویر و نوشتن</button><button id="handMute" class="small">بی‌صدا</button></div>
+  </div>
   <div id="strip">
+    <button id="stripBack" data-key="back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8H9a6 6 0 1 0 0 12h4M15 3l6 5-6 5"/></svg>برگشت</button>
+    <button id="stripHand" aria-controls="hand" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 6.500L12 3l3.500 3.500M8.500 17.500L12 21l3.500-3.500M6.500 8.500L3 12l3.500 3.500M17.500 8.500L21 12l-3.500 3.500"/><circle cx="12" cy="12" r="1.500"/></svg>جهت‌ها</button>
     <button id="nowOpen" aria-haspopup="dialog" hidden><b id="nowTitle"></b><small id="nowApp"></small></button>
     <div id="volume" dir="ltr">
       <button data-key="voldown" data-repeat aria-label="صدا کم">−</button>
@@ -673,6 +680,7 @@
   <nav>
     <button data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>خانه<i id="sendBadge" hidden></i></button>
     <button data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><circle cx="12" cy="9" r="3"/><path d="M10 15h4M10 18h1"/></svg>کنترل</button>
+    <button data-tab="here" id="hereTab" hidden></button>
     <button data-tab="more" id="moreTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7H3M21 7h-9M3 17h9M19 17h2"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>بیشتر</button>
   </nav>
 
