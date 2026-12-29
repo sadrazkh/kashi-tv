@@ -264,9 +264,23 @@ class ApiTest {
             override fun open(code: String) = if (code == "bad") JSONObject().put("error", "نه") else JSONObject().put("phones", JSONArray())
             override fun restore(by: Pairing.Device) = JSONObject().put("print", "ab").also { asked += "restore by ${by.name}" }
         }
+        override val care = object : Care {
+            override fun brief() = JSONObject().put("n", 7).put("restart", true).put("sleep", false)
+            override val awake = true
+            override fun all(phone: String) = JSONObject().put("news", JSONArray()).put("push", phone == pushed)
+            override fun push(to: Push.Sub): String? = (if (to.name == "no") "نه" else null).also { pushed = to.phone; asked += "news of ${to.name} in ${to.lang}" }
+            override fun quiet(phone: String) { if (phone == pushed) pushed = ""; asked += "quiet" }
+            override fun speaks(phone: String, language: String) { spoken = "$phone $language" }
+            override fun restart(by: String): String? = null.also { asked += "restart by $by" }
+            override fun close(pkg: String): String? = (if (pkg == "a.gone") "نیست" else null).also { asked += "close $pkg" }
+            override fun power(on: Boolean): String? = null.also { asked += "power $on" }
+        }
     }
     private var vpnWorks = true
     private var tvFree = true
+    /** The phone that gets the news, and the last one that said its language. */
+    private var pushed = ""
+    private var spoken = ""
     private val pairing = Pairing(null, {})
     private val links = QuickLinks(null, {})
     private val api = Api(box, pairing, Reminders(null) {}, links)
@@ -274,6 +288,26 @@ class ApiTest {
         api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
     private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
+
+    @Test fun careFromAfar() {
+        val me = phone("صدرا"); val id = pairing.device(me)!!.id
+        fun get(path: String, vararg q: Pair<String, String>, token: String? = me) = api.handle("GET", path, mapOf(*q), token, ByteArray(0))
+        assertEquals(401, get("/api/care", token = null).status); for (p in listOf("care/push", "care/restart", "care/close", "power")) assertEquals(p, 401, post("/api/$p", null))
+        assertTrue("a stranger did nothing", asked.isEmpty())
+        val s = JSONObject(String(get("/api/state").body)); assertEquals(7, s.getJSONObject("care").getInt("n")); assertTrue(s.getBoolean("awake")); assertEquals("$id fa", spoken); get("/api/state", "lang" to "en"); assertEquals("$id en", spoken)
+        val key = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+        val all = arrayOf<Pair<String, Any>>("endpoint" to "https://web.push.apple.com/a", "p256dh" to key, "auth" to "BTBZMqHH6r4Tts7J_aSIgg", "d" to "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94", "pub" to key, "sub" to "https://sadrazkh.github.io", "tv" to "0a1b2c3d", "name" to "خانه")
+        assertEquals(200, post("/api/care/push", me, *all)); assertEquals("news of خانه in fa", asked.last()); assertTrue(JSONObject(String(get("/api/care").body)).getBoolean("push"))
+        assertEquals(409, post("/api/care/push", me, *all, "name" to "no")); val n = asked.size
+        for (bad in listOf("endpoint" to "https://example.com/a", "endpoint" to "http://web.push.apple.com/a", "auth" to "AA", "p256dh" to key.dropLast(1) + "A", "d" to "AA", "tv" to "x")) assertEquals("$bad", 400, post("/api/care/push", me, *all, bad))
+        assertEquals("none of these got to the box", n, asked.size)
+        assertEquals(200, post("/api/care/push", me, "endpoint" to "")); assertEquals("quiet", asked.last()); assertFalse(JSONObject(String(get("/api/care").body)).getBoolean("push"))
+        assertEquals(200, post("/api/care/restart", me)); assertEquals("restart by صدرا", asked.last())
+        assertEquals(200, post("/api/care/close", me, "pkg" to "com.a_b.C1")); assertEquals("close com.a_b.C1", asked.last()); assertEquals(409, post("/api/care/close", me, "pkg" to "a.gone")); val m = asked.size
+        for (bad in listOf("", "a", "a.b; reboot", "a.b\nreboot", "a.b\n", "$(reboot).b", "a b.c", "-a.b", "a..b", ".a.b", "a.b.", "a.1b", "ا.ب", "a.b&", "a/b.c", "a." + "b".repeat(200))) assertEquals(bad, 400, post("/api/care/close", me, "pkg" to bad))
+        assertEquals(400, post("/api/power", me)); assertEquals(400, post("/api/power", me, "on" to "false")); assertEquals(m, asked.size)
+        assertEquals(200, post("/api/power", me, "on" to false)); assertEquals("power false", asked.last()); assertEquals(200, post("/api/power", me, "on" to true)); assertEquals("power true", asked.last())
+    }
 
     @Test fun theFilesAndTheBackup() {
         val me = phone("صدرا")
@@ -668,12 +702,19 @@ class AwayTest {
         val answers = LinkedBlockingQueue<Answer>()
         val asks = LinkedBlockingQueue<JSONObject>()
         @Volatile var raw = false
+        /** What was left with it, and how long ago it told the phones; watched null: it is from before it could. */
+        @Volatile var watched: LinkedBlockingQueue<JSONObject>? = null
+        @Volatile var told: Long? = null
         override fun serve(s: IHTTPSession): Response {
             val body = ByteArray(s.headers["content-length"]!!.toInt()).also { java.io.DataInputStream(s.inputStream).readFully(it) }
             if (s.headers["authorization"] != "Bearer key") return newFixedLengthResponse(Response.Status.UNAUTHORIZED, "text/plain", "")
             val out = when (s.uri) {
-                "/box/hello" -> JSONObject().put("box", Away.idOf(s.headers["x-box"]!!)).apply { if (raw) put("raw", true).put("version", "0.8.0") }
+                "/box/hello" -> JSONObject().put("box", Away.idOf(s.headers["x-box"]!!)).apply { if (raw) put("raw", true).put("version", "0.8.0"); if (watched != null) put("watch", true) }
                 "/box/poll" -> JSONObject().put("asks", JSONArray(listOfNotNull(asks.poll())))
+                "/box/watch" -> {
+                    val all = watched ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", "{}")
+                    all.add(JSONObject(String(body, Charsets.UTF_8))); JSONObject().put("told", told ?: JSONObject.NULL)
+                }
                 else -> {
                     val id = s.headers["x-ask"]
                     answers.add(if (id != null) Answer(id, s.headers["x-status"]!!.toInt(), s.headers["content-type"]!!, body, true)
@@ -716,6 +757,21 @@ class AwayTest {
             // and an older one again
             relay.raw = false; away.up = false
             assertFalse(ask("8", "GET", "/api/state", token, JSONObject()).raw); assertEquals("", away.version)
+        } finally { relay.stop() }
+    }
+
+    @Test fun leavesAWordForThePhones() {
+        val relay = Relay().apply { start(5_000, true) }
+        try {
+            val away = Away(Api(ApiTest().box, Pairing(null, {}), Reminders(null) {}, QuickLinks(null, {})), "s".repeat(64)); val place = Away.Place("http://127.0.0.1:${relay.listeningPort}", "key")
+            away.wait(place); assertFalse("one from before it", away.watches); assertEquals(1, away.greeted)
+            assertTrue(runCatching { away.watch(place, 60_000, emptyList()) }.isFailure)
+            val all = LinkedBlockingQueue<JSONObject>(); relay.watched = all; away.wait(place); assertFalse("known by its next hello", away.watches); away.up = false; away.wait(place); assertTrue(away.watches); assertEquals(2, away.greeted)
+            val sends = listOf(Push.Send("https://web.push.apple.com/a", mapOf("TTL" to "86400", "Urgency" to "high"), byteArrayOf(0, -1, 7)))
+            assertNull(away.watch(place, 600_000, sends)); relay.told = 5_000; assertEquals(5_000L, away.watch(place, 0, emptyList()))
+            val one = all.poll()!!; assertEquals(600_000, one.getInt("after")); val s = one.getJSONArray("sends").getJSONObject(0); assertEquals("https://web.push.apple.com/a", s.getString("url")); assertEquals("high", s.getJSONObject("headers").getString("Urgency"))
+            assertArrayEquals(byteArrayOf(0, -1, 7), Base64.getDecoder().decode(s.getString("body"))); assertEquals(0, all.poll()!!.getJSONArray("sends").length())
+            assertTrue("with another key it takes nothing", runCatching { away.watch(place.copy(key = "other"), 600_000, sends) }.isFailure); assertNull(all.poll())
         } finally { relay.stop() }
     }
 

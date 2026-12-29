@@ -359,7 +359,14 @@ const socks = (port) => net.createServer((c) => {
   check('the keys work after it', await until(async () => { const s = await state(); return s.keys && s.realKeys; }, 40), JSON.stringify(await state()));
   check('and nothing is missing any more', await within(async () => (await state()).access === 0, 20), JSON.stringify(await access()));
   // Android keeps a changed setting in memory for up to two seconds, and this restart is as sudden as a power cut
-  const restart = async () => { quiet(() => sh('appops write-settings')); await sleep(2500); adb('reboot'); await sleep(5000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240); forward(); };
+  // [byPhone] asks the box for it instead, which has it done two seconds after its answer: until then the old start is still there
+  const restart = async (byPhone) => {
+    const start = () => quiet(() => sh('cat /proc/sys/kernel/random/boot_id')), was = start(); quiet(() => sh('appops write-settings')); await sleep(2500);
+    const said = byPhone && await byPhone(); if (said?.status !== 200) adb('reboot');
+    await sleep(5000); adb('wait-for-device'); await until(() => (!was || start() !== was) && sh('getprop sys.boot_completed') === '1', 240); forward(); return said;
+  };
+  /** What happened to the box, by its own word: one such news once it is there. */
+  const care = () => ask('care'), happened = (what) => within(async () => (await care()).news.find((x) => x.what === what), 60), ENDED = /^(dark|off|restart)$/;
   /** How the last start went, told once Kashi was there and Android had said its own word. */
   const started = () => within(async () => { const a = (await ask('about', null, BOX, token, 40)).start; return a.told && a.came && a.booted && a; }, 60).then((a) => { note('that start: ' + JSON.stringify(a)); return a || {}; });
   const inTime = (a) => check('Kashi is there soon after it was told', a.began <= a.told && a.came - a.told < 30000 && Object.values(a.waited || {}).every((ms) => ms >= 0) && a.front, JSON.stringify(a));
@@ -706,6 +713,38 @@ const socks = (port) => net.createServer((c) => {
   check('once', (await ask('go', { c: link.code }, outside, '')).status === 404);
   await ask('key', { key: 'ok' });
 
+  // ---- looking after it from afar: its news, a stuck app, sleep and wake. A push that arrives needs a real phone; here is what the box lets in
+  {
+    const { generateKeyPairSync, randomBytes } = require('crypto'), b64 = (b) => b.toString('base64url');
+    const greeted = await (await fetch(`http://127.0.0.1:${RELAY}/box/hello`, { method: 'POST', headers: { Authorization: 'Bearer ' + RELAY_KEY, 'X-Box': '0'.repeat(64) }, body: '{}' })).json(), watch = greeted.watch ? 'on' : 'old';
+    const c1 = await within(async () => { const c = await care(); return c.watch === watch && c; }, 30) || await care(), s1 = await state();
+    check('the box has its news, and none of a start of its own so far', c1.status === 200 && Array.isArray(c1.news) && !c1.news.some((x) => ENDED.test(x.what)) && c1.push === false && c1.up > 60000 && Math.abs(c1.now - Date.now()) < 3600000, JSON.stringify(c1));
+    check('it says whether the relay minds it', c1.watch === watch, `${c1.watch}, the relay: ${watch}`);
+    check('and what can be done from afar', Number.isInteger(s1.care?.n) && (s1.care.restart === true || forgets) && s1.care.sleep === true && s1.awake === true, JSON.stringify([s1.care, s1.awake]));
+    check('nothing of it is for a stranger', (await Promise.all([ask('care', null, BOX, 'x'), ...['care/push', 'care/restart', 'care/close', 'power'].map((p) => ask(p, {}, BOX, 'x'))])).every((r) => r.status === 401));
+
+    const pair = () => { const j = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' }), of = (x) => Buffer.from(x, 'base64url'); return { d: j.d, pub: Buffer.concat([Buffer.from([4]), of(j.x), of(j.y)]) }; };
+    const mine = pair(), hers = pair(), off = Buffer.from(hers.pub); off[64] ^= 1;
+    const right = { endpoint: 'https://fcm.googleapis.com/fcm/send/nobody-has-this-one', p256dh: b64(hers.pub), auth: b64(randomBytes(16)), d: mine.d, pub: b64(mine.pub), sub: 'https://example.com', name: 'خانه', tv: '0a1b2c3d' };
+    const wrong = [{ endpoint: 'https://example.com/x' }, { endpoint: right.endpoint.replace('https', 'http') }, { endpoint: `https://10.0.2.2:${RELAY}/x` }, { endpoint: 'https://fcm.googleapis.com@10.0.2.2/x' }], bad = [{ p256dh: b64(off) }, { p256dh: 'AA' }, { d: hers.d }, { auth: 'AA' }, { tv: '../x' }], statuses = async (all) => { const out = []; for (const o of all) out.push((await ask('care/push', { ...right, ...o })).status); return out.join(); };
+    const w1 = await statuses(wrong), b1 = await statuses(bad); check('news go to the services of the browsers alone', w1 === '400,400,400,400', w1); check('and to nobody with a bad key', b1 === '400,400,400,400,400', b1);
+    // with right keys it is asked for; that service knows no such phone, or the box does not reach it from here
+    const nobody = await ask('care/push', right, BOX, token, 40); note('a phone that nobody has: ' + nobody.error);
+    check('a phone that its service does not know is not kept', nobody.status === 409 && /[آ-ی]{2}/.test(nobody.error) && (await care()).push === false, JSON.stringify(nobody));
+    const log = quiet(() => adb('logcat', '-d')), leaks = ['endpoint', 'p256dh', 'auth', 'd', 'pub'].filter((k) => log.includes(right[k])); check('nothing of its address and keys is in the log', log.length > 1000 && !leaks.length, leaks.join() || 'the log is empty');
+
+    if (standin) {
+      adb('install', '-r', standin); await cover(SELF); const runs = pidOf(SELF), own = pidOf(PKG), shut = await ask('care/close', { pkg: SELF });
+      check('an app is closed from afar', runs && shut.status === 200 && await until(() => !pidOf(SELF), 10), JSON.stringify([runs, shut, pidOf(SELF)])); check('and the TV is at home', await until(() => top().endsWith('.HomeActivity'), 15), top());
+      const not = []; for (const pkg of [PKG, launcher, 'com.android.systemui', 'nobody.has.this', 'a.b;reboot', '$(reboot).b', '../x', '']) not.push((await ask('care/close', { pkg })).status);
+      check('but not Kashi, the home screen, Android\'s own, or what is no app', not.join() === '409,409,409,409,400,400,400,400' && pidOf(PKG) === own, `${not} ${own} ${pidOf(PKG)}`); quiet(() => adb('uninstall', SELF));
+    }
+
+    const sleeps = await ask('power', { on: false }), dark = await until(async () => (await state()).awake === false, 10); check('the TV is put to sleep', sleeps.status === 200 && dark, JSON.stringify(sleeps) + quiet(() => sh('dumpsys power | grep mWakefulness=')));
+    const wakes = await ask('power', { on: true }), light = await until(async () => (await state()).awake === true, 10); check('and woken', wakes.status === 200 && light, JSON.stringify(wakes) + quiet(() => sh('dumpsys power | grep mWakefulness=')));
+    if (!light) sh('input keyevent WAKEUP'); await kashi(); await ask('key', { key: 'home' });
+  }
+
   // ---- YouTube: what this box says by itself; whether YouTube answers a build machine is no matter of ours
   const yt = await ask('youtube'), persian = (r) => r.status >= 400 && /[آ-ی]{2}/.test(r.error || '');
   check('YouTube\'s page has its answer, with no key and no channel', yt.status === 200 && (await state()).youtube === 2 && yt.key === false && ['channels', 'fresh', 'seen', 'kept'].every((k) => Array.isArray(yt[k]) && !yt[k].length) && yt.busy === false && yt.failed === false, JSON.stringify(yt));
@@ -957,8 +996,11 @@ db.commit()`, file, ...mine3]);
   await keyService(false); if (hears) sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); await sleep(25000);
   check('what is turned off while it runs stays off', !await may('keys') && !await may('now'), JSON.stringify(await access()));
   if (onTrial) { const on = await ask('vpn/choose', { id: onTrial.dead }); check('the power goes while a dead server is on trial', on.status === 200 && (await ask('vpn')).trying?.id === onTrial.dead, JSON.stringify(on)); }
+  const cut = await care(), n0 = (await state()).care.n; check('an update of Kashi is no news', cut.news && !cut.news.some((x) => ENDED.test(x.what)), JSON.stringify(cut));
   await restart();
   check('after a restart the box answers by itself', await until(async () => (await state()).status === 200, 90));
+  // its last sign of life is up to a minute old by then, and it was away for as long as the start took
+  const dark = await happened('dark'); check('it knows that its power was gone, since when and for how long', dark && dark.by === '' && Math.abs(dark.at - cut.now) < 90000 && dark.ms > 0 && dark.ms < 400000 && (await state()).care.n !== n0, JSON.stringify([cut.now, (await care()).news]));
   check('the chosen theme survived the restart', (await state()).theme === 8);
   const news = await until(async () => { const u = (await state()).update; return u.latest && u; }, 90); check('«بعداً» is good over a restart', news && news.ask === false, JSON.stringify((await state()).update));
   check('Kashi is in front, by its key service alone', await until(() => top().startsWith(PKG), 60), top());
@@ -991,7 +1033,7 @@ db.commit()`, file, ...mine3]);
     let own = Buffer.alloc(0); while (own.length < made.size) { const r = await fetch(`${BOX}/api/backup/take?at=${own.length}`, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(20000) }), b = Buffer.from(await r.arrayBuffer()); if (r.status !== 200 || !b.length) break; own = Buffer.concat([own, b]); }
     const { what, files } = unpack(unlock(made.code, own)), secret = what.prefs.kashi.secret[1];
     check('it is locked, and opens by its code', own.length === made.size && !own.includes('prefs') && files.some(([name]) => name === 'link.pem'), `${own.length} of ${made.size}`);
-    check('no Wi-Fi and no ADB key is in it', !what.prefs.wifi && files.every(([name]) => /^(link\.pem|playlist-v1\.db)$/.test(name)), Object.keys(what.prefs).join() + ' ' + files.map(([name]) => name).join()); note('in it: ' + Object.keys(what.prefs).sort().join(', '));
+    check('nor what happened to this box, and who is told', !what.prefs.care); check('no Wi-Fi and no ADB key is in it', !what.prefs.wifi && files.every(([name]) => /^(link\.pem|playlist-v1\.db)$/.test(name)), Object.keys(what.prefs).join() + ' ' + files.map(([name]) => name).join()); note('in it: ' + Object.keys(what.prefs).sort().join(', '));
 
     // another box's: a certificate and a name at the relay of its own, and nobody's phone
     execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '3650', '-subj', '/CN=kashi', '-keyout', path.join(tmp, 'key'), '-out', path.join(tmp, 'cert')], { stdio: 'ignore' });
@@ -1015,6 +1057,7 @@ db.commit()`, file, ...mine3]);
     check('and its VPN is up', await until(async () => (await state()).vpn.state === 'connected', 120), JSON.stringify((await state()).vpn)); check('and it is at the relay by its old name', await until(async () => (await ask('state', null, outside)).status === 200, 60));
     if (byLine) { const ms = await within(async () => { const m = await openLine(print); return typeof m === 'number' && m; }, 40), reach = await within(async () => (await fetch(LAN + '/', { signal: AbortSignal.timeout(3000) })).ok, 8); if (reach) check('the app finds it by its old certificate', ms, String(ms)); else note('its network card cannot be reached from here; the line: ' + ms); }
     const log = quiet(() => adb('logcat', '-b', 'main,system,crash', '-d')), told = { code: made.code, 'code in fours': made.code.replace(/(\d{4})(?=\d)/g, '$1 '), "another box's code": OTHERS, secret, "another box's secret": secret2, 'a phone\'s key': token, 'the relay\'s key': RELAY_KEY, 'a certificate\'s key': 'PRIVATE KEY' };
+    const ends = (await care()).news.filter((x) => ENDED.test(x.what)); check('it still knows its own news, and to become another was none', ends.length === 1 && ends[0].what === 'dark', JSON.stringify(ends));
     const leaks = Object.keys(told).filter((k) => log.includes(told[k])); check('no code and no key is in the log', log.length > 1000 && !leaks.length, leaks.join() || 'the log is empty'); shot('itself-again');
   }
   }
@@ -1022,9 +1065,13 @@ db.commit()`, file, ...mine3]);
   if (PART !== '1') {
   // ---- a restart that takes the box's own ADB away, and one of the permissions with it
   if (hears) { await sleep(22000); sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); }       // seen by Kashi as given, and then gone
-  await ask('language', { lang: 'en' }); await itsOwnHome(); await restart();
+  await ask('language', { lang: 'en' }); await itsOwnHome();
+  // this one is asked for from afar; where the ADB key cannot be kept the box may have to refuse, and says so
+  const again = await restart(() => ask('care/restart', {}, BOX, token, 40).catch((e) => ({ status: 0, error: String(e) }))), afar = again.status === 200; note(`a restart from afar: ${afar ? 'done' : again.error}`);
+  check('a phone has the box restarted', afar || forgets && again.status === 409, JSON.stringify(again));
   check('set up and started again, the box answers and its keys work', await until(async () => (await state()).keys, 120) && await until(() => top().startsWith(PKG), 60), top());
   check('and it still speaks what it was told to', await until(async () => (await state()).lang === 'en', 10)); await ask('language', { lang: 'fa' });
+  const why = await happened(afar ? 'restart' : 'dark'); check('and it knows who had it restarted', why && why.by === (afar ? 'صدرا' : '') && why.ms > 0 && (await care()).news.filter((x) => ENDED.test(x.what)).length === 1, JSON.stringify((await care()).news));
 
   // ---- its Wi-Fi: set by a phone, gone back to by itself, and the first one of a box that is on nothing
   // Android 9 and 11 are on a Wi-Fi here and on no cable; Android 14 is on a cable that nobody can pull out, so what comes without one is not seen there

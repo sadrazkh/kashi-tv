@@ -101,14 +101,14 @@ class BackupTest {
         "irnetfree" to mapOf("servers" to "[{},{},{}]", "everConnected" to true, "updateCheckedAt" to 7L, "notifAsked" to true),
         "library" to mapOf("favorites" to "[\"a\"]", "folder:a" to 2, "auto" to false), "recorder" to mapOf("budget" to 5_000_000_000L, "folder" to "content://x"),
         "supplemental-guides" to mapOf("list" to "https://g.example", "due0" to 9L),
-        "wifi" to mapOf("nets" to "[\"home\"]"), "record_index" to mapOf("x" to "y"), "source_health" to mapOf("z" to 1L),
+        "wifi" to mapOf("nets" to "[\"home\"]"), "care" to mapOf("phones" to "[\"endpoint\"]", "news" to "{}", "sleeps" to "yes"), "record_index" to mapOf("x" to "y"), "source_health" to mapOf("z" to 1L),
         "one-of-the-next-version" to mapOf("a" to 1.5f, "b" to setOf("ب", "پ"), "c" to Long.MIN_VALUE, "d" to "«\"\\\n\u2028»"))
 
     @Test fun whatIsTakenAndWhatStays() = folder { d ->
         val mine = File(d, "link.pem").also { it.writeText(pem) }; val photo = File(d, "17.jpg").also { it.writeBytes(jpeg) }
         val files = linkedMapOf(BackupWhat.PEM to mine, "photos/17.jpg" to photo)
         val what = BackupWhat.of("0.12.0", 77, "X96", box, listOf("a.b" to "فیلیمو", "c.d" to "نماوا"), files)
-        for (word in listOf("wifi", "nets", "home", "record_index", "source_health", "clock", "inFront", "vpnBack", "content://", "due0", "updateCheckedAt", "keys")) assertFalse(word, "\"$word" in what.toString())
+        for (word in listOf("wifi", "nets", "home", "care", "endpoint", "news", "sleeps", "record_index", "source_health", "clock", "inFront", "vpnBack", "content://", "due0", "updateCheckedAt", "keys")) assertFalse(word, "\"$word" in what.toString())
         val b = ByteArrayOutputStream().also { BackupWhat.write(it, what, files.values) }.toByteArray(); val to = File(d, "to").also { it.mkdirs() }
         val back = BackupWhat.read(ByteArrayInputStream(b), to, "0.12.0")
         assertEquals(mapOf(
@@ -164,7 +164,7 @@ class BackupTest {
             """{"kashi":{"theme":["i",8]}}""", """{"kashi":{"theme":["i"]}}""", """{"kashi":{"theme":8}}""", """{"kashi":{"vpnWanted":["b","yes"]}}""", """{"irnetfree":{"servers":["l","1"]}}""", """{"new":{"a":["x","1"]}}""", """{"new":{"a":["S",[1]]}}"""))
             trouble("settings $p", broken) { read(packed(what(p))) }
         // what never goes along is not taken from anybody who put it there
-        assertEquals(mapOf("kashi" to mapOf("theme" to 8)), BackupWhat.prefs(read(packed(what("""{"wifi":{"nets":["s","x"]},"kashi":{"theme":["i","8"],"films":["s","x"],"clock":["i","1"]}}""")))))
+        assertEquals(mapOf("kashi" to mapOf("theme" to 8)), BackupWhat.prefs(read(packed(what("""{"wifi":{"nets":["s","x"]},"care":{"phones":["s","x"]},"kashi":{"theme":["i","8"],"films":["s","x"],"clock":["i","1"]}}""")))))
 
         for (b in listOf(ByteArray(0), ByteArray(3), ByteBuffer.allocate(4).putInt(-1).array(), ByteBuffer.allocate(4).putInt(Int.MAX_VALUE).array(), packed("{}").copyOf(5), packed("no JSON"), packed("{\"a\":" + "[".repeat(200_000)), packed("[]")))
             trouble("${b.size} bytes", broken) { read(b) }

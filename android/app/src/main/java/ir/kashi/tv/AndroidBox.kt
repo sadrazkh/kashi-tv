@@ -247,6 +247,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private fun otherHomes(): List<ResolveInfo> = pm.queryIntentActivities(HOME, PackageManager.MATCH_DEFAULT_ONLY)
         .filter { val p = it.activityInfo.packageName; p != ctx.packageName && p !in RemoteKeys.SETTINGS && !Regex("setup|provision").containsMatchIn(p) }
 
+    /** What the TV cannot be without: closed from afar, nobody there could open it again. */
+    fun launchers(): Set<String> = otherHomes().map { it.activityInfo.packageName }.toSet() + listOfNotNull(home()) + ASKS + "com.android.systemui"
+
     /** The home screen this box came with. */
     private fun otherHome(): ComponentName? = otherHomes().maxByOrNull { it.priority }?.activityInfo?.let { ComponentName(it.packageName, it.name) }
 
@@ -551,6 +554,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override val servers = VpnServers(ctx, parts)
     override val cabinet by lazy { FileCabinet(ctx, parts) }
     override val backup = BackupBox(ctx, parts)
+    override val care: Care get() = parts.care
 
     private val onTv = OnTv(ctx, parts, live, ::nameOf)
     override fun now(what: String, ms: Long, pkg: String): String? = onTv.act(what, ms, pkg)
@@ -610,8 +614,11 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun away(url: String, key: String): String? {
         val place = if (url.isEmpty()) null else Away.Place(url, key)
         if (place != null) parts.away.check(place)?.let { return it }
-        if (place != parts.place) parts.away.up = false           // another one is greeted first
+        val before = parts.place
+        if (place != before) parts.away.up = false                // another one is greeted first
         parts.place = place
+        // the one it was with would miss it, and tell the phones so
+        if (before != null && before.url != place?.url) thread(name = "care") { runCatching { parts.away.watch(before, 0, emptyList()) } }
         return null
     }
 

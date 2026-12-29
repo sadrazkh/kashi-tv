@@ -30,6 +30,12 @@ class Away(private val api: Api, private val secret: String, private val line: (
     /** What it calls itself; empty: one from before 0.8. */
     @Volatile var version = ""
         private set
+    /** It can tell the phones when nothing is heard of this box; one from before 0.15 cannot. */
+    @Volatile var watches = false
+        private set
+    /** Which greeting this is. A relay that is greeted anew may have forgotten what was left with it. */
+    @Volatile var greeted = 0
+        private set
     private val hands = Executors.newFixedThreadPool(8)
 
     /** The address the phones open. */
@@ -44,13 +50,19 @@ class Away(private val api: Api, private val secret: String, private val line: (
     fun wait(p: Place) {
         try {
             // a wait says nothing for 25 seconds
-            if (!up) hello(p).let { raw = it.optBoolean("raw"); version = it.optString("version").take(60); up = true }
+            if (!up) hello(p).let { raw = it.optBoolean("raw"); version = it.optString("version").take(60); watches = it.optBoolean("watch"); greeted++; up = true }
             val asks = post(p, "poll", NOTHING, 45_000).getJSONArray("asks")
             for (i in 0 until asks.length()) asks.getJSONObject(i).let { a -> hands.execute { runCatching { answer(p, a) } } }
         } catch (e: Exception) { up = false; throw e }
     }
 
     private fun hello(p: Place) = post(p, "hello", NOTHING, 10_000)
+
+    /** [sends] go out once when it has heard nothing of this box for [after] ms; none of them: it is not to watch. How long ago it did so, since it was last asked; null: it did not. */
+    fun watch(p: Place, after: Long, sends: List<Push.Send>): Long? {
+        val all = JSONArray(sends.map { JSONObject().put("url", it.url).put("headers", JSONObject(it.headers)).put("body", Base64.getEncoder().encodeToString(it.body)) })
+        return post(p, "watch", JSONObject().put("after", after).put("sends", all).toString().toByteArray(), 8_000).let { if (it.isNull("told")) null else it.getLong("told") }
+    }
 
     private fun answer(p: Place, a: JSONObject) {
         val path = a.getString("path"); val body = Base64.getDecoder().decode(a.getString("body"))

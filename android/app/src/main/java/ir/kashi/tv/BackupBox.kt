@@ -38,7 +38,8 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
     private var asked = 0L
     private var watch: Thread? = null
     /** The answer, once the box is on its way to be another one. */
-    private var done: JSONObject? = null
+    @Volatile private var done: JSONObject? = null
+    val leaves get() = done != null
     private var lock: FileLock? = null
 
     override fun about(): JSONObject = photos().let { p -> JSONObject().put("at", prefs.getLong("backupAt", 0)).put("photos", p.size).put("size", p.sumOf { it.length() }) }
@@ -148,6 +149,8 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
         Thread.sleep(1_500)                                     // the answer is on its way
         // or Android would start it again by itself, wanted or not
         thread { runCatching { parts.box.vpn(false) } }
+        // the relay will never hear of this box by its old name again, and is not to miss it
+        thread { runCatching { parts.care.heard(Intent.ACTION_SHUTDOWN) } }
         Thread.sleep(2_000)
         // Android starts a service like ours again; where a box does not, this does
         runCatching {

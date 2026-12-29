@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
     <!-- A message or a reminder over a film: from Android 10 on the way for an app to open a screen over another. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- To wake the TV for a phone where there is no ADB (CareBox.kt). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />

@@ -76,6 +76,7 @@ interface Box {
     val servers: Servers
     val cabinet: Cabinet
     val backup: Backup
+    val care: Care
 }
 
 /** The films and files of the box (docs/api.md). An object with "error" in it says what is in the way, as a String does. */
@@ -191,6 +192,26 @@ interface Backup {
     fun restore(by: Pairing.Device): JSONObject
 }
 
+/** Looking after the box from afar (docs/api.md). A String? is null when done, else what is in the way. [phone]: its id among the paired ones. */
+interface Care {
+    /** A number that changes with the news, and what can be done here. */
+    fun brief(): JSONObject
+    /** The TV's picture is on. */
+    val awake: Boolean
+    fun all(phone: String): JSONObject
+    /** Up to 20 seconds: the first news goes there before it is kept. */
+    fun push(to: Push.Sub): String?
+    /** No more news for this phone. */
+    fun quiet(phone: String)
+    /** It is told in this language from now on. */
+    fun speaks(phone: String, language: String)
+    /** Two seconds later. [by]: the name of the phone. */
+    fun restart(by: String): String?
+    fun close(pkg: String): String?
+    /** Wakes the TV, or puts it to sleep. */
+    fun power(on: Boolean): String?
+}
+
 /**
  * The phones' requests (docs/api.md). Plain HTTP and JSON with nothing Android in it: the web server
  * brings them from the home network and Away from the relay, and the JVM tests reach it directly.
@@ -223,7 +244,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1))
+            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1)) }
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("آیکون پیدا نشد", "Icon not found"))
             "POST /api/key" -> {
@@ -377,6 +398,13 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             }
             "POST /api/backup/open" -> unlessError(box.backup.open(o.optString("code")))
             "POST /api/backup/restore" -> unlessError(box.backup.restore(me))
+            "GET /api/care" -> json(box.care.all(me.id))
+            "POST /api/care/push" ->
+                if (o.optString("endpoint").isEmpty()) { box.care.quiet(me.id); ok() }
+                else Push.read(me.id, o, asked(query["lang"]))?.let { unless(box.care.push(it)) } ?: error(400, tx("این گوشی نشانی درستی برای خبرها نداد", "This phone gave no right address for the news"))
+            "POST /api/care/restart" -> unless(box.care.restart(me.name))
+            "POST /api/care/close" -> o.optString("pkg").let { if (!APP.matches(it)) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.care.close(it)) }
+            "POST /api/power" -> if (o.opt("on") !is Boolean) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.care.power(o.getBoolean("on")))
             "GET /api/live/groups" -> unlessError(box.live.groups())
             "GET /api/live/channels" -> unlessError(box.live.channels(query["in"] ?: "", query["q"] ?: "", query["from"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0))
             "GET /api/live/logo" -> box.live.logo(query["id"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("لوگو ندارد", "It has no logo"))
@@ -449,6 +477,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         val THEMES = 1..9
         val NOW = setOf("toggle", "play", "pause", "next", "prev", "seek", "by")
         val LIVE = setOf("next", "prev", "last", "toggle", "source", "record", "stop", "recordings", "guide", "settings")
+        /** The name of an app, with nothing in it that a shell could take for more. */
+        val APP = Regex("[A-Za-z][A-Za-z0-9_]{0,99}(\\.[A-Za-z][A-Za-z0-9_]{0,99}){1,9}")
         /** What these bring is not JSON. */
         val RAW = setOf("/api/photo", "/api/films/piece", "/api/files/piece", "/api/backup/piece")
         /** The most a phone gets of a file at once. */
