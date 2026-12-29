@@ -738,6 +738,7 @@ const socks = (port) => net.createServer((c) => {
     check('and its channels, page after page', fas.channels?.length === 30 && fas.more === true && at > 0 && fas2.channels?.length && !fas.channels.some((c) => c.id === fas2.channels[0].id), JSON.stringify(fas));
     check('a search finds the channel', hits.channels?.[0]?.id === BBC && hits.channels[0].name === 'بی\u200cبی\u200cسی فارسی' && hits.channels[0].country === 'GB', JSON.stringify(hits));
     check('and so does its country', (await tv('channels?in=country:GB&q=' + words)).channels?.[0]?.id === BBC);
+    const sharp = await tv('channels?in=sports&q=' + encodeURIComponent('کیفیت بالا')), allSports = await tv('channels?in=sports'); check('those with a sharp picture can be asked for', sharp.channels?.length > 0 && sharp.channels.map((c) => c.id).join() !== allSports.channels.map((c) => c.id).join(), JSON.stringify(sharp).slice(0, 300));
     const logo = await tv('logo?id=' + BBC), shows = await tv('programmes?id=' + BBC); note(`its logo: ${logo.status} ${logo.bytes || ''}, programmes: ${shows.programmes?.length}`); check('a logo comes, or it is said that there is none', [200, 404].includes(logo.status) && Array.isArray(shows.programmes));
     const from0 = Date.now(), chosen = await tv('play', { id: BBC, in: 'fas', q: '' }), is = await tv('now');
     if (check('a channel chosen on the phone comes on over the home screen', chosen.status === 200 && liveOn() && is.open === true && is.channel?.id === BBC && is.source >= 1, `${JSON.stringify(chosen)} ${JSON.stringify(is)} ${top()}`)) {

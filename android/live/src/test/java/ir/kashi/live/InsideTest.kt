@@ -22,7 +22,7 @@ class InsideTest {
     @Test fun theGroupsAreTheTVsOwn() {
         val own = Regex("\"([^\"]*)\" to liveText\\(\"([^\"]*)\"").findAll(source("BrowseScreen.kt").part("private val filters = listOf(", "\n    )")).map { it.groupValues[1] to it.groupValues[2] }.toList()
         assertEquals(own, Lists.GROUPS)
-        assertEquals("lists that are none of these and are made anew each time", ChannelGroups.availability.keys, Lists.ANEW)
+        assertEquals("lists that are none of these and are made anew each time", ChannelGroups.availability.keys + ChannelGroups.sourceFilters.keys, Lists.ANEW)
     }
 
     @Test fun theNoteOfANewerFileIsWhereItWas() {
@@ -80,5 +80,5 @@ class InsideTest {
         assertEquals(listOf("playing", "paused", "stopped", "loading", "loading"), listOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_PAUSED, PlaybackState.STATE_ERROR, PlaybackState.STATE_BUFFERING, null).map(Phone::state))
     }
 
-    private companion object { const val ROWS = "7341ce231ff8eeb9" }
+    private companion object { const val ROWS = "68f92caaf2e0882a" }
 }

@@ -29,6 +29,13 @@ internal class Lists(private val app: Context) {
      * is that list's next. [ids]: the favourites or the last seen ones, for these two. [again]: with what was on before.
      */
     fun rows(scope: String, words: String, ids: List<String>?, from: Int, n: Int, again: Boolean = false): List<Channel> {
+        // «ورزشی با کیفیت بالا»: of what the rest of it finds, those with a sharp picture
+        if (words.isNotBlank()) qualitySearch(words)?.let { rest ->
+            val sharp = SourceHealth(app).observedHd() + db.highDefinition()
+            if (ids != null) return rows(scope, rest, ids.filter { it in sharp }, from, n)
+            if (scope == MINE) return playlist.personal(sharp.filter { isMine(it) }, rest).drop(from).take(n)
+            return generateSequence(0) { it + 64 }.map { db.search(rest, scope, 64, it) }.takeWhile { it.isNotEmpty() }.flatten().filter { it.id in sharp }.drop(from).take(n).toList()
+        }
         // «شبکه ترکی با زیرنویس فارسی»: of the channels seen here, those that had it
         if (words.isNotBlank()) TrackQuery.parse(words)?.let { asked ->
             return asked.ids(app, ids).chunked(96).asSequence().flatMap { some ->
@@ -123,8 +130,8 @@ internal class Lists(private val app: Context) {
         const val COUNTRY = "country:"
         /** Where SatelliteList and Catalog note which file it is. */
         const val NEWER = "satellite-list-v1"
-        /** ChannelGroups.availability: who has a guide, and whose recording worked, are looked up anew each time. No place in them is one for long, and the phones have neither. */
-        val ANEW = setOf("guide24", "sampled")
+        /** ChannelGroups.availability and sourceFilters: who has a guide, more than one source, or worked today is looked up anew each time. No place in them is one for long, and the phones have neither. */
+        val ANEW = setOf("guide24", "sampled", "multiple", "played")
         /** To one page of the phone. */
         const val MANY = 30
 
