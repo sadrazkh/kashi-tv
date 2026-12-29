@@ -769,8 +769,14 @@ const socks = (port) => net.createServer((c) => {
       const past = await turn('next'); check('its question about recording is on the TV, and gone with the next channel', rec.status === 200 && asks1 && past.status === 200 && await until(() => over() === picture, 6), `${JSON.stringify([rec, past])} ${picture} ${over()}`);
       const stop = await turn('stop'), idle = await tv('now'); check('stop leads back to its list', stop.status === 200 && idle.open === true && idle.state === 'stopped' && idle.channel === null && liveOn() && await until(async () => await nowOn() === null, 10), JSON.stringify([stop, idle, await nowOn()]));
       check('and then there is no next one', (await turn('next')).status === 409); await goesDown('the arrows move in it', `${PKG}/${LIVE}`);
+      // what really played here comes first among equals from now on, on the TV and on the phone alike
+      const ids = async (p) => ((await tv('channels?' + p)).channels || []).map((c) => c.id), then = await ids('q=bbc'), a1 = await tv('play', { id: then[1], in: '', q: 'bbc' }), a2 = await turn('next'), n5 = await on();
+      if (then.join() === some.join()) note('nothing that was watched has moved up in the search');
+      check('the same search after some were watched is one list on both', [a1, a2].every((r) => r.status === 200) && then.length === some.length && n5 === then[2], `${n5} ${JSON.stringify([a1, a2, then, some])}`);
+      const safeWords = 'خبری با پشتیبان', safe = await ids('q=' + encodeURIComponent(safeWords)), news = await ids('q=' + encodeURIComponent('خبری')), b1 = await tv('play', { id: safe[1], in: '', q: safeWords }), b2 = await turn('next'), n6 = await on();
+      check('those with more than one source can be asked for, and the TV has the same ones', safe.length > 2 && safe.join() !== news.join() && [b1, b2].every((r) => r.status === 200) && n6 === safe[2], `${n6} ${JSON.stringify([b1, b2, safe])}`); await turn('stop');
       // a list of the viewer's own, as kashi-live keeps it (Playlist.kt). It is put there by root, which not every emulator lends
-      const mine3 = [1, 2, 3].map((i) => 'm3u:KashiOwnChannelNumber' + i), store = `/data/data/${PKG}/no_backup`, ownDb = store + '/playlist-v1.db', there = '/data/local/tmp/own.db';
+      const last = await ids('q=bbc'), mine3 = [1, 2, 3].map((i) => 'm3u:KashiOwnChannelNumber' + i), store = `/data/data/${PKG}/no_backup`, ownDb = store + '/playlist-v1.db', there = '/data/local/tmp/own.db';
       try {
         const file = path.join(shots, 'own.db'); fs.rmSync(file, { force: true });
         execFileSync('python3', ['-c', `import sqlite3, sys
@@ -782,13 +788,13 @@ db.commit()`, file, ...mine3]);
         const whose = sh(`su 0 stat -c %u:%g ${store}`), label = /\S*:object_r:\S+/.exec(sh(`su 0 ls -Zd ${store}`))[0];
         sh(`su 0 cp ${there} ${ownDb} && su 0 chown ${whose} ${ownDb} && su 0 chmod 600 ${ownDb} && su 0 chcon ${label} ${ownDb}`);
       } catch (e) { note('no list of one\'s own here: ' + String(e.stderr || e.message).slice(0, 200)); }
-      const ids = async (p) => ((await tv('channels?' + p)).channels || []).map((c) => c.id), listed = await ids('in=mine');
+      const listed = await ids('in=mine');
       if (listed.join() !== mine3.join()) note('the list of one\'s own is not read here: ' + listed.join());
       else {
         const all = await ids('q=bbc'), rest = await ids('q=bbc&from=30');
-        check('a search has one\'s own channels first, and then the others as before', all.join() === [...mine3, ...some].slice(0, 30).join() && rest[0] === some[27], JSON.stringify([all, rest[0], some]));
-        const first = await tv('play', { id: some[0], in: '', q: 'bbc' }), m1 = await on(), before = await turn('prev'), m2 = await on();
-        check('and the TV\'s own list is the same one', first.status === 200 && m1 === some[0] && before.status === 200 && m2 === mine3[2], `${m1} ${m2} ${JSON.stringify([first, before])}`);
+        check('a search has one\'s own channels first, and then the others as before', all.join() === [...mine3, ...last].slice(0, 30).join() && rest[0] === last[27], JSON.stringify([all, rest[0], last]));
+        const first = await tv('play', { id: last[0], in: '', q: 'bbc' }), m1 = await on(), before = await turn('prev'), m2 = await on();
+        check('and the TV\'s own list is the same one', first.status === 200 && m1 === last[0] && before.status === 200 && m2 === mine3[2], `${m1} ${m2} ${JSON.stringify([first, before])}`);
         // its page of one's own channels is there, and one from another list is chosen on the phone
         const o1 = await tv('play', { id: mine3[0], in: 'mine', q: '' }), m3 = await on(), o2 = await turn('stop'), o3 = await tv('play', { id: fas.channels[1].id, in: 'fas', q: '' }), m4 = await on();
         check('after one\'s own list the channel that was chosen comes on, and no other', [o1, o2, o3].every((r) => r.status === 200) && m3 === mine3[0] && m4 === fas.channels[1].id, `${m3} ${m4} ${JSON.stringify([o1, o2, o3])}`);

@@ -12,7 +12,22 @@ internal class Lists(private val app: Context) {
     private val db: Catalog get() {
         val now = state.all
         opened?.let { (had, then) -> if (then == now) return had; opened = null; had.close() }
-        return Catalog(app).also { opened = it to now }
+        return Catalog(app).also { it.prefer(first); opened = it to now }
+    }
+    /** The channels that stand first among equals in the search at hand. */
+    private var first = emptyList<String>()
+    private val firsts = LinkedHashMap<Pair<String, String>, List<String>>()
+
+    /**
+     * What was watched here lately comes first among equals in a search, as MainActivity.request has it: by what was so on the
+     * first page, for the pages after it and for the channel chosen out of it. [fresh]: this is that page. To be said before [rows].
+     */
+    fun prefer(scope: String, words: String, recent: List<String>, fresh: Boolean): List<String> {
+        val of = scope to words
+        first = if (words.isBlank()) emptyList() else firsts[of].takeUnless { fresh } ?: SourceHealth(app).let { h -> recent.filter { !isMine(it) && h.recentSuccess(db.sources(it)) } }
+        if (words.isNotBlank()) { firsts.remove(of); firsts[of] = first; if (firsts.size > 8) firsts.remove(firsts.keys.first()) }
+        db.prefer(first)
+        return first
     }
     private val playlist by lazy { Playlist(app) }
     private val guide by lazy { Guide(app) }
@@ -29,12 +44,13 @@ internal class Lists(private val app: Context) {
      * is that list's next. [ids]: the favourites or the last seen ones, for these two. [again]: with what was on before.
      */
     fun rows(scope: String, words: String, ids: List<String>?, from: Int, n: Int, again: Boolean = false): List<Channel> {
-        // «ورزشی با کیفیت بالا»: of what the rest of it finds, those with a sharp picture
-        if (words.isNotBlank()) qualitySearch(words)?.let { rest ->
-            val sharp = SourceHealth(app).observedHd() + db.highDefinition()
-            if (ids != null) return rows(scope, rest, ids.filter { it in sharp }, from, n)
-            if (scope == MINE) return playlist.personal(sharp.filter { isMine(it) }, rest).drop(from).take(n)
-            return generateSequence(0) { it + 64 }.map { db.search(rest, scope, 64, it) }.takeWhile { it.isNotEmpty() }.flatten().filter { it.id in sharp }.drop(from).take(n).toList()
+        // «ورزشی با کیفیت بالا», «خبری با پشتیبان»: of what the rest of it finds, those with a sharp picture, or with more than one source
+        val safe = if (words.isBlank()) null else backupSearch(words)
+        if (words.isNotBlank()) (safe ?: qualitySearch(words))?.let { rest ->
+            val some = if (safe == null) SourceHealth(app).observedHd() + db.highDefinition() else several(keep = from > 0 || again)
+            if (ids != null) return rows(scope, rest, ids.filter { it in some }, from, n)
+            if (scope == MINE) return playlist.personal(some.filter { isMine(it) }, rest).drop(from).take(n)
+            return generateSequence(0) { it + 64 }.map { db.search(rest, scope, 64, it) }.takeWhile { it.isNotEmpty() }.flatten().filter { it.id in some }.drop(from).take(n).toList()
         }
         // «شبکه ترکی با زیرنویس فارسی»: of the channels seen here, those that had it
         if (words.isNotBlank()) TrackQuery.parse(words)?.let { asked ->
@@ -79,6 +95,12 @@ internal class Lists(private val app: Context) {
             }.drop(from).take(n).toList()
         }
     }
+
+    private var more: Set<String>? = null
+    /** Who has more than one source: many are looked up for it, so the pages after the first one [keep] it. */
+    private fun several(keep: Boolean): Set<String> = more?.takeIf { keep } ?: Refresh(app).let { links ->
+        db.multiple(links.changedIds() + playlist.alternativeIds()) { id -> playlist.alternatives(id, links.sources(id, db.sources(id))) }.toSet()
+    }.also { more = it }
 
     private fun onAir(words: String, asked: ProgrammeQuery, scope: String): Hits {
         val what = LinkedHashMap<String, Programme>()

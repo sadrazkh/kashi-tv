@@ -59,6 +59,9 @@ internal object Inside {
     /** What was on by the guide when that was looked for. These two are its [worker]'s alone. */
     val liveHits = Var<List<Channel>?>(TV, "liveHits", List::class.java)
     val liveKey = Var<Pair<String, String>?>(TV, "liveKey", Pair::class.java)
+    /** Its catalogue, once the list was there, and what stands first in that for the search at hand: the [worker]'s too. */
+    val database = Var<Catalog?>(TV, "database", Catalog::class.java)
+    val first = Var<List<String>>(Catalog::class.java, "preferred", List::class.java)
     val worker = Var<ExecutorService>(TV, "worker", ExecutorService::class.java)
     val resultPending = Var<Boolean>(TV, "resultPending", YES)
     val pendingPlay = Var<Boolean>(TV, "pendingPlay", YES)

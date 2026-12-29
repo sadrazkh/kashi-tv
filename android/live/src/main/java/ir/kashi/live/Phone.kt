@@ -155,9 +155,12 @@ object Phone {
 
     private fun channels(scope: String, words: String, from: Int, lang: String): JSONObject {
         val ids = ids(scope, fresh = from == 0)
-        val favourites = onMain { library().favorites.toSet() }
-        return onLists { it.channels(it.inward(scope), words, ids, from, favourites, lang) }
+        val (favourites, seen) = onMain { library().let { it.favorites.toSet() to lately(it) } }
+        return onLists { l -> l.inward(scope).let { l.prefer(it, words, seen, fresh = from == 0); l.channels(it, words, ids, from, favourites, lang) } }
     }
+
+    /** As many of the last seen ones as the TV looks at, if it is to remember any. */
+    private fun lately(l: Library): List<String> = if (l.remember) l.recent.take(32) else emptyList()
 
     /** The favourites and the last seen ones as the phone's list has them: watching a channel puts it first, and the list is not to turn under the finger. */
     private val kept = ConcurrentHashMap<String, List<String>>()
@@ -192,7 +195,7 @@ object Phone {
     // ---- a channel, by its place in the TV's own list
 
     /** A list of the TV's and the place in it. */
-    private class Place(val scope: String, val words: String, val ids: List<String>?, val at: Int, val hits: Lists.Hits?)
+    private class Place(val scope: String, val words: String, val ids: List<String>?, val at: Int, val hits: Lists.Hits?, val first: List<String>)
     private val asked = AtomicInteger()
 
     private fun play(id: String, scope: String, words: String): JSONObject {
@@ -201,6 +204,7 @@ object Phone {
         // from a list that has it no more, or from none: the whole list is around it then
         val place = place(id, scope, words) ?: place(id, if (Lists.isMine(id)) Lists.MINE else "", "") ?: throw Trouble(GONE)
         val a = shown(end)
+        if (place.first.isNotEmpty()) opened(a, end) { mine == asked.get() }
         onMain { if (mine == asked.get()) choose(a, place) }
         settle(a, end)
         if (mine == asked.get() && onMain { Inside.player[a]?.let { Inside.channel[it] }?.id } != id) throw Trouble(Words("این شبکه باز نشد", "This channel did not open"))
@@ -208,7 +212,11 @@ object Phone {
     }
 
     private fun place(id: String, scope: String, words: String): Place? {
-        fun find(ids: List<String>?) = onLists { l -> l.place(id, scope, words, ids)?.let { Place(scope, words, ids, it, l.hits(scope, words)) } }
+        val seen = onMain { lately(library()) }
+        fun find(ids: List<String>?) = onLists { l ->
+            val first = l.prefer(scope, words, seen, fresh = false)
+            l.place(id, scope, words, ids)?.let { Place(scope, words, ids, it, l.hits(scope, words), first) }
+        }
         val ids = ids(scope, fresh = false)
         return find(ids) ?: if (ids == null) null else find(ids(scope, fresh = true))
     }
@@ -216,7 +224,8 @@ object Phone {
     /** As MainActivity.activate does it, once its list is that list. */
     private fun choose(a: MainActivity, p: Place) {
         val newer = Inside.mirrorPending[a]                       // the place is one in that file's list
-        val same = !newer && Inside.player[a] != null && Inside.fromGuide[a] == null && Inside.filter[a] == p.scope && wordsOn(a) == p.words && Inside.ids[a] == p.ids
+        val same = !newer && Inside.player[a] != null && Inside.fromGuide[a] == null && Inside.filter[a] == p.scope && wordsOn(a) == p.words && Inside.ids[a] == p.ids &&
+            Inside.database[a]?.let { Inside.first[it] }.orEmpty() == p.first
         if (same) clear(a) else {
             bare(a)
             if (newer) { Inside.resultPending[a] = false; Inside.adoptMirror(a) }
@@ -228,8 +237,18 @@ object Phone {
             Inside.ids[a] = p.ids
             Inside.rows[a] = emptyList()                          // the page of the list it had: the place is one in this list
         }
+        Inside.worker[a].execute { Inside.database[a]?.prefer(p.first) }
         p.hits?.let { h -> Inside.worker[a].execute { Inside.liveHits[a] = h.all; Inside.liveKey[a] = h.words to h.scope } }
         Inside.request(a, p.at / Inside.perPage, p.at % Inside.perPage, null, false)
+    }
+
+    /** Its catalogue is there, the newer one if there is one: one that is opened after [choose] would know nothing of what stands first. */
+    private fun opened(a: MainActivity, end: Long, still: () -> Boolean) {
+        onMain { if (still() && Inside.mirrorPending[a]) { bare(a); Inside.resultPending[a] = false; Inside.adoptMirror(a) } }
+        while (onMain { Inside.resultPending[a] }) {
+            if (SystemClock.uptimeMillis() > end) throw Trouble(SLOW)
+            Thread.sleep(50)
+        }
     }
 
     /** Until the channel that was asked for is on, or is not to be. */

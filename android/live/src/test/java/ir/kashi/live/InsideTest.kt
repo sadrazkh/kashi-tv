@@ -99,5 +99,5 @@ class InsideTest {
         assertEquals(listOf("playing", "paused", "stopped", "loading", "loading"), listOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_PAUSED, PlaybackState.STATE_ERROR, PlaybackState.STATE_BUFFERING, null).map(Phone::state))
     }
 
-    private companion object { const val ROWS = "b42e7053ed4f80c5" }
+    private companion object { const val ROWS = "6aa04b52b31c700f" }
 }
