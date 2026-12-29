@@ -525,6 +525,8 @@ function drawNews() {
   $('about').hidden = !u;
 }
 const WAYS = { home: tr`صفحه‌ی اصلی است`, keys: tr`با «دکمه‌های کاشی»`, over: tr`با اجازه‌ی آمدن روی برنامه‌ها`, free: tr`خودش`, adb: tr`از راه ADB`, hand: tr`کسی بازش کرد`, open: tr`از قبل باز بود` };
+const FRONTS = { kashi: tr`خود کاشی`, question: tr`سؤالی روی کاشی`, launcher: tr`صفحه‌ی اصلی خود باکس`, app: tr`یک برنامه‌ی دیگر`, unknown: tr`معلوم نشد` };
+const WAITS = { app: tr`برنامه‌ی دیگری باز بود`, sound: tr`چیزی پخش می‌شد`, way: tr`اجازه‌ی آمدن نداشت`, coming: tr`داشت باز می‌شد` };
 /** How the box's last start went, and whose home screen may have been in the way. Older boxes do not tell. */
 function startLines({ start: s, homes }) {
   if (!s) return [];
@@ -532,6 +534,9 @@ function startLines({ start: s, homes }) {
   return [
     [tr`صفحه‌ی اصلی دیگر`, homes.map((h) => (h.above ? tr`${tag(h.pkg)} (جلوتر از بقیه)` : tag(h.pkg))).join(tr`، `) || tr`ندارد`],
     [tr`خبر روشن شدن`, s.by ? tr`${after(s.told)}، ${tag(s.by)}` : tr`به کاشی نرسید`],
+    ...(s.booted > s.told ? [[tr`خبر خود اندروید`, after(s.booted)]] : []),
+    ...(s.front ? [[tr`آن موقع جلو بود`, FRONTS[s.front] || s.front]] : []),
+    ...Object.entries(s.waited || {}).filter(([, ms]) => ms >= 1000).map(([k, ms]) => [tr`کاشی منتظر ماند`, tr`${tag(Math.round(ms / 1e3))} ثانیه، ${WAITS[k] || k}`]),
     [tr`کاشی آمد`, s.way ? tr`${after(s.came)}، ${WAYS[s.way] || s.way}` : tr`نه`],
     ...(s.covered ? [[tr`صفحه‌ی دیگری رویش آمد`, tr`${tag(s.covered)} بار`]] : [])
   ];

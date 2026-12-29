@@ -45,6 +45,8 @@ class HomeKeeper(private val fresh: Boolean = false) {
     /** How often something came over Kashi in this start. */
     var covered = 0
         private set
+    /** Of those, how many before Android told of the start: till then everything comes by itself, and nobody is against Kashi. */
+    private var before: Int? = null
 
     fun next(n: Now): Step {
         val shows = n.front == Front.KASHI || n.front == Front.QUESTION
@@ -52,7 +54,8 @@ class HomeKeeper(private val fresh: Boolean = false) {
         comes = n.comes
         if (!shows && there && n.front != Front.APP) { there = false; covered++ }
         if (shows || n.comes > 0 || n.front == Front.LAUNCHER) untouched = false
-        val done = n.used || n.ms - n.heard > WATCH_MS || covered > (if (n.front == Front.UNKNOWN) BACK_UNSEEN else BACK)
+        if (n.heard > 0 && before == null) before = covered
+        val done = n.used || n.ms - n.heard > WATCH_MS || covered - (before ?: 0) > (if (n.front == Front.UNKNOWN) BACK_UNSEEN else BACK)
         wait = when {
             done || there -> null
             // the box's own welcome or advertisement, and a launcher that does not say it is one, are apps too: such a one is come over, once

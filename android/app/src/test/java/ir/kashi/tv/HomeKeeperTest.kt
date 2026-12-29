@@ -87,6 +87,12 @@ class HomeKeeperTest {
         assertEquals(Step.COME, step(Front.LAUNCHER, 150_000)); assertEquals(Step.WAIT, step(Front.KASHI)); assertEquals(Step.DONE, step(Front.LAUNCHER, 30_000))
     }
 
+    @Test fun whatCameOverItBeforeAndroidsOwnWordIsNotHeldAgainstAnybody() {
+        fun over() { assertEquals(Step.COME, step(Front.UNKNOWN, HomeKeeper.AGAIN_MS)); assertEquals(Step.WAIT, step(Front.KASHI)) }
+        fresh(); over(); over(); heard = ms; assertEquals(Step.WAIT, step(Front.KASHI)); over(); assertEquals(2, keeper.covered)
+        assertEquals(Step.DONE, step(Front.UNKNOWN, HomeKeeper.AGAIN_MS))
+    }
+
     @Test fun itSaysWhatItWaitsFor() {
         fun why(front: Front, playing: Boolean = false, way: Boolean = true): Wait? { step(front, playing = playing, way = way); return keeper.wait }
         fresh(); assertEquals(Wait.WAY, why(Front.LAUNCHER, way = false)); assertEquals(Wait.APP, why(Front.APP, way = false)); assertEquals(Wait.SOUND, why(Front.UNKNOWN, playing = true))

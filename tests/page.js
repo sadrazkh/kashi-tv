@@ -399,6 +399,8 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await I.sees(`$('apps').textContent.includes('VLC')`); await vlc(); check('an app is put on the TV\'s home', await until(onHome) && await I.sees(`state.tiles.at(-1).label === 'VLC' && new Set(state.tiles.map((t) => t.color)).size === 5`)); await vlc(); check('and taken off it', await until(async () => !(await onHome())));
   await I.press('#autoUpdate'); check('the nightly update is turned off', await until(async () => (await tv()).autoUpdate === false));
   await I.js(`go('aboutPage')`);
+  await I.js(`$('about').open = true`); await I.sees(`report`); const said = await I.js(`report`);
+  check('the report tells where a slow start lost its time', ['خبر روشن شدن: 15 ثانیه بعد از روشن شدن، NowListener', 'خبر خود اندروید: 21 ثانیه بعد', 'آن موقع جلو بود: صفحه‌ی اصلی خود باکس', 'کاشی منتظر ماند: 6 ثانیه، اجازه‌ی آمدن نداشت', 'کاشی منتظر ماند: 3 ثانیه، داشت باز می‌شد', 'کاشی آمد: 24 ثانیه بعد'].every((l) => said.includes(l)), said); await I.js(`$('about').open = false`);
   await I.press('#leave'); check('the box\'s own home screen is one press away', await until(async () => (await tv()).showing === 'صفحه‌ی خود باکس'));
   await I.press('#tvSettings'); check('so are the TV\'s settings', await until(async () => (await tv()).showing === 'تنظیمات'));
   await I.js(`window.confirm = (q) => { window.asked = q; return false; }`); await I.press('#remove'); await new Promise((r) => setTimeout(r, 400));
