@@ -20,7 +20,8 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', ttf: 'font/ttf', png: 'image/png', webp: 'image/webp' };
 const HOLD = 25000, GONE = 15000, ANSWER = 60000, WAITING = 30, PHONE_BODY = 3 << 20, BOX_BODY = 12 << 20;
 const GUESSES = 100, SPAN = 10 * 60000;     // a box left with an old key asks some twenty times in this while, and must not shut its own home out
-const OFF = JSON.stringify({ error: 'تلویزیون الان به اینترنت وصل نیست' });
+/** The relay's own sentences are few. A phone is answered in the language it asks in, by the box and here: lang=en, or none for Persian. */
+const inTongue = (url) => (fa, en) => (url.searchParams.get('lang') === 'en' ? en : fa);
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
 /** A box answers with JSON, pictures and plain bytes, never with a page of its own on this address. */
 const harmless = (type) => /^(application\/(json|octet-stream)|image\/(png|jpeg|webp))(?=;|$)/.exec(type)?.[0] || 'text/plain';
@@ -187,12 +188,13 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     res.setHeader('Access-Control-Allow-Origin', '*');
     if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', { 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' });
     if (req.method !== 'GET' && req.method !== 'POST') return json(res, 405, {});
+    const tx = inTongue(url), off = JSON.stringify({ error: tx('تلویزیون الان به اینترنت وصل نیست', 'The TV isn’t connected to the internet right now') });
     // these two are open to whoever has a code; no paired phone is ever stopped here
     const whose = /^api\/(pair|go)$/.test(name) && who(req), guess = whose && id + whose;
-    if (guess && tired(guess)) return json(res, 429, { error: 'این کد چند بار اشتباه بود. ده دقیقه صبر کن.' });
+    if (guess && tired(guess)) return json(res, 429, { error: tx('این کد چند بار اشتباه بود. ده دقیقه صبر کن.', 'The code was wrong a few times. Wait ten minutes.') });
     const b = boxes.get(id);
-    if (!b || (!b.poll && Date.now() - b.seen > gone)) return send(res, 503, 'application/json', OFF);
-    if (b.asks.length >= WAITING) return json(res, 503, { error: 'تلویزیون سرش شلوغ است، کمی صبر کن' });
+    if (!b || (!b.poll && Date.now() - b.seen > gone)) return send(res, 503, 'application/json', off);
+    if (b.asks.length >= WAITING) return json(res, 503, { error: tx('تلویزیون سرش شلوغ است، کمی صبر کن', 'The TV is busy, wait a moment') });
     const body = await read(req, PHONE_BODY), query = Object.fromEntries(url.searchParams);
     if (name === 'api/line') {
       // open to whoever knows the box's address here, and each makes the box write to where it is told
@@ -205,9 +207,9 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
       query.udp = String(shown || bridge.socket.address().port);
     }
     const ask = crypto.randomBytes(12).toString('hex');
-    const late = setTimeout(() => w.done(504, 'application/json', JSON.stringify({ error: 'تلویزیون جواب نداد' })), answer);
+    const late = setTimeout(() => w.done(504, 'application/json', JSON.stringify({ error: tx('تلویزیون جواب نداد', 'The TV didn’t answer') })), answer);
     // nobody has come for it: the box went off after its last wait
-    const left = setTimeout(() => { if (b.asks.some((a) => a.id === ask)) w.done(503, 'application/json', OFF); }, gone);
+    const left = setTimeout(() => { if (b.asks.some((a) => a.id === ask)) w.done(503, 'application/json', off); }, gone);
     const forget = () => { clearTimeout(late); clearTimeout(left); b.asks = b.asks.filter((a) => a.id !== ask); open.delete(ask); };
     const w = { box: id, done: (status, type, out) => {
       forget();
@@ -227,7 +229,7 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     const work = box && req.method === 'POST' ? fromBox(req, res, box[1])
       : phone ? fromPhone(req, res, phone[1], phone[2], url)
       : Promise.resolve(send(res, url.pathname === '/' ? 200 : 404, 'text/plain; charset=utf-8', url.pathname === '/' ? 'Kashi relay' : 'not found'));
-    work.catch((e) => { if (!res.headersSent) json(res, e.status || 400, { error: e.status ? 'این فایل برای فرستادن از راه دور بزرگ است' : 'درخواست خوانا نبود' }); });
+    work.catch((e) => { if (!res.headersSent) json(res, e.status || 400, { error: e.status ? inTongue(url)('این فایل برای فرستادن از راه دور بزرگ است', 'This file is too large to send from afar') : inTongue(url)('درخواست خوانا نبود', 'The request could not be read') }); });
   });
   // longer than Caddy keeps an idle line (two minutes), or now and then a key press goes into one just closed
   server.keepAliveTimeout = 150000;

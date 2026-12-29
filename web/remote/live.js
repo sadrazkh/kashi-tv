@@ -6,7 +6,7 @@ const LIVE = 'ir.kashi.live';
 /** An older box does not say it: there its tile only opens the app on the TV. */
 const hasLive = () => !!state?.live;
 /** A country's name; its two letters on a phone too old to know it. */
-const land = (code) => { try { return new Intl.DisplayNames(['fa'], { type: 'region' }).of(code); } catch { return code; } };
+const land = (code) => { try { return new Intl.DisplayNames([LOCALE], { type: 'region' }).of(code); } catch { return code; } };
 ICONS.star = '<path d="M12 3.200l2.700 5.500 6.100.900-4.400 4.300 1 6L12 17.100l-5.400 2.800 1-6-4.400-4.300 6.100-.900z"/>';
 /** Only when it is another: what a screen reader follows is not to be read out every two seconds. */
 const sayIn = (node, text) => { if (node.textContent !== text) node.textContent = text; };
@@ -14,10 +14,10 @@ const nowThere = () => Date.now() + ahead;
 /** The programme that runs now, by the TV's clock: what was told of a channel may be an hour old. */
 const running = (c) => [c.now, c.next].find((p) => p && p.start <= nowThere() && nowThere() < p.end) || null;
 
-/** «ساعت ۲۱:۰۰», «فردا ساعت ۲۱:۰۰», «جمعه ساعت ۲۱:۰۰»: by the TV's clock too. */
+/** «ساعت ۲۱:۰۰», «فردا ساعت ۲۱:۰۰», «جمعه ساعت ۲۱:۰۰»: by the TV's clock too. It begins what is said. */
 function whenIs(ms) {
   const day = (x) => Math.floor(there(x) / 864e5), n = day(ms) - day(nowThere());
-  return (n < 1 ? '' : n === 1 ? 'فردا ' : there(ms).toLocaleDateString('fa-IR', { weekday: 'long', timeZone: 'UTC' }) + ' ') + 'ساعت ' + hour(ms);
+  return n < 1 ? tr`ساعت ${hour(ms)}` : n === 1 ? tr`فردا ساعت ${hour(ms)}` : tr`${there(ms).toLocaleDateString(LOCALE, { weekday: 'long', timeZone: 'UTC' })} ساعت ${hour(ms)}`;
 }
 
 /* ---------- what is on now ---------- */
@@ -41,28 +41,28 @@ async function watchLive() {
 }
 function sawAir(r) { if (onItsWayThere && r.channel?.id !== tuned.id) return; air = r; drawAir(); }
 /** What the TV says over the picture, or how it is; empty: it plays. */
-const saysNow = () => air.said || { loading: 'دارد باز می‌شود…', paused: 'نگه داشته شده', stopped: 'پخش نمی‌شود' }[air.state] || '';
+const saysNow = () => air.said || { loading: tr`دارد باز می‌شود…`, paused: tr`نگه داشته شده`, stopped: tr`پخش نمی‌شود` }[air.state] || '';
 function drawAir() {
   const c = air?.channel;
   $('onAir').classList.toggle('on', !!c); $('onAir').classList.toggle('loading', !!c && air.state === 'loading');
   if (guide && guide !== c?.id) showGuide(c?.id || null);
   for (const r of strips.values()) r.tell();
   if (!c) {
-    sayIn($('airIdle'), !air ? 'دارد از تلویزیون می‌پرسد…' : air.open ? 'کاشی لایو روی تلویزیون باز است' : 'الان شبکه‌ای پخش نمی‌شود');
-    sayIn($('airHint'), air ? 'هر شبکه‌ای را بزنی، روی تلویزیون می‌آید.' : '');
+    sayIn($('airIdle'), !air ? tr`دارد از تلویزیون می‌پرسد…` : air.open ? tr`کاشی لایو روی تلویزیون باز است` : tr`الان شبکه‌ای پخش نمی‌شود`);
+    sayIn($('airHint'), air ? tr`هر شبکه‌ای را بزنی، روی تلویزیون می‌آید.` : '');
     $('airOpen').hidden = !air || air.open;
     return;
   }
   const p = running(c), says = saysNow();
   if ($('airLogo').dataset.id !== c.id) { $('airLogo').dataset.id = c.id; $('airLogo').replaceChildren(logo(c)); $('airName').replaceChildren(named('bdi', c.name)); }
-  sayIn($('airSaid'), says || p?.title || 'پخش زنده');
-  sayIn($('airLeft'), p ? (says ? p.title : about(p.end - nowThere()) + ' مانده') : c.next?.start > nowThere() ? 'ساعت ' + hour(c.next.start) + ': ' + c.next.title : land(c.country || ''));
+  sayIn($('airSaid'), says || p?.title || tr`پخش زنده`);
+  sayIn($('airLeft'), p ? (says ? p.title : tr`${about(p.end - nowThere())} مانده`) : c.next?.start > nowThere() ? tr`ساعت ${hour(c.next.start)}: ${c.next.title}` : land(c.country || ''));
   $('airMeter').classList.toggle('none', !p); if (p) refill($('airMeter'), (nowThere() - p.start) / (p.end - p.start));
   const b = $('airToggle'), what = ['paused', 'stopped'].includes(air.state) ? 'play' : 'pause';
-  if (b.dataset.what !== what) { b.dataset.what = what; b.replaceChildren(drawing(what), what === 'play' ? 'ادامه' : 'نگه‌دار'); }
+  if (b.dataset.what !== what) { b.dataset.what = what; b.replaceChildren(drawing(what), what === 'play' ? tr`ادامه` : tr`نگه‌دار`); }
   $('airFav').setAttribute('aria-pressed', String(!!c.fav));
-  $('airSource').disabled = !(air.sources > 1); sayIn($('airSources'), air.sources > 1 ? number(air.source) + ' از ' + number(air.sources) : '');
-  $('airRecord').setAttribute('aria-pressed', String(!!air.recording)); sayIn($('airRecord'), air.recording ? 'دارد ضبط می‌شود' : 'ضبط');
+  $('airSource').disabled = !(air.sources > 1); sayIn($('airSources'), air.sources > 1 ? tr`${number(air.source)} از ${number(air.sources)}` : '');
+  $('airRecord').setAttribute('aria-pressed', String(!!air.recording)); sayIn($('airRecord'), air.recording ? tr`دارد ضبط می‌شود` : tr`ضبط`);
 }
 
 /** A press; no answer from before it puts back what the page shows since. */
@@ -89,10 +89,10 @@ async function tune(c, list) {
   if (wrong) { toast(wrong); air = was; drawAir(); }
   askSoon(); refresh();
 }
-$('airPrev').onclick = () => command('prev', { state: 'loading', said: 'شبکه‌ی قبلی…' });
-$('airNext').onclick = () => command('next', { state: 'loading', said: 'شبکه‌ی بعدی…' });
-$('airLast').onclick = () => command('last', { state: 'loading', said: 'شبکه‌ای که قبلش بود…' });
-$('airSource').onclick = () => command('source', { state: 'loading', said: 'منبع دیگر…' });
+$('airPrev').onclick = () => command('prev', { state: 'loading', said: tr`شبکه‌ی قبلی…` });
+$('airNext').onclick = () => command('next', { state: 'loading', said: tr`شبکه‌ی بعدی…` });
+$('airLast').onclick = () => command('last', { state: 'loading', said: tr`شبکه‌ای که قبلش بود…` });
+$('airSource').onclick = () => command('source', { state: 'loading', said: tr`منبع دیگر…` });
 $('airToggle').onclick = () => {
   const c = air.channel;
   // one that gave up, or is no more in front, is begun again
@@ -102,10 +102,10 @@ $('airToggle').onclick = () => {
 $('airFav').onclick = () => favour(air.channel, !air.channel.fav);
 /** What goes on on the TV itself, and is steered with the arrows. */
 const onScreen = (what, done) => async () => { if (await act('live/do', { what }, done) && tab === 'channels') go('keys'); };
-$('airRecord').onclick = onScreen('record', 'تلویزیون درباره‌ی ضبط می‌پرسد. از همین‌جا جواب بده.');
-$('liveRecordings').onclick = onScreen('recordings', 'ضبط‌ها روی تلویزیون باز شد');
-$('liveGuide').onclick = onScreen('guide', 'جدول پخش روی تلویزیون باز شد');
-$('liveSettings').onclick = onScreen('settings', 'تنظیمات کاشی لایو روی تلویزیون باز شد');
+$('airRecord').onclick = onScreen('record', tr`تلویزیون درباره‌ی ضبط می‌پرسد. از همین‌جا جواب بده.`);
+$('liveRecordings').onclick = onScreen('recordings', tr`ضبط‌ها روی تلویزیون باز شد`);
+$('liveGuide').onclick = onScreen('guide', tr`جدول پخش روی تلویزیون باز شد`);
+$('liveSettings').onclick = onScreen('settings', tr`تنظیمات کاشی لایو روی تلویزیون باز شد`);
 /** Its tile: on the TV, and here at once. */
 function openLive() { if (!air?.channel) air = null; go('channels'); act('open', { pkg: LIVE }); }
 $('airOpen').onclick = openLive;
@@ -114,7 +114,7 @@ async function favour(c, on) {
   const star = (fav) => { for (const x of [c, strips.get(c.id)?.channel, air?.channel]) if (x?.id === c.id) x.fav = fav; drawAir(); };
   star(on);
   // the first one is told where it went; after that the star says enough, and nothing lies over the next channel
-  if (!await act('live/fav', { id: c.id, on }, on && !anyFav ? 'به «علاقه‌مندی‌ها» رفت، اول دسته‌ها' : '')) return star(!on);
+  if (!await act('live/fav', { id: c.id, on }, on && !anyFav ? tr`به «علاقه‌مندی‌ها» رفت، اول دسته‌ها` : '')) return star(!on);
   if (on && !anyFav) { anyFav = true; markGroups(); }
 }
 
@@ -124,12 +124,12 @@ async function showGuide(id) {
   guide = id; $('programmes').hidden = !id; $('airGuide').setAttribute('aria-expanded', String(!!id));
   if (!id) return;
   const say = (textContent) => $('programmes').replaceChildren(el('li', { className: 'hint', textContent }));
-  say('جدول پخش دارد می‌آید…');
+  say(tr`جدول پخش دارد می‌آید…`);
   try {
     const { programmes } = await ask('live/programmes?id=' + encodeURIComponent(id), null, 20);
     if (guide !== id) return;
-    if (!programmes.length) return say('جدول پخش این شبکه پیدا نشد.');
-    $('programmes').replaceChildren(...programmes.map((p) => el('li', {}, el('b', { textContent: p.start <= nowThere() ? 'الان' : hour(p.start) }), el('span', { textContent: p.title }))));
+    if (!programmes.length) return say(tr`جدول پخش این شبکه پیدا نشد.`);
+    $('programmes').replaceChildren(...programmes.map((p) => el('li', {}, el('b', { textContent: p.start <= nowThere() ? tr`الان` : hour(p.start) }), el('span', { textContent: p.title }))));
   } catch (e) { if (guide === id) say(why(e)); }
 }
 $('airGuide').onclick = () => showGuide(guide ? null : air.channel.id);
@@ -152,7 +152,7 @@ async function loadLive() {
   watchLive(); askSoon(); drawAir();
   if (groups) return fill();
   if (gathering) return;
-  const asked = token; gathering = true; refused = false; sayList('شبکه‌ها دارند می‌آیند…');
+  const asked = token; gathering = true; refused = false; sayList(tr`شبکه‌ها دارند می‌آیند…`);
   try {
     const [g, f] = await Promise.all([ask('live/groups', null, 30), ask(listPath({ in: 'favorites', q: '' }, 0), null, 30)]);
     if (asked !== token) return;
@@ -180,8 +180,8 @@ $('listAgain').onclick = () => (groups ? fill() : loadLive());
 
 function drawGroups(countries) {
   $('groups').replaceChildren(...groups.map((g) => { const b = el('button', { textContent: g.label, onclick: () => pickGroup(g.id) }); b.dataset.id = g.id; return b; }));
-  const names = countries.map((c) => [c, land(c)]).sort((a, b) => a[1].localeCompare(b[1], 'fa'));
-  $('country').replaceChildren(...[['', 'کشورها'], ...names].map(([value, textContent]) => el('option', { value, textContent })));
+  const names = countries.map((c) => [c, land(c)]).sort((a, b) => a[1].localeCompare(b[1], LOCALE));
+  $('country').replaceChildren(...[['', tr`کشورها`], ...names].map(([value, textContent]) => el('option', { value, textContent })));
   markGroups();
 }
 function markGroups(behavior) {
@@ -206,7 +206,7 @@ let typed = 0;
 function find() {
   clearTimeout(typed);
   const now = $('channelFind').value.trim();
-  $('findForm').classList.toggle('some', !!now); $('findGo').setAttribute('aria-label', now ? 'پاک کردن' : 'پیدا کن');
+  $('findForm').classList.toggle('some', !!now); $('findGo').setAttribute('aria-label', now ? tr`پاک کردن` : tr`پیدا کن`);
   if (now === words || !groups) return;
   if (!words) inGroup = '';
   words = now; markGroups(); fill();
@@ -242,14 +242,14 @@ async function fill() {
   }
   filling = false; $('channelList').removeAttribute('aria-busy');
 }
-const NONE = { favorites: 'هنوز شبکه‌ای اینجا نیست. ستاره‌ی کنار هر شبکه را بزن تا بیاید.', recent: 'هر شبکه‌ای را ببینی، اینجا می‌ماند.', mine: 'فهرست خودت را در تنظیمات کاشی لایو، روی تلویزیون، اضافه کن.' };
+const NONE = { favorites: tr`هنوز شبکه‌ای اینجا نیست. ستاره‌ی کنار هر شبکه را بزن تا بیاید.`, recent: tr`هر شبکه‌ای را ببینی، اینجا می‌ماند.`, mine: tr`فهرست خودت را در تنظیمات کاشی لایو، روی تلویزیون، اضافه کن.` };
 function drawChannels(want, { channels, more }) {
   listedAt = Date.now();
   const same = isListed(want) && channels.length && (listed.from === channels.length || (more && listed.from > channels.length)) && channels.every((c, i) => $('channelList').children[i].dataset.id === c.id);
   // the same ones: only what they show is news, and the list stays where it is under the finger
   if (same) for (const c of channels) { const r = strips.get(c.id); Object.assign(r.channel, c); r.tell(); }
   else { listed = { ...want, from: 0, more: false }; strips.clear(); $('channelList').replaceChildren(); addRows(channels, more); }
-  sayList(strips.size ? '' : words ? 'چیزی پیدا نشد. کوتاه‌تر بنویس' + (inGroup ? '، یا «همهٔ شبکه‌ها» را بزن.' : '.') : NONE[want.in] || 'اینجا شبکه‌ای نیست.');
+  sayList(strips.size ? '' : words ? (inGroup ? tr`چیزی پیدا نشد. کوتاه‌تر بنویس، یا «همهٔ شبکه‌ها» را بزن.` : tr`چیزی پیدا نشد. کوتاه‌تر بنویس.`) : NONE[want.in] || tr`اینجا شبکه‌ای نیست.`);
 }
 function addRows(channels, more) {
   const l = listed, fresh = channels.filter((c) => !strips.has(c.id));       // the list may have moved on between two parts of it
@@ -270,7 +270,7 @@ const moreAt = (row, l) => whenSeen(row, async () => {
 /** One channel. Its row stays as it is while the words on it change. */
 function strip(c, list) {
   const line = el('small'), top = el('button', { className: 'channel', onclick: () => tune(c, list) }, logo(c), el('span', { className: 'words' }, named('b', c.name), line));
-  const star = el('button', { className: 'star', ariaLabel: 'علاقه‌مندی: ' + c.name, onclick: () => favour(c, !c.fav) }, drawing('star')), node = el('li', {}, top, star);
+  const star = el('button', { className: 'star', ariaLabel: tr`علاقه‌مندی: ${c.name}`, onclick: () => favour(c, !c.fav) }, drawing('star')), node = el('li', {}, top, star);
   node.dataset.id = c.id;
   const tellHow = () => {
     const here = air?.channel?.id === c.id;
@@ -278,7 +278,7 @@ function strip(c, list) {
     if (here !== top.hasAttribute('aria-current')) { if (here) top.setAttribute('aria-current', 'true'); else top.removeAttribute('aria-current'); }
     // found by the name of what it will show: that, and not what is on, is why it is here
     const due = c.found?.start > nowThere() && whenIs(c.found.start) + ': ' + c.found.title;
-    sayIn(line, (here && saysNow()) || [here && 'روی تلویزیون', due || running(c)?.title].filter(Boolean).join(' · ') || land(c.country || '') || '\u00a0');
+    sayIn(line, (here && saysNow()) || [here && tr`روی تلویزیون`, due || running(c)?.title].filter(Boolean).join(' · ') || land(c.country || '') || '\u00a0');
     if (star.getAttribute('aria-pressed') !== String(!!c.fav)) star.setAttribute('aria-pressed', String(!!c.fav));
   };
   tellHow();

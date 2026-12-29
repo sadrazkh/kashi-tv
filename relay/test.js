@@ -135,6 +135,18 @@ test('a box whose line broke is waited for a little, one that went off is not', 
   assert.equal(r.status, 503); assert.match((await r.json()).error, /وصل نیست/); assert.ok(Date.now() - at < 1000);
 });
 
+test('its own sentences are in the language of the phone, and the box is told of that too', async (t) => {
+  const url = await relay(t, { hold: 5000 }), at = `${url}/b/${ID}/api/state`, said = async (u, o) => (await (await fetch(u, o)).json()).error;
+  const all = async (q) => {
+    const off = await said(at + q), wait = box(url, 'poll'); await nap(50);
+    const large = await said(at + q, { method: 'POST', body: Buffer.alloc((3 << 20) + 1) }), late = said(at + q), { asks } = await (await wait).json();
+    assert.equal(asks[0].query.lang, q ? 'en' : undefined);
+    const out = [off, large, await late]; return out;
+  };
+  for (const s of await all('')) assert.match(s, /^[^a-z]+$/i);
+  for (const s of await all('?lang=en')) assert.match(s, /^[A-Z][ -~’]+$/);
+});
+
 test('a phone is paired through it by the box alone, and guessing ends', async (t) => {
   const url = await relay(t);
   await living(t, url, (a) => a.path === '/api/pair' ? (JSON.parse(Buffer.from(a.body, 'base64')).code === 'right' ? [200, 'application/json', '{"token":"t"}'] : [403, 'application/json', '{}']) : [a.path === '/api/go' ? 404 : 200, 'application/json', '{}']);
