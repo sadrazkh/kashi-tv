@@ -68,8 +68,11 @@ const STANDIN = () => `class Line {
   async call(p, o) { if (!p.startsWith('api/')) throw new Error('refused'); try { return await Promise.race([fetch(this.base + p, o), this.closed]); } catch (e) { if (e.name !== 'AbortError') this.up = false; throw e; } }
 }`;
 
+/** What the site's own server hears of each phone: the address asked for, and the one it was asked from. */
+const heard = [];
 function serve() {
   web = http.createServer((q, r) => {
+    heard.push([q.headers.host, q.url, q.headers.referer].join(' '));
     const f = path.join(dir, 'site', q.url.split('?')[0].replace('/kashi-tv/', '') || 'index.html');
     if (!q.url.startsWith('/kashi-tv/') || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
     r.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] }); r.end(fs.readFileSync(f));
@@ -86,6 +89,11 @@ function serve() {
   chrome = await browser(DEBUG, shots, '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + films);
   const phone = (name, hash = '', before = '') => chrome.page(390, 844, 2, true, app(name) + hash, lines() + before);
   const HOME = `document.querySelectorAll('.tile').length === 4 && !document.getElementById('app').hidden && document.getElementById('pair').hidden`;
+  /** Another app shares this with the installed one: the phone opens its address (manifest.json) with it. */
+  const shares = async (p, what, name = '') => { await p.cdp('Page.navigate', { url: `${app(name)}?${new URLSearchParams(what)}` }); await sleep(400); };
+  // youtube.js has the real one: here only what it is given, and whether it is (it stays for the next page of the same tab)
+  const PLAYS = `addEventListener('DOMContentLoaded', () => Object.assign(window, { playLink: async (text) => { if (!/youtu/.test(text)) return false; sessionStorage.played = (sessionStorage.played || '') + text + '|'; return true; } }));`;
+  const played = (p) => p.js(`sessionStorage.played || ''`), says = (text) => `!$('toast').hidden && $('toast').textContent === '${text}'`, SONG = 'https://youtu.be/dQw4w9WgXcQ?si=a_b&t=1';
   const pair = async (p, names) => { await p.sees(`!document.getElementById('pair').hidden`); await p.fill(names); await p.press('#pairForm button'); };
 
   // ---- the first time: the TV is found by the camera, and only a name is asked for
@@ -140,6 +148,13 @@ function serve() {
   await P.js(`location.reload()`); await sleep(500);
   check('it opens without the internet', await P.sees(`${HOME} && way.line?.up`, 15));
 
+  // ---- a video is shared with it in YouTube: also that address opens without the internet, and the TV gets it once
+  await P.cdp('Page.addScriptToEvaluateOnNewDocument', { source: PLAYS });
+  await shares(P, { 'shared-title': 'آواز', 'shared-text': `این را ببین:\n${SONG} خیلی خوب است` });
+  check('what is shared goes to the TV, without the internet too', await P.sees(`${HOME} && sessionStorage.played`, 15) && await played(P) === `این را ببین:\n${SONG} خیلی خوب است\nآواز|`, await played(P));
+  check('the address is clean after it', await P.js(`location.href`) === app(), await P.js(`location.href`)); const once = await played(P);
+  await P.js(`location.reload()`); await sleep(500); await P.sees(`${HOME} && spoke`, 15); await sleep(600); check('and opened anew it plays nothing', await played(P) === once && await P.js(`handedOver === null && $('toast').hidden`), await played(P));
+
   // ---- another network: it says so, a new scan is right there, and it finds its way back alone
   await A.stop();
   const LOST = `!document.getElementById('lost').hidden && document.getElementById('app').hidden`;
@@ -150,6 +165,30 @@ function serve() {
   await A.start(); t = Date.now();
   check('it comes back by itself', await P.sees(`document.getElementById('lost').hidden && !document.getElementById('app').hidden && way.line?.up`, 20), `${Date.now() - t} ms`);
   serve();
+
+  // ---- shared before the TV is there: it waits for it, but not for long
+  await P.js(`sessionStorage.clear()`); await A.stop(); await shares(P, { 'shared-text': SONG });
+  check('shared while the TV is not there, it says that it waits', await P.sees(`${LOST} && ${says('به تلویزیون که وصل شدم، می‌فرستمش')} && unsaved()`, 15) && await played(P) === '', await P.js(`$('toast').textContent`)); await P.shot('app-share-waits.png'); await sleep(4000);
+  check('and goes on saying it', await P.js(says('به تلویزیون که وصل شدم، می‌فرستمش'))); await A.start();
+  check('then it goes there', await P.sees(`!$('app').hidden && sessionStorage.played && $('toast').hidden`, 28) && await played(P) === SONG + '|', await played(P));
+  // a phone whose TV never comes; meanwhile the others go on
+  const W = await phone('waits', '?shared-text=' + encodeURIComponent(SONG), PLAYS + `localStorage.getItem('kashi-tvs') || localStorage.setItem('kashi-tvs', '${JSON.stringify({ open: '0'.repeat(64), came: [], tvs: [{ print: '0'.repeat(64), name: 'تلویزیون', ips: ['10.11.12.14'], away: '', token: 'a'.repeat(64), state: null }] })}');`), waited = Date.now();
+  check('it waits for a TV that is not there', await W.sees(says('به تلویزیون که وصل شدم، می‌فرستمش')));
+
+  // ---- other things that are shared
+  await P.js(`sessionStorage.clear()`); await shares(P, { 'shared-title': 'خبر', 'shared-text': 'این خبر (https://example.com/a?b=1&c=2).' });
+  check('another site\'s link opens on the TV', await P.sees(says('روی تلویزیون باز شد'), 15) && (await A.tv()).showing === 'https://example.com/a?b=1&c=2' && await played(P) === '', (await A.tv()).showing);
+  await P.js(`localStorage.setItem('kashi-lang', 'en')`); await shares(P, { 'shared-url': 'https://example.com/en' });
+  check('and says so in English', await P.sees(says('Opened on the TV'), 15) && (await A.tv()).showing === 'https://example.com/en', await P.js(`$('toast').textContent`));
+  await shares(P, { 'shared-text': 'Hello' }); check('without a link it says that', await P.sees(says('I found no link in what you shared. Share the video or the page itself from that app.')), await P.js(`$('toast').textContent`));
+  await P.shot('app-share-english.png'); await P.js(`localStorage.removeItem('kashi-lang')`);
+  for (const bad of ['سلام', 'javascript:alert(1)', 'file:///sdcard/a.mp4', '']) {
+    await shares(P, { 'shared-text': bad }); check(`«${bad}» opens nothing`, await P.sees(says('در چیزی که فرستادی لینکی پیدا نکردم. خود ویدیو یا صفحه را از همان برنامه بفرست.')) && await P.sees(`${HOME} && spoke`, 15) && (await A.tv()).showing === 'https://example.com/en' && await P.js(`location.href`) === app(), await P.js(`$('toast').textContent`));
+  } await P.shot('app-share-none.png');
+  const FOUND = { 'ببین: https://a.ir/x?y=1، خوب است': 'https://a.ir/x?y=1', 'لینک:HTTP://a.ir/b': 'HTTP://a.ir/b', '«https://a.ir/»': 'https://a.ir/', 'https://fa.wikipedia.org/wiki/شب_(فیلم)!': 'https://fa.wikipedia.org/wiki/شب_(فیلم)',
+    'javascript:open("https://a.ir")': '', 'intent://a.ir#Intent;scheme=https;end': '', 'view-source:https://a.ir': '', 'https://': '', 'a.ir/b https://a.ir/c\nhttps://a.ir/d': 'https://a.ir/c' };
+  const got = await P.js(`${JSON.stringify(Object.keys(FOUND))}.map(addressIn)`); check('the first web address in a text is taken, and nothing that only holds one', JSON.stringify(got) === JSON.stringify(Object.values(FOUND)), got.join(' | '));
+  await A.tv({ key: 'home' });
 
   // ---- the same TV at another address
   const moved = (...ips) => P.js(`way.saw({ ...state, app: { here: '${ips[0]}-' + way.box.print, all: ${JSON.stringify(ips)} } }); way.again(); way.box.ips.join()`);
@@ -175,6 +214,9 @@ function serve() {
   await P.js(`ask('theme', { theme: 3 }).then(refresh)`); await P.sees(`document.documentElement.dataset.theme === '3'`); await P.shot('app-several.png');
   const loud = async () => [(await A.tv()).volume, (await B.tv()).volume], was = (await loud()).join(); await P.js(`press('volup')`);
   check('its keys go to the open one only', await until(async () => { const [a, b] = await loud(); return `${a},${b - 1}` === was; }), was);
+  await shares(P, { 'shared-text': 'https://example.com/two' });
+  check('what is shared goes to the open one only, by its name', await P.sees(`${on(B)} && ${says('روی «خانه‌ی خاله» باز شد')}`, 15) && (await B.tv()).showing === 'https://example.com/two' && (await A.tv()).showing !== 'https://example.com/two', await P.js(`$('toast').textContent`)); await B.tv({ key: 'home' });
+  check('a TV that never came gets nothing: that is said, and it is dropped', await W.sees(`$('toast').textContent === 'به تلویزیون نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.' && !unsaved()`, 40) && await played(W) === '', `${Date.now() - waited} ms`); await W.shot('app-share-lost.png'); await W.close();
 
   // ---- what is on one TV is not said of the other, and the phone's own back works here too
   await A.tv({ media: { pkg: 'yt', title: 'آواز', state: 'playing', at: 6e4, length: 6e5, can: ['toggle', 'seek'] } }); await P.js(`openTv('${A.print}')`); await P.sees(`${on(A)} && $('nowTitle').textContent === 'آواز' && !$('nowOpen').hidden`, 15);
@@ -200,12 +242,24 @@ function serve() {
   // ---- one of them is out of reach, or no longer takes this phone
   await B.stop(); await P.js(`openTv('${B.print}')`);
   check('it says which one is out of reach, with the other beside it', await P.sees(`${LOST} && document.getElementById('lostWhat').textContent.includes('«خانه‌ی خاله»') && document.querySelector('#others .tv').textContent === 'مامان'`, 12)); await P.shot('app-lost-one.png');
+  await shares(P, { 'shared-text': SONG }); check('shared now, it names the one it is for', await P.sees(`${LOST} && ${says('به «خانه‌ی خاله» که وصل شدم، می‌فرستمش')}`, 15), await P.js(`$('toast').textContent`)); await P.shot('app-share-one.png');
+  check('and leaves the other TV free to be tapped', await P.js(`(() => { const r = document.querySelector('#others .tv').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.tv'); })()`));
   await P.press('#others .tv'); check('and that opens the other', await P.sees(on(A), 15)); await B.start();
+  check('which does not get what was for the first', await P.sees(says('به «خانه‌ی خاله» نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.')) && await played(P) === '', await P.js(`$('toast').textContent`));
   const other = (await B.ask('pair', { code: /#(\d+)/.exec(await B.square())[1], name: 'خاله' })).token, { devices } = await B.ask('devices', null, other);
   await B.ask('devices/remove', { id: devices.find((d) => !d.me).id }, other); await P.js(`openTv('${B.print}')`);
   check('taken off a TV, the phone says so', await P.sees(`${LOST} && document.getElementById('lostWhat').textContent.includes('دیگر') && document.getElementById('again').hidden && !document.getElementById('rescan').hidden && !way.token`)); await P.shot('app-removed.png');
   check('the other TV keeps its key', await P.js(`way.tvs[0].token === '${token}'`));
   await P.press('#lostRemove'); check('that one is taken off the phone, and the other opens', await P.sees(`${on(A)} && way.tvs.length === 1 && document.getElementById('which').textContent === 'متصل به مامان'`, 15));
+
+  // ---- shared on a phone that has no TV yet; and nobody but the phone hears what is shared
+  const N = await phone('none', '?shared-text=' + encodeURIComponent(SONG), PLAYS);
+  check('without a TV it says to connect one first', await N.sees(`!$('scan').hidden && ${says('این گوشی هنوز به تلویزیونی وصل نیست. اول وصلش کن، بعد دوباره بفرست.')}`) && await N.js(`location.href`) === app('none'), await N.js(`$('toast').textContent`)); await N.shot('app-share-no-tv.png');
+  await take(N, await A.square()); await pair(N, { phoneName: 'خاله' }); await N.sees(`${on(A)} && spoke`, 15); await sleep(600); check('and once there is one, nothing plays by itself', await played(N) === '', await played(N));
+  const manifest = (await P.cdp('Page.getAppManifest')).result; check('Chrome takes the manifest as it is', manifest.url === app() + 'manifest.json' && !manifest.errors.length && /shared-text/.test(manifest.data), JSON.stringify([manifest.url, manifest.errors]));
+  check('the link was never heard of outside the phone', heard.some((h) => h.startsWith('localhost')) && !heard.some((h) => h.startsWith('localhost') && h.includes('shared-')), heard.find((h) => h.startsWith('localhost') && h.includes('shared-')));
+  await N.js(`navigator.serviceWorker.ready.then(() => caches.keys()).then((all) => Promise.all(all.map((n) => caches.delete(n))))`); const from = heard.length;
+  await shares(N, { 'shared-text': SONG }, 'none'); check('nor where the phone has thrown the app\'s files away', await N.sees(`!$('app').hidden && sessionStorage.played`, 15) && heard.length > from && !heard.slice(from).some((h) => h.includes('shared-')), heard.slice(from).join(' / ')); await N.close();
 
   // ---- from another city, by the relay
   bridge = createBridge(); bridge.socket.bind(RELAY);

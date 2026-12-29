@@ -42,9 +42,9 @@ async function tell(path, body, done, seconds) {
 const newer = () => !!state && 'clock' in state;
 
 let toastTimer;
-function toast(text) {
+function toast(text, seconds = 3.5) {
   $('toast').textContent = text; $('toast').hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, seconds * 1000);
 }
 
 function el(tag, props, ...children) {

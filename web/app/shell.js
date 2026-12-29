@@ -1,6 +1,19 @@
 'use strict';
 // What the app has beside the remote itself: it opens on any network and with none (sw.js), finds a TV
-// with the phone's camera, keeps several of them, and says how to stay on the phone. Loaded after app.js.
+// with the phone's camera, keeps several of them, brings there what another app shares, and says how to stay
+// on the phone. Loaded after app.js.
+
+/**
+ * What another app shares: YouTube, «Share», and this one. The phone opens it with that in the address (manifest.json).
+ * It is taken out before anything more is asked for: no server hears of it, and neither a reload nor the way back
+ * brings it again. Null: opened without.
+ */
+const handedOver = (() => {
+  const said = new URLSearchParams(location.search), all = ['shared-url', 'shared-text', 'shared-title'];
+  if (!all.some((k) => said.has(k))) return null;
+  history.replaceState(history.state, '', location.pathname + location.hash);
+  return all.map((k) => said.get(k) || '').join('\n').trim();
+})();
 
 /* ---------- the app's own screens ---------- */
 /** One of them; with null, the remote or the pairing, which are for show() to choose. */
@@ -169,9 +182,9 @@ $('hideMore').closest('section').before(el('section', {}, el('button', { id: 'mo
 $('lostTvs').onclick = () => go('own');
 
 /* ---------- no way to the TV ---------- */
-let noWay = false;
+let noWay = false, spoke = 0;
 way.lost = (lost) => {
-  noWay = lost; if (!lost) $('code').value = '';                      // its key is good: what the square said is of no more use
+  noWay = lost; if (!lost) { spoke = Date.now(); $('code').value = ''; }         // its key is good: what the square said is of no more use
   if (!token || !$('scan').hidden || !$('tvs').hidden || (lost && stillTurns())) return;       // the hand is on something else
   if (lost) { if ($('lost').hidden) drawLost(); $('lostWhy').textContent = whyLost(); }
   else if (!$('lost').hidden) { ownScreen(null); $('app').hidden = false; }
@@ -207,7 +220,7 @@ let offer = null;
 function offerInstall() {
   const later = Number(localStorage.getItem('kashi-later') || 0);
   $('install').hidden = kept || Date.now() < later || !(ios || offer);
-  $('installIos').hidden = !ios; $('installGo').hidden = !offer;
+  $('installIos').hidden = !ios; $('installGo').hidden = $('installShare').hidden = !offer;
 }
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; offerInstall(); });
 window.addEventListener('appinstalled', () => { offer = null; $('install').hidden = true; });
@@ -230,6 +243,28 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = had; });
 }
 
+/* ---------- what another app shares, on the TV ---------- */
+/** The first web address in a text from outside. One inside something else, as in javascript:…, is none. */
+function addressIn(text) {
+  const [, found = ''] = /(?:^|\s)[^\w\s]*(https?:\/\/[^\s<>"«»]+)/i.exec(text) || [];
+  const link = found.replace(found.includes('(') ? /[.,:;!?…،؛؟'’]+$/ : /[.,:;!?…،؛؟'’)\]]+$/, '');
+  try { return new URL(link) && link; } catch { return ''; }
+}
+/** It goes to the TV that is open now, once that answers, and to no other. What takes longer is dropped: nothing plays when nobody expects it any more. */
+let bringing = false; UNSAVED.push(() => bringing);
+async function bringOver(text) {
+  const link = addressIn(text), asked = token, since = Date.now(), late = () => Date.now() - since > 30000;
+  if (!link) return toast(tr`در چیزی که فرستادی لینکی پیدا نکردم. خود ویدیو یا صفحه را از همان برنامه بفرست.`, 8);
+  if (!way.tvs.length) return toast(tr`این گوشی هنوز به تلویزیونی وصل نیست. اول وصلش کن، بعد دوباره بفرست.`, 8);
+  const several = way.tvs.length > 1, name = tvCalled(way.box);
+  toast(several ? tr`به «${name}» که وصل شدم، می‌فرستمش` : tr`به تلویزیون که وصل شدم، می‌فرستمش`, 40);
+  bringing = true; while (asked && token === asked && spoke < since && !late()) await nap(200);
+  bringing = false; $('toast').hidden = true;
+  if (!asked || token !== asked || spoke < since || late()) return toast(several ? tr`به «${name}» نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.` : tr`به تلویزیون نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.`, 8);
+  if (typeof playLink === 'function' && await playLink(text)) return;
+  tell('link', { url: link }, several ? tr`روی «${name}» باز شد` : tr`روی تلویزیون باز شد`);
+}
+
 /* ---------- the start ---------- */
 /** Takes what this page's address says, if it is news. */
 function arrived() {
@@ -238,6 +273,7 @@ function arrived() {
   take(p); return true;
 }
 if (!arrived()) goOver();
+if (handedOver !== null) bringOver(handedOver);
 window.addEventListener('hashchange', arrived);
 // another tab of the app paired this TV anew, or took it off the phone
 window.addEventListener('storage', (e) => { if (e.key !== 'kashi-tvs' || !token || way.token === token) return; if (!way.box) way.open(way.tvs[0]?.print || null); goOver(); });
