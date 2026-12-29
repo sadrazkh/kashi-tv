@@ -607,6 +607,16 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 @media (max-width: 379px) { #backupTyped { font-size: 1.2rem; } }
 @media (prefers-reduced-motion: reduce) { #workSaid.works { animation: none; } }
 
+/* ---------- looked after from afar (care.js) ---------- */
+#careStart { border: 0; } #careStartName { outline: 0; } #carePage .small { min-height: 54px; font-size: 1rem; font-weight: 800; }
+#careNow, #careNews { border: 1px solid var(--line); border-radius: 16px; background: var(--well); }
+:is(#careNow, #careNews) li { flex-wrap: nowrap; gap: 12px; padding: 12px 14px; } :is(#careNow, #careNews) li:first-child { border: 0; }
+:is(#careNow, #careNews) .drawing { flex: none; color: var(--soft); } :is(#careNow, #careNews) .drawing svg { width: 26px; height: 26px; }
+:is(#careNow, #careNews) span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; } #careNow span { font-weight: 800; }
+#careNews b { line-height: 1.5; } #careNews small { color: var(--soft); font-size: .9rem; line-height: 1.5; }
+#careNow .bad, #careNow .bad .drawing, #careNews .lasts :is(.drawing, small) { color: var(--gold); }
+#careSaid { border: 2px solid var(--gold); font-weight: 800; } #careApp { display: grid; align-items: center; min-height: 44px; }
+
 /* ---------- in English ---------- */
 /* what points back or on; what plays, and what points on the TV itself, stays */
 :root[dir=ltr] :is(#topBack, #back, #stripBack, #browseUp, #airPrev, #airNext, #tubePrev, #tubeNext, #vpnPrev, #vpnNext, #sheetPrev, #sheetNext) svg { transform: scaleX(-1); }

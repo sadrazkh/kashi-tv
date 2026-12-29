@@ -133,7 +133,10 @@ const SAID = {
   'حافظه‌ی باکس پر است. چیزی را پاک کن و دوباره بزن.': 'The box\'s storage is full. Delete something and try again.',
   'این فایل دیگر روی باکس نیست. دوباره انتخابش کن.': 'This file is no longer on the box. Choose it again.',
   'باکس دارد از نو بالا می‌آید. کمی صبر کن.': 'The box is starting again. Wait a moment.',
-  'این فایل عوض شده. دوباره انتخابش کن.': 'This file has changed. Choose it again.'
+  'این فایل عوض شده. دوباره انتخابش کن.': 'This file has changed. Choose it again.',
+  // ---- looked after from afar
+  'باکس هنوز اجازه‌ی این کار را ندارد': 'The box has no permission for this yet',
+  'سرویس اعلان گوشی این را نگرفت. کمی بعد دوباره امتحان کن.': 'The phone\'s notification service didn\'t take it. Try again a little later.'
 };
 
 /** What the box itself named, by the field it stands in. All else there was named by somebody, or by the channel, and stays. */

@@ -152,6 +152,7 @@ Object.assign(EN, {
   'ظاهر': 'Theme',
   'گوشی‌ها و راه دور': 'Phones, near and far',
   'پشتیبان': 'Backup',
+  'مراقبت': 'Keep an eye on it',
   'اگر باکس خراب یا عوض شد': 'If the box breaks or is replaced',
   'درباره و خروج': 'About and leaving',
   'پنهان کردن تنظیمات روی این گوشی': 'Hide the settings on this phone',
@@ -291,6 +292,14 @@ Object.assign(EN, {
   'لینک بساز': 'Make the link',
 
   // ---- backup
+  'باکس دارد از نو روشن می‌شود': 'The box is restarting',
+  'خبرها': 'News',
+  'به این گوشی خبر بده': 'Tell this phone',
+  'باز کردن برنامه‌ی کاشی': 'Open the Kashi app',
+  'خبرهای قبلی': 'Earlier news',
+  'اگر گیر کرد': 'If it’s stuck',
+  'باکس را از نو روشن کن': 'Restart the box',
+
   'پشتیبان تازه': 'New backup',
   'هر چه این باکس یادش است در یک فایل قفل‌شده روی گوشی‌ات می‌ماند. اگر باکس خراب یا عوض شد، باکس تازه با همان فایل مثل قبلی می‌شود و گوشی‌ها بدون اسکن دوباره وصل‌اند.': 'Everything this box remembers is kept on your phone, in a locked file. If the box breaks or is replaced, that file makes the new box just like it, and the phones stay connected without scanning again.',
   'عکس‌ها هم باشند': 'With the photos',

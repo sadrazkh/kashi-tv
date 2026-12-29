@@ -127,6 +127,8 @@ function draw(s) {
   tv.dataset.theme = theme;
   tv.className = s.message || s.code || s.showing || s.news ? '' : 't' + theme + ' ' + layout;
   tv.style.backgroundImage = tv.className && theme > 1 && !s.all ? 'url(/theme-' + theme + '.webp)' : 'none';
+  if (s.care.gone || !s.care.awake) { tv.className = ''; tv.style.backgroundImage = 'none'; tv.style.backgroundColor = '#000'; return tv.replaceChildren(); }
+  tv.style.backgroundColor = '';
   if (s.message) return tv.replaceChildren(h('div', { className: 'full' }, (s.message.reminder ? '' : 'پیام از ') + s.message.from, h('b', { textContent: s.message.text }), 'دیدم'));
   if (s.code) return tv.replaceChildren(h('div', { className: 'full' }, 'با گوشی این را اسکن کن', h('b', { id: 'code', textContent: s.code }), location.origin + '/#' + s.code));
   if (s.showing) return tv.replaceChildren(h('div', { className: 'full' }, 'روی صفحه:', h('b', { textContent: s.showing })));

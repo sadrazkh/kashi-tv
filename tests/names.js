@@ -28,7 +28,7 @@ for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) fo
 // window under a name the page has declared is not what the test finds there afterwards.
 const web = (f) => fs.readFileSync(path.join(root, 'web', f), 'utf8'), scripts = (page) => [...web(page).matchAll(/<script src="([\w-]+\.js)"/g)].map((m) => web('remote/' + m[1]));
 const fails = (code) => { try { new vm.Script(code); return null; } catch (e) { return e.message; } };
-const page = scripts('remote/index.html').join('\n'), app = [page, ...['line', 'way', 'shell'].map((f) => web(`app/${f}.js`))].join('\n');
+const page = scripts('remote/index.html').join('\n'), app = [page, ...['line', 'way', 'bell', 'shell'].map((f) => web(`app/${f}.js`))].join('\n');
 if (page.length < 1e5) { bad++; console.log('::error::the page\'s scripts were not found'); }
 const twice = fails(app); if (twice) { bad++; console.log(`::error title=Two of one name::in web/remote and web/app: ${twice}`); }
 else for (const f of fs.readdirSync(__dirname).filter((x) => /^(page.*|app|device)\.js$/.test(x))) for (const n of new Set([...fs.readFileSync(path.join(__dirname, f), 'utf8').matchAll(/window\.(\w+) *(?:\|\|)?=(?!=)/g)].map((m) => m[1])))
