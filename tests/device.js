@@ -1098,7 +1098,7 @@ db.commit()`, file, ...mine3]);
     await tap(/^بله$/); const which = await within(async () => { const s = await screen(); return !s.text.includes('این باکس باشد') && s.text; }, 15); shot('which-home'); note(`Android asks: ${top()} ${String(which).slice(0, 200)}`);
     // Android 9 renews the list in its own question when an app has changed, and a touch at that very moment is lost: a person sees the question still there, and touches again
     const answer = async (re) => { for (let i = 0; i < 3; i++) { await tap(re); if (sdk >= 29 || await within(() => !quiet(top).includes('ResolverActivity'), 5)) return; note('Android\'s question is still there after a touch'); } };
-    await answer(/^کاشی$/); await sleep(1500);
+    await answer(/^(Kashi )?کاشی$/); await sleep(1500);
     if (sdk < 29) {                                         // with another one chosen the last time, that opens it for this once only
       const left = await within(async () => { const { text } = await screen(); return text.includes('باکس باشد؟') && text; }, 12); shot('once-only');
       check('where Android took it for once, the TV says what is left to do', /یک قدم مانده/.test(left), `${top()} ${left}`); await tap(/^بله$/); await sleep(1500); shot('always');
