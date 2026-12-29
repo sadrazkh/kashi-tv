@@ -189,6 +189,7 @@ object Kashi {
         private val secret = prefs.getString("secret", null) ?: ByteArray(32).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
             .also { prefs.edit().putString("secret", it).apply() }
         val away = Away(api, secret, link::call)
+        val care = CareBox(ctx, this, boot)
         var place: Away.Place?
             get() = prefs.getString("relay", null)?.let { Away.Place(it, prefs.getString("relayKey", "")!!) }
             set(v) { prefs.edit().putString("relay", v?.url).putString("relayKey", v?.key).apply() }

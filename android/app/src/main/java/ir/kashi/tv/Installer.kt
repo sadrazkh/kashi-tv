@@ -26,6 +26,8 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
     /** How it goes, for the phone to show; null: nothing was asked for yet. */
     val said = MutableStateFlow<Words?>(null)
     private val busy = AtomicBoolean()
+    /** Something is on its way onto the box this moment. */
+    val works get() = busy.get() || said.value === NOW
 
     /** Kashi's own newer version, once somebody said yes to it. STOPPED: [said] tells why. */
     enum class Own { NO, GOING, STOPPED }

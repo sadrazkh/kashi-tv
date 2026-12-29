@@ -31,12 +31,20 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.thread
 
 /** Always on: the phones' web server, the relay's line, the reminders, and after a power cut the VPN (VpnKeeper) and Kashi's own screen (HomeKeeper) brought back. */
 class ControlService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var web: WebServer? = null
     private val quick = BootReceiver()
+    /** The TV is switched off, or its picture went or came. What has to be said then goes over the internet. */
+    private val ends = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            val then = goAsync()
+            thread(name = "care") { try { Kashi.of(ctx).care.heard(intent.action) } catch (e: Exception) { Log.w(TAG, "care: ${e.javaClass.simpleName}") } finally { then.finish() } }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -46,6 +54,7 @@ class ControlService : Service() {
         ServiceCompat.startForeground(this, 41, notification(), type)
         // from Android 8 on most of what is sent to all does not get to a receiver that is only in the manifest
         ContextCompat.registerReceiver(this, quick, IntentFilter().apply { for (a in BootReceiver.QUICK) addAction(a) }, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(this, ends, IntentFilter().apply { for (a in listOf(Intent.ACTION_SHUTDOWN, Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON)) addAction(a) }, ContextCompat.RECEIVER_EXPORTED)
         // the TV's language is known only once Kashi is made, and may be changed after that
         scope.launch { Tongue.tv.collect { getSystemService(NotificationManager::class.java).notify(41, notification()) } }
         scope.launch(Dispatchers.IO) { keepHome() }
@@ -62,6 +71,8 @@ class ControlService : Service() {
         scope.launch(Dispatchers.IO) { keepFetching() }
         scope.launch(Dispatchers.IO) { keepWifi() }
         scope.launch(Dispatchers.IO) { keepLiveWay() }
+        scope.launch(Dispatchers.IO) { keepCare { look() } }
+        scope.launch(Dispatchers.IO) { keepCare { reach() } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -69,6 +80,7 @@ class ControlService : Service() {
     override fun onDestroy() {
         scope.cancel()
         unregisterReceiver(quick)
+        unregisterReceiver(ends)
         web?.stop()
         super.onDestroy()
     }
@@ -261,6 +273,15 @@ class ControlService : Service() {
     private suspend fun keepWifi() {
         val wifi = Kashi.of(this).wifi
         while (true) { delay(5_000); runCatching { wifi.keep() }.onFailure { Log.w(TAG, "wifi", it) } }
+    }
+
+    /** What happens to the box, and who is told of it. A trouble with that is told by its kind alone: its words may hold an address. */
+    private suspend fun keepCare(what: CareBox.() -> Unit) {
+        val care = Kashi.of(this).care
+        while (true) {
+            runCatching { runInterruptible { care.what() } }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "care: ${it.javaClass.simpleName}") }
+            delay(5_000)
+        }
     }
 
     private fun notification(): Notification {
