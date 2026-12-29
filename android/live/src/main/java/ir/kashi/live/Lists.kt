@@ -130,8 +130,8 @@ internal class Lists(private val app: Context) {
         const val COUNTRY = "country:"
         /** Where SatelliteList and Catalog note which file it is. */
         const val NEWER = "satellite-list-v1"
-        /** ChannelGroups.availability and sourceFilters: who has a guide, more than one source, or worked today is looked up anew each time. No place in them is one for long, and the phones have neither. */
-        val ANEW = setOf("guide24", "sampled", "multiple", "played")
+        /** ChannelGroups.availability and sourceFilters: who has a guide, more than one source, or worked today is looked up anew each time, and no place in them is one for long. What is new in the catalogue stands there too. The phones have none of them. */
+        val ANEW = setOf("arrivals", "guide24", "sampled", "multiple", "played")
         /** To one page of the phone. */
         const val MANY = 30
 
