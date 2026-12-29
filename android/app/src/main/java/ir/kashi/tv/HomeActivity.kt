@@ -690,10 +690,12 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
                 Image(qr.asImageBitmap(), "QR", Modifier.size(340.dp).clip(TV_SHAPE).background(Color.White).padding(10.dp), filterQuality = FilterQuality.None)
                 Spacer(Modifier.height(16.dp))
             }
-            // each in the other language: who needs it cannot read the one that is on
-            BigButton(if (Tongue.english) "فارسی" else "English", first = false, size = 20) { parts.speak(if (Tongue.english) Tongue.FA else Tongue.EN) }      // fa
-            Spacer(Modifier.height(12.dp))
-            BigButton(tx("خروج از کاشی", "Leave Kashi"), first = false) { pairing.close(); Kashi.leaving.value = true }
+            // side by side: under each other they do not fit below the square
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BigButton(tx("خروج از کاشی", "Leave Kashi"), first = false, size = 20) { pairing.close(); Kashi.leaving.value = true }
+                // in the other language: who needs it cannot read the one that is on
+                BigButton(if (Tongue.english) "فارسی" else "English", first = false, size = 20) { parts.speak(if (Tongue.english) Tongue.FA else Tongue.EN) }      // fa
+            }
         }
     }
 }
