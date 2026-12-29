@@ -187,14 +187,26 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
     override fun play(id: String): String? {
         if (!TubeTalk.isVideo(id)) return TubeTalk.NO_VIDEO.toString()
         open(TubeTalk.watch(id))?.let { return it }
-        synchronized(this) {
+        val told = synchronized(this) {
             load()
             val v = about(id) ?: Video(id, "", "", "", 0)
             seen.removeAll { it.id == id }; seen.add(0, v.copy(live = false))
             while (seen.size > SEEN) seen.removeAt(SEEN)
-            kept.put("seen", JSONArray(seen.map { it.toJson() }).toString())
+            keepSeen(); v.title.isNotEmpty()
         }
+        if (!told) thread(name = "youtube") { named(id) }
         return null
+    }
+
+    private fun keepSeen() = kept.put("seen", JSONArray(seen.map { it.toJson() }).toString())
+
+    /** One that came as a link, and that no list told of: what YouTube tells of it to everybody. */
+    private fun named(id: String) {
+        val o = runCatching { web.get(TubeTalk.about(id), null, before(15)).takeIf { it.code == 200 }?.let { JSONObject(it.text) } }.getOrNull() ?: return
+        synchronized(this) {
+            val i = seen.indexOfFirst { it.id == id && it.title.isEmpty() }
+            if (i >= 0) { seen[i] = seen[i].copy(title = o.optString("title"), by = o.optString("author_name")); keepSeen() }
+        }
     }
 
     private fun about(id: String): Video? = known[id] ?: feeds.values.firstNotNullOfOrNull { f -> f.videos.find { it.id == id } } ?: (seen + later).find { it.id == id }

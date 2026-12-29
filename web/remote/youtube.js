@@ -319,9 +319,12 @@ async function follow({ video, channel, page }) {
 /** What was copied, or what another app shared with the phone's (web/app/shell.js). True: there was a link of YouTube's in it, and it was seen to. */
 async function playLink(text) { const to = leadIn(String(text ?? '')); if (to) await follow(to); return !!to; }
 
-/** Where the results do not come here: the same words in this phone's own YouTube, out of which a link comes back. */
-function drawHow() { const q = $('tubeFind').value.trim(); $('tubeHow').hidden = !tube || tube.key || !(seeking || q); $('tubeHere').href = resultsOf(q); }
-$('tubePaste').hidden = !navigator.clipboard?.readText;  // the page of the home network is plain http, where the clipboard is not given
+/** Where the results do not come here: the same words in this phone's own YouTube, out of which a link comes back. The button for that one is there from the beginning: whoever has copied one looks for it. */
+function drawHow() {
+  const q = $('tubeFind').value.trim(), asks = seeking || !!q, mayPaste = !!navigator.clipboard?.readText;      // the page of the home network is plain http, where the clipboard is not given
+  $('tubePaste').hidden = !mayPaste; $('tubeHow').querySelector('.hint').hidden = $('tubeHere').hidden = !asks;
+  $('tubeHow').hidden = !tube || tube.key || !(asks || mayPaste); $('tubeHere').href = resultsOf(q);
+}
 $('tubePaste').onclick = async () => {
   let text;
   try { text = await navigator.clipboard.readText(); } catch { return toast(tr`گوشی اجازه نداد. انگشتت را روی کادر بالا نگه دار و لینک را بچسبان.`); }

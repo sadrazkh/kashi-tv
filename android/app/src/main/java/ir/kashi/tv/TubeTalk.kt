@@ -44,7 +44,7 @@ object TubeTalk {
     val NO_CHANNEL = Words("این کانال پیدا نشد", "This channel was not found")
     val NO_VIDEO = Words("این ویدیو پیدا نشد", "This video was not found")
     val NO_LINK = Words("این نه لینک یوتیوب است و نه نام یک کانال با @", "This is neither a YouTube link nor a channel name with @")
-    val UNREAD = Words("کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده.", "No channel was found from this link. Give a link like youtube.com/channel/….")
+    val UNREAD = Words("کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده.", "No channel was found from this link. One like youtube.com/channel/… works.")
 
     // both go into addresses, file names and what the TV is told to open
     fun isVideo(id: String) = Regex("[A-Za-z0-9_-]{11}").matches(id)

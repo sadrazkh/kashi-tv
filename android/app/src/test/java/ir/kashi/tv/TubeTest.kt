@@ -196,6 +196,14 @@ class TubeBoxTest {
         assertNull(box().play(id(5))); assertEquals("پنج", box().all().getJSONArray("seen").getJSONObject(0).getString("title"))      // told of before the restart
     }
 
+    @Test fun aVideoThatCameAsALinkGetsItsNameAfterwards() {
+        say("oembed", """{"title":"پل","author_name":"گوگوش","author_url":"https://www.youtube.com/@googoosh"}"""); val b = box()
+        assertNull(b.play(id(7))); fun first() = b.all().getJSONArray("seen").getJSONObject(0)
+        repeat(200) { if (first().getString("title") != "پل") Thread.sleep(20) }
+        assertEquals("پل گوگوش", first().run { getString("title") + " " + getString("by") }); assertEquals(1, asked.size)
+        assertNull(b.play(id(7))); assertEquals("پل", box().all().getJSONArray("seen").getJSONObject(0).getString("title")); assertEquals("asked for once", 1, asked.size)
+    }
+
     @Test fun whatIsPutByForLaterStays() {
         say("channel_id=$A", feed(A, "گوگوش", 5 to "پنج", 6 to "شش")); val b = box()
         assertEquals("one that was never told of", TubeTalk.NO_VIDEO.fa, b.keep(id(5), true)); b.channel(A)
