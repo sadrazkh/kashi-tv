@@ -54,7 +54,7 @@ class TubeTalkTest {
             {"id":{"kind":"youtube#video","videoId":"../bad"},"snippet":{"title":"x"}},
             {"id":{"kind":"youtube#playlist","playlistId":"x"},"snippet":{"title":"x"}}]}""")
         assertEquals(listOf(Channel(A, "Tom & Jerry")), channels)
-        assertEquals(listOf(Video(id(1), "It’s \"گل\" &lt; &nosuch;", "R&B", B, TubeTalk.time("2026-12-01T00:00:00Z"), 0, true)), videos)
+        assertEquals(listOf(Video(id(1), "It's \"گل\" &lt; &nosuch;", "R&B", B, TubeTalk.time("2026-12-01T00:00:00Z"), 0, true)), videos)
         val full = TubeTalk.filled(videos + videos[0].copy(id = id(2)), """{"items":[{"id":"${id(1)}","contentDetails":{"duration":"PT1H2M3S"},"snippet":{"liveBroadcastContent":"none"}}]}""")
         assertEquals(3_723_000L, full[0].length); assertFalse(full[0].live); assertEquals(0L, full[1].length)
         assertTrue(TubeTalk.found("{}").first.isEmpty())
