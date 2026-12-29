@@ -174,11 +174,15 @@
       </div>
     </section>
     <form id="tubeForm" role="search">
-      <input id="tubeFind" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو در یوتیوب" enterkeyhint="search" autocomplete="off" maxlength="100">
+      <input id="tubeFind" aria-label="جست‌وجو در یوتیوب" placeholder="جست‌وجو یا لینک یوتیوب" enterkeyhint="search" autocomplete="off" maxlength="500">
       <button aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17l5 5M18.500 10.500a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/></svg></button>
     </form>
     <div id="tubeMain">
-      <p id="tubeHow" class="hint" hidden></p>
+      <div id="tubeHow" hidden>
+        <p class="hint">یا ویدیو را در یوتیوب همین گوشی پیدا کن، لینکش را کپی کن و بالا بچسبان.</p>
+        <a id="tubeHere" class="small" target="_blank" rel="noopener noreferrer">در یوتیوب گوشی پیدا کن</a>
+        <button id="tubePaste" class="small" hidden>پخش لینکی که کپی کردی</button>
+      </div>
       <div id="tubeGroups" class="chips" role="group" aria-label="دسته‌ی ویدیوها" hidden></div>
       <section id="tubeShelf">
         <div id="tubeShelfHead" hidden><h2 id="tubeShelfName"></h2><small id="tubeBusy" role="status"></small><button id="tubeDrop" class="small" hidden>برداشتن کانال</button></div>
@@ -194,23 +198,15 @@
           <p id="tubeLinkSaid" class="hint" role="status"></p>
         </form>
       </section>
-      <details id="tubeKey" hidden>
-        <summary>کلید جست‌وجو<span id="tubeKeyNow" class="now"></span></summary>
-        <p class="hint">با این کلید، نتیجه‌ی جست‌وجو همین‌جا روی گوشی می‌آید و طول ویدیوها هم معلوم می‌شود. یک بار در کنسول گوگل ساخته می‌شود و رایگان است. <a href="https://github.com/sadrazkh/kashi-tv#youtube-key" target="_blank" rel="noopener noreferrer">چطور بسازمش؟</a></p>
-        <form id="tubeKeyForm" class="line">
-          <label for="tubeKeyIn">کلید را اینجا بگذار</label>
-          <input id="tubeKeyIn" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-          <button data-en="Save">نگه‌دار</button>
-          <p id="tubeKeySaid" class="hint" role="status"></p>
-        </form>
-        <button id="tubeKeyWipe" class="small" data-en="Delete" hidden>پاک کردن</button>
-      </details>
     </div>
     <div id="tubeFound" hidden>
       <h2 tabindex="-1">نتیجه‌ی <q id="tubeWords"></q></h2>
       <p id="foundSaid" class="hint" role="status"></p>
       <button id="foundAgain" class="small" hidden>دوباره</button>
-      <button id="foundOnTV" class="small go" hidden>روی خود تلویزیون پیدا کن</button>
+      <div id="foundElse" hidden>
+        <button id="foundOnTV" class="small go" hidden>روی خود تلویزیون پیدا کن</button>
+        <a id="foundHere" class="small" target="_blank" rel="noopener noreferrer" hidden>در یوتیوب گوشی پیدا کن</a>
+      </div>
       <div id="foundFaces" class="faces"></div>
       <ul class="clips"></ul>
     </div>
