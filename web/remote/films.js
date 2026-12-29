@@ -228,7 +228,7 @@ class Stopped extends Error {}
 async function put(path, body, j) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), way.away ? 90000 : 40000); j.cut = () => ctl.abort();
   try {
-    const r = await way.request(path, { method: 'POST', signal: ctl.signal, headers: { Authorization: 'Bearer ' + j.token, 'Content-Type': 'application/octet-stream' }, body });
+    const r = await request(path, { method: 'POST', signal: ctl.signal, headers: { Authorization: 'Bearer ' + j.token, 'Content-Type': 'application/octet-stream' }, body });
     if (r.status >= 500) throw new Error('later');
     if (!r.ok) throw new Refused((await r.json().catch(() => ({}))).error || 'فایل نرسید');
     return await r.json();

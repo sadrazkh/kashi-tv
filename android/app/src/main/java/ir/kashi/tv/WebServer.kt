@@ -32,7 +32,7 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
         if (s.uri == "/api/install/file") {
             if (s.method != Method.POST) return text(404, "not found")
             val file = Part(s.inputStream, s.headers["content-length"]?.toLongOrNull() ?: 0)
-            val r = api.installFile(token, file, file.left)
+            val r = api.installFile(token, file, file.left, s.parameters["lang"]?.firstOrNull())
             // refused before its end, the file is still taken in: a phone busy sending does not hear the answer
             val b = ByteArray(1 shl 16)
             while (file.read(b) > 0) { }

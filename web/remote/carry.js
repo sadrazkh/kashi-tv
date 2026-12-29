@@ -15,7 +15,7 @@ async function surely(key, f, { signal, lost } = {}) {
 async function plainBytes(key, path, body, signal) {
   const ctl = new AbortController(), end = () => ctl.abort(), timer = setTimeout(end, way.away ? 90000 : 40000); signal?.addEventListener('abort', end);
   try {
-    const r = await way.request(path, { method: body ? 'POST' : 'GET', signal: ctl.signal, headers: { Authorization: 'Bearer ' + key, ...(body && { 'Content-Type': 'application/octet-stream' }) }, body });
+    const r = await request(path, { method: body ? 'POST' : 'GET', signal: ctl.signal, headers: { Authorization: 'Bearer ' + key, ...(body && { 'Content-Type': 'application/octet-stream' }) }, body });
     if (r.status >= 500) throw new Error('later');
     if (!r.ok) throw new Refused((await r.json().catch(() => ({}))).error || 'فایل نرسید');
     return body ? await r.json() : await r.arrayBuffer();

@@ -4,10 +4,13 @@ const THEMES = ['لعاب', 'غروب', 'صبح', 'مهتاب', 'کویر', 'ا�
 const MAX_TILES = 5;
 /** The way to the box. The phones' app brings its own (web/app/way.js); else this page came from the box itself, or from the relay. */
 const way = window.way || { request: (path, opts) => fetch('api/' + path, opts), away: location.pathname.startsWith('/b/') };
+/** The box answers in the language it is asked in. */
+const request = (path, opts) => way.request(ENGLISH ? path + (path.includes('?') ? '&' : '?') + 'lang=en' : path, opts);
 const APP = !!window.way, MINE = document.querySelector('meta[name=version]')?.content || '';
 /** This phone's key to the box. The app may know several boxes, and keeps the key of each (web/app/way.js). */
 let token = APP ? way.token : localStorage.getItem('token');
 let state = null;
+inEnglish();
 let apps = [];
 
 /* ---------- the box ---------- */
@@ -18,7 +21,7 @@ async function ask(path, body, seconds = way.away ? 20 : 6, read = (r) => r.json
   const timer = setTimeout(() => ctl.abort(), seconds * 1000);
   let res;
   try {
-    res = await way.request(path, {
+    res = await request(path, {
       method: body ? 'POST' : 'GET', signal: ctl.signal,
       headers: Object.assign({ Authorization: 'Bearer ' + (token || '') }, body && { 'Content-Type': 'application/json' }),
       body: body && JSON.stringify(body)
@@ -292,7 +295,7 @@ room?.addEventListener('resize', () => {
 /* ---------- icons and photos (an <img> cannot carry the token) ---------- */
 const pictures = new Map();
 function picture(path) {
-  if (!pictures.has(path)) pictures.set(path, way.request(path, { headers: { Authorization: 'Bearer ' + token } })
+  if (!pictures.has(path)) pictures.set(path, request(path, { headers: { Authorization: 'Bearer ' + token } })
     .then((r) => (r.ok ? r.blob() : null)).then((b) => b && URL.createObjectURL(b)).catch(() => { pictures.delete(path); return null; }));
   return pictures.get(path);
 }
@@ -301,6 +304,18 @@ const icon = (pkg) => picture('icon?pkg=' + encodeURIComponent(pkg));
 const whenSeen = (node, f) => new IntersectionObserver((seen, watch) => { if (seen.some((s) => s.isIntersecting)) { watch.disconnect(); f(); } }).observe(node);
 
 /* ---------- drawing ---------- */
+/** This phone's language, and the TV's: a box from before 0.13 has Persian only. */
+function drawTongue() {
+  $('tvTongue').hidden = !state.lang; $('tongueNow').textContent = ENGLISH ? 'English' : 'فارسی';
+  for (const b of document.querySelectorAll('[data-speak]')) b.setAttribute('aria-pressed', String(b.dataset.speak === (ENGLISH ? 'en' : 'fa')));
+  for (const b of document.querySelectorAll('[data-tv-speaks]')) b.setAttribute('aria-pressed', String(b.dataset.tvSpeaks === state.lang));
+}
+for (const b of document.querySelectorAll('[data-speak]')) b.onclick = () => { if (b.dataset.speak !== (ENGLISH ? 'en' : 'fa')) speak(b.dataset.speak); };
+for (const b of document.querySelectorAll('[data-tv-speaks]')) b.onclick = async () => {
+  const lang = b.dataset.tvSpeaks;
+  if (lang !== state.lang && await tell('language', { lang }, tr`زبان تلویزیون عوض شد`)) { state.lang = lang; drawTongue(); }
+};
+
 let savingTheme = false, themeRevision = 0;
 function drawTheme() {
   const available = Number.isInteger(state.theme) && state.theme >= 1 && state.theme <= THEMES.length;
@@ -481,7 +496,7 @@ $('apk').onchange = async () => {
   const file = $('apk').files[0]; if (!file) return;
   if (APP) {
     toast('فایل دارد می‌رود. این صفحه را نبند.');
-    try { const r = await way.request('install/file', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: file }); toast(r.ok ? 'فایل رسید. اگر تلویزیون پرسید، «نصب» را بزن' : (await r.json()).error); }
+    try { const r = await request('install/file', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: file }); toast(r.ok ? 'فایل رسید. اگر تلویزیون پرسید، «نصب» را بزن' : (await r.json()).error); }
     catch { toast('فایل نرسید'); }
     $('apk').value = ''; return refresh();
   }
@@ -565,7 +580,6 @@ $('aboutCopy').onclick = async () => toast(await copy(report) ? 'گزارش کپ
 /* ---------- the TV's clock ---------- */
 const CITIES = { 'Asia/Tehran': 'تهران', 'Asia/Kabul': 'کابل', 'Asia/Dubai': 'دبی', 'Europe/Istanbul': 'استانبول', 'Europe/Berlin': 'برلین', 'Europe/London': 'لندن', 'America/Toronto': 'تورنتو', 'America/Los_Angeles': 'لس‌آنجلس', 'Australia/Sydney': 'سیدنی' };
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const digits = (s) => s.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const cityOf = (zone) => CITIES[zone] || zone.split('/').pop().replaceAll('_', ' ');
 /** As it reads on the TV's own clock. */
 const there = (ms) => new Date(ms + (newer() ? state.clock.offset : -new Date().getTimezoneOffset()) * 6e4);
@@ -790,7 +804,7 @@ $('photoFiles').onchange = async () => {
   for (const f of files) {
     toast('عکس ' + digits(String(sent + 1)) + ' از ' + digits(String(files.length)));
     try {
-      const r = await way.request('photo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg' }, body: await smaller(f) });
+      const r = await request('photo', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg' }, body: await smaller(f) });
       if (r.ok) sent++; else { wrong = (await r.json()).error; break; }
     } catch { wrong = 'یکی از عکس‌ها نرفت'; }
   }
@@ -985,7 +999,7 @@ async function refresh() {
     misses = 0;
     if (newer()) readClock(sent);
     if (APP) { way.saw(state); way.lost(false); }
-    drawTheme(); drawTiles(); drawWays(); drawMore(); loadApps();
+    drawTheme(); drawTongue(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
     sawTube(); sawFiles(); sawBackup(sent);
     // who sent one waits for its «دیدم»

@@ -90,6 +90,14 @@ object Kashi {
             activeTheme.value = id
         }
 
+        init { Tongue.tv.value = prefs.getString("lang", null)?.takeIf { it in Tongue.ALL } ?: Tongue.FA }
+        /** The TV speaks [language] from now on. */
+        @Synchronized fun speak(language: String) {
+            require(language in Tongue.ALL)
+            prefs.edit().putString("lang", language).commit()
+            Tongue.tv.value = language
+        }
+
         /** The VPN is to be up — kept, so it comes back by itself after a power cut. */
         var vpnWanted: Boolean
             get() = prefs.getBoolean("vpnWanted", false)
@@ -185,7 +193,8 @@ object Kashi {
     /** IRNetFree's store is read and written on the main thread only. */
     fun <T> onMain(block: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) return block()
-        val task = FutureTask(Callable { block() })
+        val asker = Tongue.now                  // a phone is answered in its own language from there too
+        val task = FutureTask(Callable { Tongue.speaking(asker, block) })
         Handler(Looper.getMainLooper()).post(task)
         return try { task.get() } catch (e: ExecutionException) { throw e.cause ?: e }
     }

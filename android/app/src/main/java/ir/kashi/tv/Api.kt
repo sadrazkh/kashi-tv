@@ -31,6 +31,8 @@ interface Box {
     fun tiles(): List<Tile>
     fun saveTiles(tiles: List<Tile>)
     var theme: Int
+    /** The TV's own, of [Tongue.ALL]. */
+    var language: String
     /** A sentence over the whole TV; [ring]: with a sound, until «دیدم» is pressed. */
     fun message(from: String, text: String, ring: Boolean): String?
     /** Shows it this moment, as if its time had come. */
@@ -196,7 +198,13 @@ interface Backup {
 class Api(private val box: Box, private val pairing: Pairing, private val reminders: Reminders, private val links: QuickLinks) {
     class Reply(val status: Int, val type: String, val body: ByteArray)
 
-    fun handle(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply {
+    /** A phone that says no language is a Persian one: so are all from before 0.13. */
+    fun handle(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply =
+        Tongue.speaking(asked(query["lang"])) { answer(method, path, query, token, body) }
+
+    private fun asked(lang: String?) = lang?.takeIf { it in Tongue.ALL } ?: Tongue.FA
+
+    private fun answer(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply {
         val o = if (method == "POST" && path !in RAW) {
             try { JSONObject(String(body, Charsets.UTF_8).ifBlank { "{}" }) } catch (e: Exception) { return error(400, "درخواست خوانا نبود") }
         } else JSONObject()
@@ -218,7 +226,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("tiles", Tile.listJson(box.tiles())).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1))
+            "GET /api/state" -> json(box.state().put("owner", true).put("theme", box.theme).put("lang", box.language).put("tiles", Tile.listJson(box.tiles())).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1))
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, "آیکون پیدا نشد")
             "POST /api/key" -> {
@@ -293,6 +301,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/youtube/keep" -> if (o.opt("on") !is Boolean) error(400, "درخواست خوانا نبود") else unless(box.youtube.keep(o.optString("id"), o.getBoolean("on")))
             "POST /api/youtube/channels" -> unlessError(if (o.has("url")) box.youtube.mine(o.optString("url").trim()) else box.youtube.mine(o.optString("id"), o.optString("name").trim().take(100), o.optBoolean("on")))
             "POST /api/youtube/key" -> unless(box.youtube.key(o.optString("key").trim()))
+            "POST /api/language" -> o.optString("lang").let { if (it !in Tongue.ALL) error(400, "درخواست خوانا نبود") else { box.language = it; ok() } }
             "POST /api/theme" -> {
                 val n = o.opt("theme") as? Number
                 if (n == null || n.toInt() !in THEMES || n.toDouble() != n.toInt().toDouble()) error(400, "شماره‌ی تم باید عددی صحیح بین ۱ و ۹ باشد")
@@ -407,7 +416,9 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
     }
 
     /** An APK from a phone at home, too large to be held in memory. */
-    fun installFile(token: String?, apk: InputStream, size: Long): Reply {
+    fun installFile(token: String?, apk: InputStream, size: Long, lang: String? = null): Reply = Tongue.speaking(asked(lang)) { installed(token, apk, size) }
+
+    private fun installed(token: String?, apk: InputStream, size: Long): Reply {
         if (pairing.device(token) == null) return error(401, "این گوشی هنوز وصل نشده")
         return if (size <= 0) error(400, "فایل خالی است") else unless(box.installFile(apk, size))
     }

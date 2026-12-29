@@ -151,6 +151,7 @@ class ApiTest {
     private val asked = ArrayList<String>()
     val box = object : Box {
         override var theme = Api.DEFAULT_THEME
+        override var language = Tongue.FA
         override fun state() = JSONObject()
         override fun key(k: Key) = true.also { asked += "key $k" }
         override fun type(text: String) = true

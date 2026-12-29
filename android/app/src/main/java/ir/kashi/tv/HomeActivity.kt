@@ -127,7 +127,11 @@ class HomeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val parts = Kashi.of(this)
         ControlService.start(this)
-        setContent { Home(parts, turn.intValue) }
+        setContent {
+            // all of it anew in another language: a sentence is read where it is said, and no screen has to watch for it
+            val language by Tongue.tv.collectAsState()
+            key(language) { Home(parts, turn.intValue) }
+        }
         coming(intent)
         came(intent)
         askVpn(intent)
@@ -319,7 +323,7 @@ internal fun fa(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else 
     }
 
     val theme by parts.theme.collectAsState()
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, LocalLook provides looks.getValue(theme)) {
+    CompositionLocalProvider(LocalLayoutDirection provides if (Tongue.english) LayoutDirection.Ltr else LayoutDirection.Rtl, LocalLook provides looks.getValue(theme)) {
         Box(Modifier.fillMaxSize().background(LocalLook.current.base)) {
             val m = message
             val c = code
@@ -678,7 +682,10 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
                 Image(qr.asImageBitmap(), "QR", Modifier.size(340.dp).clip(TV_SHAPE).background(Color.White).padding(10.dp), filterQuality = FilterQuality.None)
                 Spacer(Modifier.height(16.dp))
             }
-            BigButton("خروج از کاشی", first = false) { pairing.close(); Kashi.leaving.value = true }
+            // each in the other language: who needs it cannot read the one that is on
+            BigButton(if (Tongue.english) "فارسی" else "English", first = false, size = 20) { parts.speak(if (Tongue.english) Tongue.FA else Tongue.EN) }
+            Spacer(Modifier.height(12.dp))
+            BigButton(tx("خروج از کاشی", "Leave Kashi"), first = false) { pairing.close(); Kashi.leaving.value = true }
         }
     }
 }

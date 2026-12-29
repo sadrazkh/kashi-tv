@@ -418,6 +418,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override var theme: Int
         get() = parts.theme.value
         set(value) { parts.saveTheme(value) }
+    override var language: String
+        get() = Tongue.tv.value
+        set(value) { parts.speak(value) }
 
     // ---- messages and reminders
 

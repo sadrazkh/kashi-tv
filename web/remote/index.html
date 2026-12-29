@@ -22,6 +22,7 @@
     <label>اسم این گوشی<input id="phoneName" maxlength="30" placeholder="مثلاً مامان‌بزرگ" required></label>
     <button class="main">وصل شو</button>
   </form>
+  <div class="tongues"><button data-speak="fa" lang="fa">فارسی</button><button data-speak="en" lang="en">English</button></div>
 </main>
 
 <div id="app" hidden>
@@ -308,6 +309,7 @@
       <button data-page="netPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.500h.01M8.500 15.800a5 5 0 0 1 7 0M5.200 12.200a9.700 9.700 0 0 1 13.600 0M2 8.700a14.300 14.300 0 0 1 20 0"/></svg><span><b>وای‌فای و ساعت</b><small><span id="wifiNow"></span><span id="clockNow"></span></small></span></button>
       <button data-page="appsPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.500 14v7M14 17.500h7"/></svg><span><b>برنامه‌ها و نصب</b><small>کاشی‌های تلویزیون و برنامه‌ی تازه</small></span></button>
       <button data-page="themePage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.300-2.500-1-1.500 0-3 1.700-3h2.500A3.500 3.500 0 0 0 21 12c0-5-4-9-9-9z"/><path d="M7.500 12h.1M9.500 7.800h.1M14.500 7.800h.1"/></svg><span><b>ظاهر</b><small id="themeName"></small></span></button>
+      <button data-page="tonguePage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c6 6 6 12 0 18M12 3c-6 6-6 12 0 18"/></svg><span><b>زبان <bdi lang="en">Language</bdi></b><small id="tongueNow"></small></span></button>
     </div>
     <div class="rows">
       <button data-page="phonesPage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2" width="11" height="20" rx="2"/><path d="M8 18.500h3M18 8.500a5 5 0 0 1 0 7M20.500 6a9 9 0 0 1 0 12"/></svg><span><b>گوشی‌ها و راه دور</b><small id="awayNow"></small></span></button>
@@ -525,6 +527,19 @@
     </section>
   </main>
 
+  <main id="tonguePage" class="screen page" hidden>
+    <section>
+      <h2>زبان این گوشی</h2>
+      <div class="tongues"><button data-speak="fa" lang="fa">فارسی</button><button data-speak="en" lang="en">English</button></div>
+      <p class="hint">فقط همین گوشی. گوشی‌های دیگر زبان خودشان را دارند.</p>
+    </section>
+    <section id="tvTongue">
+      <h2>زبان تلویزیون</h2>
+      <div class="tongues"><button data-tv-speaks="fa" lang="fa">فارسی</button><button data-tv-speaks="en" lang="en">English</button></div>
+      <p class="hint">کاشی و تلویزیون زنده و فیلترشکنِ روی تلویزیون با هم عوض می‌شوند. برنامه‌های دیگر زبان خودشان را دارند.</p>
+    </section>
+  </main>
+
   <main id="phonesPage" class="screen page" hidden>
     <section>
       <h2>گوشی‌های وصل‌شده</h2>
@@ -695,6 +710,7 @@
   </div>
 </div>
 <div id="toast" role="alert" hidden></div>
+<script src="words.js"></script>
 <script src="app.js"></script>
 <script src="films.js"></script>
 <script src="now.js"></script>
