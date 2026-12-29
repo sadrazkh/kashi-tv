@@ -200,14 +200,14 @@
         <form id="tubeKeyForm" class="line">
           <label for="tubeKeyIn">کلید را اینجا بگذار</label>
           <input id="tubeKeyIn" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-          <button>نگه‌دار</button>
+          <button data-en="Save">نگه‌دار</button>
           <p id="tubeKeySaid" class="hint" role="status"></p>
         </form>
-        <button id="tubeKeyWipe" class="small" hidden>پاک کردن</button>
+        <button id="tubeKeyWipe" class="small" data-en="Delete" hidden>پاک کردن</button>
       </details>
     </div>
     <div id="tubeFound" hidden>
-      <h2 tabindex="-1">نتیجه‌ی «<span id="tubeWords"></span>»</h2>
+      <h2 tabindex="-1">نتیجه‌ی <q id="tubeWords"></q></h2>
       <p id="foundSaid" class="hint" role="status"></p>
       <button id="foundAgain" class="small" hidden>دوباره</button>
       <button id="foundOnTV" class="small go" hidden>روی خود تلویزیون پیدا کن</button>
@@ -229,9 +229,9 @@
       <div id="playLine" dir="ltr"><span id="playAt"></span><input id="playSlide" class="slide" type="range" min="0" step="1000" aria-label="کجای فیلم"><span id="playLeft"></span></div>
       <div id="playKeys" dir="ltr">
         <button id="playBack" aria-label="ده ثانیه عقب"><b>−۱۰</b>ثانیه</button>
-        <button id="playPause" dir="rtl"></button>
+        <button id="playPause"></button>
         <button id="playOn" aria-label="ده ثانیه جلو"><b>+۱۰</b>ثانیه</button>
-        <button id="playStop" dir="rtl"><i class="drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg></i>تمام</button>
+        <button id="playStop"><i class="drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg></i><span data-en="Stop">تمام</span></button>
       </div>
       <label>زیرنویس<select id="playSub"></select></label>
       <label>صدا<select id="playSound"></select></label>
@@ -243,7 +243,7 @@
       <p id="sendSaid" role="status"></p>
       <p id="sendMore" class="hint" hidden></p>
       <p class="need">تا تمام شدنش این صفحه را باز نگه دار و گوشی را قفل نکن.</p>
-      <button id="sendStop" class="small">نگه‌دار</button>
+      <button id="sendStop" class="small" data-en="Stop">نگه‌دار</button>
     </section>
     <section>
       <h2>فیلم تازه</h2>
@@ -309,7 +309,7 @@
       <button data-page="netPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.500h.01M8.500 15.800a5 5 0 0 1 7 0M5.200 12.200a9.700 9.700 0 0 1 13.600 0M2 8.700a14.300 14.300 0 0 1 20 0"/></svg><span><b>وای‌فای و ساعت</b><small><span id="wifiNow"></span><span id="clockNow"></span></small></span></button>
       <button data-page="appsPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.500 14v7M14 17.500h7"/></svg><span><b>برنامه‌ها و نصب</b><small>کاشی‌های تلویزیون و برنامه‌ی تازه</small></span></button>
       <button data-page="themePage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.300-2.500-1-1.500 0-3 1.700-3h2.500A3.500 3.500 0 0 0 21 12c0-5-4-9-9-9z"/><path d="M7.500 12h.1M9.500 7.800h.1M14.500 7.800h.1"/></svg><span><b>ظاهر</b><small id="themeName"></small></span></button>
-      <button data-page="tonguePage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c6 6 6 12 0 18M12 3c-6 6-6 12 0 18"/></svg><span><b>زبان <bdi lang="en">Language</bdi></b><small id="tongueNow"></small></span></button>
+      <button data-page="tonguePage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c6 6 6 12 0 18M12 3c-6 6-6 12 0 18"/></svg><span><b><bdi lang="fa">زبان</bdi> <bdi lang="en">Language</bdi></b><small id="tongueNow"></small></span></button>
     </div>
     <div class="rows">
       <button data-page="phonesPage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2" width="11" height="20" rx="2"/><path d="M8 18.500h3M18 8.500a5 5 0 0 1 0 7M20.500 6a9 9 0 0 1 0 12"/></svg><span><b>گوشی‌ها و راه دور</b><small id="awayNow"></small></span></button>
@@ -456,11 +456,11 @@
     <ol id="steps" hidden>
       <li><h2>گزینه‌های برنامه‌نویسان <small><bdi>Developer options</bdi></small></h2>
         <div><button class="main" data-setup="dev">باز کردن روی تلویزیون</button>
-          <p>«درباره دستگاه» (<bdi>About</bdi>) روی تلویزیون می‌آید. برو روی خط آخرش، «شمارهٔ ساخت» (<bdi>Build number</bdi>)، و <b>هفت بار</b> <bdi>OK</bdi> بزن تا بگوید «شما اکنون یک برنامه‌نویس هستید!».</p>
+          <p>«درباره دستگاه» (<bdi>About</bdi>) روی تلویزیون می‌آید. برو روی خط آخرش، «شمارهٔ ساخت» (<bdi>Build number</bdi>)، و <b>هفت بار</b> OK بزن تا بگوید «شما اکنون یک برنامه‌نویس هستید!».</p>
           <p class="hint">اگر نیامد: تنظیمات تلویزیون، ته صفحه‌ی اول، زیر «سیستم». در بعضی‌ها داخل خود «سیستم» است.</p></div></li>
-      <li><h2>اشکال‌زدایی <bdi>USB</bdi> <small><bdi>USB debugging</bdi></small></h2>
+      <li><h2>اشکال‌زدایی USB <small><bdi>USB debugging</bdi></small></h2>
         <div><button class="main" data-setup="usb">باز کردن روی تلویزیون</button>
-          <p>«اشکال‌زدایی <bdi>USB</bdi>» (<bdi>USB debugging</bdi>) را روشن کن و اگر پرسید، <bdi>OK</bdi> بزن. «اشکال‌زدایی بی‌سیم» این نیست.</p>
+          <p>«اشکال‌زدایی USB» (<bdi>USB debugging</bdi>) را روشن کن و اگر پرسید، <bdi>OK</bdi> بزن. «اشکال‌زدایی بی‌سیم» این نیست.</p>
           <p class="hint">اگر نیامد: تنظیمات تلویزیون، «سیستم»، «گزینه‌های برنامه‌نویسان». شاید زیر «پیشرفته» باشد. اگر «<bdi>Network debugging</bdi>» هم بود، آن را هم روشن کن.</p></div></li>
       <li><h2>همه با یک اجازه <small><bdi>Allow</bdi></small></h2>
         <div><button id="giveAll" class="main">همه را بده</button>
@@ -701,7 +701,7 @@
           <button data-key="voldown" data-repeat aria-label="صدا کم">−</button>
           <span aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19.2 5q7 7 0 14"/></svg>صدا</span>
           <button data-key="volup" data-repeat aria-label="صدا زیاد">+</button>
-          <button id="sheetMute" dir="rtl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16.500 9.500l5 5M21.500 9.500l-5 5"/></svg>بی‌صدا</button>
+          <button id="sheetMute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16.500 9.500l5 5M21.500 9.500l-5 5"/></svg>بی‌صدا</button>
         </div>
       </div>
       <button id="sheetWay" class="small"></button>
