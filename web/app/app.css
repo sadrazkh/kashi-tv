@@ -12,6 +12,7 @@
 .tv { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 76px; padding: 10px 20px; border: 2px solid var(--line); border-radius: 20px; background: var(--well); font-size: 1.25rem; font-weight: 800; text-align: start; overflow-wrap: anywhere; }
 .tv[aria-current] { border-color: var(--gold); }
 .tv[aria-current]::after { content: "باز است"; flex: none; color: var(--gold); font-size: .9rem; }
+:root[dir=ltr] .tv[aria-current]::after { content: "Open now"; }
 
 /* the open TV's name, and with several the way to the others */
 #which button { min-height: 48px; max-width: 62vw; padding: 0 4px; overflow: hidden; background: none; text-overflow: ellipsis; white-space: nowrap; text-shadow: inherit; }

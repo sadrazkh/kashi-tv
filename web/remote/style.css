@@ -2,7 +2,10 @@
 @font-face { font-family: Vazir; font-weight: 800; src: url(vazirmatn_800.ttf); }
 :root {
   --night: #0f2a2b; --well: #0a1f20; --line: #2c5254; --cream: #fff4df; --soft: #b9cdc6; --ink: #15201f; --gold: #f0b23e; --red: #b8324f;
+  /* how the page is read. For what has a direction of its own, as a film's name, or lies in what has: the rest goes by start and end */
+  --dir: rtl; --start: right; --digits: persian; --comma: "، ";
 }
+:root[dir=ltr] { --dir: ltr; --start: left; --digits: decimal; --comma: ", "; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html { background: var(--night); color: var(--cream); font: 500 18px/1.6 Vazir, Tahoma, sans-serif; }
@@ -69,7 +72,7 @@ button:disabled, fieldset:disabled :is(button, input) { opacity: .55; }
 #nets li { padding: 0; }
 #given li { flex-wrap: nowrap; } #given li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #nets .net { display: flex; align-items: center; gap: 12px; min-height: 60px; font-weight: 800; }
-.net span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.net span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: var(--start); }
 .net small { flex: none; font-weight: 500; font-size: .85rem; color: var(--soft); }
 .join { flex: 1 1 100%; display: grid; gap: 12px; padding-bottom: 14px; }
 .join input { margin-top: 6px; }
@@ -108,7 +111,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #live { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .touch { position: absolute; width: 44px; height: 44px; margin: -22px; border-radius: 50%; border: 4px solid #fff; background: #fff5; pointer-events: none; animation: touch .5s both; }
 @keyframes touch { from { transform: scale(.4); } to { transform: scale(1.2); opacity: 0; } }
-#grow { display: none; position: absolute; inset: auto auto 6px 6px; width: 46px; height: 46px; place-items: center; border-radius: 13px; background: #000a; color: #fff; }
+#grow { display: none; position: absolute; bottom: 6px; inset-inline-end: 6px; width: 46px; height: 46px; place-items: center; border-radius: 13px; background: #000a; color: #fff; }
 #app.live:not(.full) #grow { display: grid; }
 #masthead button svg { width: 24px; height: 24px; }
 #unseen, #bar { display: none; }
@@ -116,8 +119,8 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 :root #app.full > #masthead { display: block; position: fixed; z-index: 5; inset: 0; width: 100vw; height: 100vh; height: 100dvh; padding: 0; background: #000; direction: ltr; --bar: 104px; --notch: env(safe-area-inset-left, 0px); --edge: env(safe-area-inset-right, 0px); }
 #app.full #masthead > :is(b, span) { display: none; }
 #app.full #live, #app.full #unseen { inset: 0 auto 0 var(--notch); width: calc(100% - var(--bar) - var(--notch) - var(--edge)); }
-#app.full:not(.live) #unseen { display: grid; place-content: center; position: absolute; padding: 20px; color: #fff; text-align: center; direction: rtl; }
-#app.full #bar { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 7px; position: absolute; inset: 0 var(--edge) 0 auto; width: var(--bar); padding: 8px; direction: rtl; }
+#app.full:not(.live) #unseen { display: grid; place-content: center; position: absolute; padding: 20px; color: #fff; text-align: center; direction: var(--dir); }
+#app.full #bar { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 7px; position: absolute; inset: 0 var(--edge) 0 auto; width: var(--bar); padding: 8px; direction: var(--dir); }
 #bar button { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; padding: 0; border-radius: 13px; background: #ffffff24; color: #fff; font-size: 1rem; font-weight: 800; }
 #bar .go { background: var(--red); }
 #bar div { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; } #bar div button { font-size: 1.5rem; }
@@ -192,6 +195,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 .slide::-moz-range-thumb { width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--cream); }
 #playKeys { display: grid; grid-template-columns: 1fr 1.35fr 1fr 1fr; gap: 8px; }
 #playKeys button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 72px; padding: 0 2px; border-radius: 16px; background: var(--line); font-size: .9rem; line-height: 1.4; }
+#playPause, #playStop, #sheetMute { direction: var(--dir); }
 #playKeys b { font-size: 1.3rem; line-height: 1.3; direction: ltr; }
 #playKeys #playPause { background: var(--gold); color: var(--ink); font-weight: 800; }
 /* a new one */
@@ -201,7 +205,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #newFilm, #newKeep, #newPlace, #choose, #chooseList, #places, #browser { display: grid; gap: 12px; }
 #newFilm { gap: 18px; }
 #newWhat { display: grid; gap: 4px; overflow-wrap: anywhere; font-weight: 800; }
-#newWhat b { text-align: right; }
+#newWhat b { text-align: var(--start); }
 #newWhat small { font-weight: 500; font-size: .95rem; opacity: .85; }
 #newFilm, #choose { scroll-margin-top: 54px; }
 #newSaid:empty { display: none; }
@@ -226,7 +230,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #app .still svg { width: 32px; height: 32px; }
 .still .meter { position: absolute; inset: auto 0 0; height: 6px; border-radius: 0; background: #0009; direction: ltr; }
 .words { display: grid; gap: 3px; min-width: 0; }
-.words b { overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: right; }
+.words b { overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: var(--start); }
 .words small, .place small, #placePick small { font-weight: 500; font-size: .85rem; line-height: 1.5; opacity: .85; }
 .words .when { color: var(--gold); opacity: 1; }
 .words small:empty { display: none; }
@@ -379,17 +383,17 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #tubeFound, #tubeChannel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 #youtube h2 { overflow-wrap: anywhere; outline: 0; }
 #youtube > div > .small { min-height: 50px; font-size: 1rem; font-weight: 800; } #foundOnTV, #channelHold.add { background: var(--gold); color: var(--ink); }
-#youtube .line .hint { grid-column: 1 / -1; } #tubeLink:placeholder-shown { direction: rtl; }
+#youtube .line .hint { grid-column: 1 / -1; } #tubeLink:placeholder-shown { direction: var(--dir); }
 /* one video */
 .clips { min-width: 0; margin: 0 -6px; }
 .clips li { padding: 3px 0; border: 0; }
 .clips .clip { display: grid; grid-template-columns: minmax(0, 43%) minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px; border-radius: 18px; color: inherit; }
 .clips .clip[aria-current] { background: var(--well); box-shadow: 0 0 0 2px var(--gold) inset; }
 .clip .words b { font-size: 1.05rem; -webkit-line-clamp: 3; }
-.clip .words small:not(.when) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; }
+.clip .words small:not(.when) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: var(--start); }
 .clip .words .when { color: inherit; opacity: .85; } .clip[aria-current] .words .when { color: var(--gold); opacity: 1; font-weight: 800; }
 .clip.coming .when { animation: breathe 1.2s infinite alternate ease-in-out; }
-.still em { position: absolute; bottom: 5px; left: 5px; padding: 0 7px; border-radius: 7px; background: #000c; color: #fff; font-size: .8rem; font-style: normal; font-weight: 800; line-height: 1.6; }
+.still em { position: absolute; bottom: 5px; inset-inline-end: 5px; padding: 0 7px; border-radius: 7px; background: #000c; color: #fff; font-size: .8rem; font-style: normal; font-weight: 800; line-height: 1.6; }
 .still em:empty { display: none; } .still .live { background: var(--red); }
 .wait :is(.still, b, small) { border: 0; background: var(--line); animation: breathe 1s infinite alternate ease-in-out; }
 .wait .words b { height: 1.3em; border-radius: 7px; } .wait .words small:empty { display: block; width: 60%; height: 1em; border-radius: 6px; }
@@ -406,7 +410,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 
 /* ---------- the pages behind another ---------- */
 #top { flex: none; display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 5px 12px; border-bottom: 1px solid var(--line); }
-#topBack { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 14px 0 18px; border-radius: 14px; background: var(--line); font-weight: 800; }
+#topBack { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding-block: 0; padding-inline: 14px 18px; border-radius: 14px; background: var(--line); font-weight: 800; }
 #topName { min-width: 0; overflow: hidden; font-size: 1.2rem; white-space: nowrap; text-overflow: ellipsis; outline: 0; }
 #ways { display: flex; flex-wrap: wrap; gap: 12px; }
 #ways button { flex: 1 1 128px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 66px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--well); font-size: 1.1rem; font-weight: 800; }
@@ -421,7 +425,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 .rows small { overflow: hidden; color: var(--soft); font-size: .85rem; line-height: 1.5; white-space: nowrap; text-overflow: ellipsis; }
 .rows small:empty { display: none; }
 .rows .left { color: var(--gold); font-weight: 800; }
-#wifiNow:not(:empty) + #clockNow:not(:empty)::before { content: "، "; }
+#wifiNow:not(:empty) + #clockNow:not(:empty)::before { content: var(--comma); }
 .rows button::after { content: ""; flex: none; width: 10px; height: 10px; border: solid var(--soft); border-width: 0 0 3px 3px; transform: rotate(45deg); }
 
 /* ---------- what is on now (now.js) ---------- */
@@ -431,8 +435,8 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #strip.on #volume { position: relative; } #strip.on #volume > [data-key] { padding: 0 0 14px; }
 #strip.on #volume #loud { position: absolute; inset: auto 0 5px; height: auto; font-size: .74rem; line-height: 1.2; pointer-events: none; } #strip.on #loud svg { display: none; }
 #strip.on > * { min-width: 0; padding: 0; border-radius: 16px; font-size: .8rem; }
-#strip.on #nowOpen { align-items: stretch; gap: 0; padding: 0 10px; border: 2px solid var(--gold); text-align: right; }
-#nowTitle { overflow: hidden; overflow-wrap: anywhere; font-size: .88rem; line-height: 1.35; text-align: right; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#strip.on #nowOpen { align-items: stretch; gap: 0; padding: 0 10px; border: 2px solid var(--gold); text-align: start; }
+#nowTitle { overflow: hidden; overflow-wrap: anywhere; font-size: .88rem; line-height: 1.35; text-align: var(--start); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #nowApp { overflow: hidden; color: var(--soft); font-size: .74rem; font-weight: 500; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
 #strip .toggle { background: var(--gold); color: var(--ink); border: 0; }
 #app .toggle svg { width: 26px; height: 26px; }
@@ -447,7 +451,7 @@ nav button { position: relative; }
 #sheetHead { display: flex; align-items: center; gap: 14px; min-width: 0; }
 #sheetIcon { flex: none; width: 60px; height: 60px; padding: 4px; border-radius: 14px; background: var(--well); object-fit: contain; }
 #sheetHead > div { flex: 1; min-width: 0; display: grid; gap: 1px; }
-#sheetTitle { overflow: hidden; overflow-wrap: anywhere; font-size: 1.25rem; line-height: 1.45; text-align: right; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#sheetTitle { overflow: hidden; overflow-wrap: anywhere; font-size: 1.25rem; line-height: 1.45; text-align: var(--start); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #sheetHead span { overflow: hidden; color: var(--soft); font-size: .92rem; line-height: 1.5; white-space: nowrap; text-overflow: ellipsis; }
 #sheetHead span:empty { display: none; }
 #sheetPart { display: grid; gap: 14px; min-width: 0; }
@@ -481,7 +485,7 @@ nav button { position: relative; }
 #accessAll svg, #accessList svg { color: var(--gold); } #accessAll svg { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 #steps { display: grid; gap: 10px; margin: 0 0 22px; padding: 0; list-style: none; counter-reset: step; }
 #steps li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 16px; counter-increment: step; }
-#steps li::before { content: counter(step, persian); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--line); font-weight: 800; }
+#steps li::before { content: counter(step, var(--digits)); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--line); font-weight: 800; }
 #steps li > h2 { flex: none; align-self: center; font-size: 1rem; }
 #steps li > div { display: none; } #steps bdi { white-space: nowrap; }
 #steps .done { color: var(--soft); } #steps .done::before { content: "✓"; background: var(--gold); color: var(--ink); }
@@ -503,7 +507,7 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 .bad { font-weight: 800; }
 #vpnSaid.works { animation: breathe 1.2s infinite alternate ease-in-out; }
 #vpnServers { gap: 12px; }
-#serverHead { display: flex; align-items: center; gap: 8px; min-height: 48px; } #serverHead .words { flex: 1; } #serverHead h3 { margin: 0; font-size: 1.05rem; text-align: right; }
+#serverHead { display: flex; align-items: center; gap: 8px; min-height: 48px; } #serverHead .words { flex: 1; } #serverHead h3 { margin: 0; font-size: 1.05rem; text-align: var(--start); }
 #serverHead .small { flex: none; min-height: 46px; font-weight: 800; }
 #serversSaid:empty { display: none; }
 #serverList { min-width: 0; min-height: 60px; }
@@ -530,7 +534,7 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 /* what goes on */
 .work { display: grid; gap: 10px; min-width: 0; margin-bottom: 18px; padding: 16px; border: 2px solid var(--gold); border-radius: 20px; background: var(--well); }
 .work.failed { border-color: var(--red); } .work > :empty { display: none; }
-.work b, .work p { overflow-wrap: anywhere; } .work b { text-align: right; }
+.work b, .work p { overflow-wrap: anywhere; } .work b { text-align: var(--start); }
 .work > div { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; } .work > div button { min-height: 50px; font-size: 1rem; font-weight: 800; }
 /* where one is: each part leads back to itself */
 #crumbs { display: flex; min-width: 0; margin: -8px calc(-1 * var(--side)) 0; padding: 0 calc(var(--side) - 8px); overflow-x: auto; scrollbar-width: none; }
@@ -590,3 +594,10 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 #workSaid.works { animation: breathe 1.2s infinite alternate ease-in-out; }
 @media (max-width: 379px) { #backupTyped { font-size: 1.2rem; } }
 @media (prefers-reduced-motion: reduce) { #workSaid.works { animation: none; } }
+
+/* ---------- in English ---------- */
+/* what points back or on; what plays, and what points on the TV itself, stays */
+:root[dir=ltr] :is(#topBack, #back, #browseUp, #airPrev, #airNext, #tubePrev, #tubeNext, #vpnPrev, #vpnNext, #sheetPrev, #sheetNext) svg { transform: scaleX(-1); }
+:root[dir=ltr] :is(.rows button, .tile)::after, :root[dir=ltr] #crumbs button + button::before { transform: scaleX(-1) rotate(45deg); }
+:root[dir=ltr] #sheetKeys { direction: ltr; }                 /* the channels' too are read that way there (now.js) */
+:root[dir=ltr] #steps h2 small { display: none; }             /* the English name beside the Persian one */

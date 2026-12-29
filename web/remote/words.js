@@ -20,12 +20,16 @@ function tr(parts, ...values) {
   return (en ?? key).replace(/\{(\d?)\}/g, (_, n) => values[n ? n - 1 : i++]);
 }
 
-/** What stands in the page itself: its texts, and what a screen reader or an empty field says. */
+/**
+ * What stands in the page itself: its texts, and what a screen reader or an empty field says. What is marked lang="fa" stays
+ * as it is; data-en is the English of one whose Persian means something else in another place.
+ */
 function inEnglish(root = document.documentElement) {
   if (!ENGLISH) return;
   const word = (s) => { const k = s.trim().replace(/\s+/g, ' '); return k in EN ? s.replace(s.trim(), () => EN[k]) : s; };
+  for (const e of root.querySelectorAll('[data-en]')) e.textContent = e.dataset.en;
   const all = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  while (all.nextNode()) if (all.currentNode.parentNode.tagName !== 'SCRIPT') { const n = all.currentNode, w = word(n.data); if (w !== n.data) n.data = w; }
+  while (all.nextNode()) if (all.currentNode.parentNode.tagName !== 'SCRIPT' && all.currentNode.parentNode.lang !== 'fa') { const n = all.currentNode, w = word(n.data); if (w !== n.data) n.data = w; }
   for (const e of root.querySelectorAll('[aria-label], [placeholder], [alt], [title], meta[content]'))
     for (const a of ['aria-label', 'placeholder', 'alt', 'title', 'content']) if (e.hasAttribute(a)) e.setAttribute(a, word(e.getAttribute(a)));
 }

@@ -81,7 +81,7 @@ input, select, .line { min-width: 0; }
 .tile:last-child:nth-child(odd) { grid-column: 1 / -1; flex-direction: row; min-height: 74px; }
 :root[data-theme="1"] .tile { justify-content: space-between; align-items: flex-start; padding: 16px; background: #08776e; border: 0; }
 :root[data-theme="1"] .tile::before {
-  position: absolute; content: ""; width: 114px; height: 114px; top: -40px; left: -45px;
+  position: absolute; content: ""; width: 114px; height: 114px; top: -40px; inset-inline-end: -45px;
   background: repeating-conic-gradient(#ffffff26 0deg 16deg, transparent 16deg 30deg);
   border: 6px double #ffffff35; border-radius: 50%;
 }
