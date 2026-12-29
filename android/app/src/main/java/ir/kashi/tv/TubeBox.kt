@@ -65,7 +65,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
         load()
         renew()
         return JSONObject().put("key", key() != null).put("channels", JSONArray(channels.map { it.toJson() })).put("fresh", JSONArray(fresh().map { it.toJson() }))
-            .put("seen", JSONArray(seen.map { it.toJson() })).put("kept", JSONArray(later.map { it.toJson() })).put("busy", busy).put("failed", failed)
+            .put("seen", JSONArray(seen.map { it.shown() })).put("kept", JSONArray(later.map { it.shown() })).put("busy", busy).put("failed", failed)
     }
 
     private fun fresh() = channels.flatMap { feeds[it.id]?.videos.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.at }.take(40)
@@ -82,7 +82,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
         for (id in due) few.execute {
             // where the first few did not get through, the others would not either, and the phone waits
             if (came.get() > 0 || lost.get() < FEW) try { keep(feed(id, before(15))); came.incrementAndGet() }
-                catch (e: Exception) { if ((e as? Trouble)?.said == TubeTalk.NO_CHANNEL) { gone(id); came.incrementAndGet() } else lost.incrementAndGet() }
+                catch (e: Exception) { if ((e as? Trouble)?.gone == true) { gone(id); came.incrementAndGet() } else lost.incrementAndGet() }
         }
         few.shutdown()
         if (!few.awaitTermination(90, TimeUnit.SECONDS)) few.shutdownNow()
@@ -117,7 +117,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
 
     private fun feed(id: String, end: Long): Pair<Channel, List<Video>> {
         val p = web.get(TubeTalk.feed(id), null, end)
-        if (p.code == 404) throw Trouble(TubeTalk.NO_CHANNEL)
+        if (p.code == 404) throw Trouble(TubeTalk.NO_CHANNEL, gone = true)
         if (p.code != 200) throw Trouble(TubeTalk.ODD)
         return TubeTalk.feed(id, p.text)
     }
@@ -180,11 +180,11 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
     // ---- what the phones change
 
     override fun play(id: String): String? {
-        if (!TubeTalk.isVideo(id)) return TubeTalk.NO_VIDEO
+        if (!TubeTalk.isVideo(id)) return TubeTalk.NO_VIDEO.toString()
         open(TubeTalk.watch(id))?.let { return it }
         synchronized(this) {
             load()
-            val v = about(id) ?: Video(id, "یک ویدیو", "", "", 0)
+            val v = about(id) ?: Video(id, "", "", "", 0)
             seen.removeAll { it.id == id }; seen.add(0, v.copy(live = false))
             while (seen.size > SEEN) seen.removeAt(SEEN)
             kept.put("seen", JSONArray(seen.map { it.toJson() }).toString())
@@ -197,8 +197,8 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
     @Synchronized override fun keep(id: String, on: Boolean): String? {
         load()
         val v = about(id)
-        if (on && v == null) return TubeTalk.NO_VIDEO
-        if (on && later.none { it.id == id } && later.size >= LATER) return "بیشتر از $LATER ویدیو نمی‌شود. اول ستاره‌ی یکی را بردار."
+        if (on && v == null) return TubeTalk.NO_VIDEO.toString()
+        if (on && later.none { it.id == id } && later.size >= LATER) return tx("بیشتر از $LATER ویدیو نمی‌شود. اول ستاره‌ی یکی را بردار.", "No more than $LATER videos. Take the star off one first.")
         if (!later.removeAll { it.id == id } && !on) return null
         if (on) later.add(0, v!!.copy(live = false))
         kept.put("later", JSONArray(later.map { it.toJson() }).toString())
@@ -206,7 +206,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
     }
 
     @Synchronized override fun mine(id: String, name: String, on: Boolean): JSONObject {
-        if (!TubeTalk.isChannel(id)) return JSONObject().put("error", TubeTalk.NO_CHANNEL)
+        if (!TubeTalk.isChannel(id)) return JSONObject().put("error", TubeTalk.NO_CHANNEL.toString())
         load()
         if (on) return add(Channel(id, name), null)
         val c = own(id) ?: Channel(id, name)
@@ -222,7 +222,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
 
     private fun add(c: Channel, videos: List<Video>?): JSONObject {
         own(c.id)?.let { return it.toJson() }
-        if (channels.size >= MOST) return JSONObject().put("error", "بیشتر از $MOST کانال نمی‌شود. اول یکی را بردار.")
+        if (channels.size >= MOST) return JSONObject().put("error", tx("بیشتر از $MOST کانال نمی‌شود. اول یکی را بردار.", "No more than $MOST channels. Remove one first."))
         channels.add(c); keepChannels()
         if (videos != null) { keep(c to videos); write() }
         tried = 0                                                               // what is new on it is asked for with the next look
@@ -254,7 +254,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
 
     override fun key(key: String): String? {
         if (key.isEmpty()) { kept.put("key", null); synchronized(this) { found.clear() }; return null }
-        if (!TubeTalk.mayBeKey(key)) return TubeTalk.WRONG
+        if (!TubeTalk.mayBeKey(key)) return TubeTalk.WRONG.toString()
         answer(20) { end -> api(TubeTalk.tryKey, key, end); JSONObject() }.optString("error").let { if (it.isNotEmpty()) return it }
         kept.put("key", key)
         synchronized(this) { load(); for ((id, f) in feeds.toMap()) feeds[id] = Feed(0, f.videos); tried = 0 }          // their lengths can be had now
@@ -264,14 +264,15 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
     // ---- in time
 
     private fun answer(seconds: Long, work: (Long) -> JSONObject): JSONObject = try { within(seconds, work) }
-        catch (e: Trouble) { JSONObject().put("error", e.said).apply { if (e.tv) put("tv", true) } }
-        catch (e: IOException) { JSONObject().put("error", TubeTalk.NO_WAY) }
-        catch (e: Exception) { JSONObject().put("error", TubeTalk.ODD) }
+        catch (e: Trouble) { JSONObject().put("error", e.message).apply { if (e.tv) put("tv", true) } }
+        catch (e: IOException) { JSONObject().put("error", TubeTalk.NO_WAY.toString()) }
+        catch (e: Exception) { JSONObject().put("error", TubeTalk.ODD.toString()) }
 
     /** A name that is looked up knows no timeout: the phone gets its answer all the same. */
     private fun <T> within(seconds: Long, work: (Long) -> T): T {
         val end = before(seconds - 2)
-        val task = FutureTask(Callable { work(end) })
+        val asker = Tongue.now                                                  // it is answered in its own language from there too
+        val task = FutureTask(Callable { Tongue.speaking(asker) { work(end) } })
         thread(name = "youtube") { task.run() }
         return try { task.get(seconds, TimeUnit.SECONDS) }
             catch (e: ExecutionException) { throw e.cause ?: e }

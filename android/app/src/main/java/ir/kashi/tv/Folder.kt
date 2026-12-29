@@ -68,5 +68,5 @@ object Folder {
         return subs.filter { alone || it.name.lowercase().startsWith(stem) }.take(8)
     }
 
-    const val GONE = "این فایل دیگر نیست"
+    val GONE = Words("این فایل دیگر نیست", "This file is gone")
 }

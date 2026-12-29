@@ -2,14 +2,15 @@
 // Films and files (docs/api.md): what plays on the TV, new films from this phone or by a link, what the box keeps
 // and for how long, and a look into its storage and a flash drive. It stands on app.js.
 
-const FILMS = { pkg: 'films', label: 'فیلم‌ها' };
-const KEEP = { seen: 'بعد از دیدن', '2d': '۲ روز بعد', '7d': 'یک هفته بعد', never: 'خودم پاک می‌کنم' };
+/** Its name is the box's to keep, and to say in each one's language. */
+const FILMS = { pkg: 'films', label: 'فیلم‌ها' };  // fa
+const KEEP = { seen: tr`بعد از دیدن پاک شود`, '2d': tr`۲ روز بعد پاک شود`, '7d': tr`یک هفته بعد پاک شود`, never: tr`خودم پاک می‌کنم` };
 const SUBTITLE = /\.(srt|vtt|ass|ssa|sub)$/i;
 const hasFilms = () => !!state?.films;
 
 /* ---------- how it is said ---------- */
-const number = (n, places = 0) => n.toLocaleString('fa-IR', { maximumFractionDigits: places });
-const size = (n) => (n >= 1e9 ? number(n / 1e9, 1) + ' گیگابایت' : n >= 1e6 ? number(Math.round(n / 1e6)) + ' مگابایت' : number(Math.max(1, Math.round(n / 1e3))) + ' کیلوبایت');
+const number = (n, places = 0) => n.toLocaleString(LOCALE, { maximumFractionDigits: places });
+const size = (n) => (n >= 1e9 ? tr`${number(n / 1e9, 1)} گیگابایت` : n >= 1e6 ? tr`${number(Math.round(n / 1e6))} مگابایت` : tr`${number(Math.max(1, Math.round(n / 1e3)))} کیلوبایت`);
 /** A place in a film: ۱:۰۲:۰۹. */
 function timeIn(ms) {
   const s = Math.max(0, Math.floor(ms / 1000)), two = (n) => String(n).padStart(2, '0'), h = Math.floor(s / 3600);
@@ -17,15 +18,17 @@ function timeIn(ms) {
 }
 /** About so long: «۲ ساعت و ۱۰ دقیقه». */
 function about(ms) {
-  const m = Math.round(ms / 6e4), h = Math.floor(m / 60);
-  return m < 1 ? 'کمتر از یک دقیقه' : [h && number(h) + ' ساعت', m % 60 && number(m % 60) + ' دقیقه'].filter(Boolean).join(' و ');
+  const m = Math.round(ms / 6e4), h = Math.floor(m / 60), rest = m % 60;
+  return m < 1 ? tr`کمتر از یک دقیقه` : h && rest ? tr`${number(h)} ساعت و ${number(rest)} دقیقه` : h ? tr`${number(h)} ساعت` : tr`${number(m)} دقیقه`;
 }
-const percent = (f) => Math.min(100, Math.floor(f.got / f.size * 100));
+const percent = (got, all) => Math.min(100, Math.floor(got / all * 100));
+/** «۴۲٪ از ۳ گیگابایت، حدود ۵ دقیقه مانده»; [left]: how long, once it is known how fast it goes. */
+const partOf = (got, all, left = null) => (left !== null ? tr`${number(percent(got, all))}٪ از ${size(all)}، حدود ${about(left)} مانده` : tr`${number(percent(got, all))}٪ از ${size(all)}`);
 /** When it goes, where that is known; the rule itself stands in its choice. By the TV's clock, which is the one it goes by. */
 function goes(f) {
   if (f.until == null) return '';
   const left = f.until - Date.now() - ahead;
-  return left < 36e5 ? 'به‌زودی پاک می‌شود' : left < 864e5 ? number(Math.round(left / 36e5)) + ' ساعت دیگر پاک می‌شود' : number(Math.round(left / 864e5)) + ' روز دیگر پاک می‌شود';
+  return left < 36e5 ? tr`به‌زودی پاک می‌شود` : left < 864e5 ? tr`${number(Math.round(left / 36e5))} ساعت دیگر پاک می‌شود` : tr`${number(Math.round(left / 864e5))} روز دیگر پاک می‌شود`;
 }
 /** A name in its own direction: a Persian word in it makes it a Persian sentence. */
 const named = (tag, text, props) => el(tag, { textContent: text, dir: /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr', ...props });
@@ -52,16 +55,16 @@ function drawPlaying() {
   $('playing').hidden = !playing;
   if (!playing) return;
   $('playTitle').replaceChildren(named('bdi', playing.title));
-  $('playSaid').textContent = playing.waiting ? 'دارد آماده می‌شود…' : playing.paused ? 'نگه داشته شده' : 'روی تلویزیون پخش می‌شود';
+  $('playSaid').textContent = playing.waiting ? tr`دارد آماده می‌شود…` : playing.paused ? tr`نگه داشته شده` : tr`روی تلویزیون پخش می‌شود`;
   const b = $('playPause'), what = playing.paused ? 'play' : 'pause';
-  if (b.dataset.what !== what) { b.dataset.what = what; b.replaceChildren(drawing(what), playing.paused ? 'ادامه' : 'نگه‌دار'); }
+  if (b.dataset.what !== what) { b.dataset.what = what; b.replaceChildren(drawing(what), playing.paused ? tr`ادامه` : tr`نگه‌دار`); }
   $('playLine').hidden = !playing.length;
   drawPlace();
   const tracks = JSON.stringify([playing.subs, playing.sub, playing.sounds, playing.sound]);
   if (tracks === drawnTracks) return;
   drawnTracks = tracks;
   const choice = (id, names, on, none) => { $(id).parentElement.hidden = names.length + (none ? 1 : 0) < 2; $(id).replaceChildren(...(none ? [el('option', { value: -1, textContent: none })] : []), ...names.map((n, i) => el('option', { value: i, textContent: n || number(i + 1) }))); $(id).value = on; };
-  choice('playSub', playing.subs || [], playing.sub, 'بدون زیرنویس'); choice('playSound', playing.sounds || [], playing.sound);
+  choice('playSub', playing.subs || [], playing.sub, tr`بدون زیرنویس`); choice('playSound', playing.sounds || [], playing.sound);
 }
 function drawPlace() {
   if (!playing?.length || sliding) return;
@@ -81,12 +84,12 @@ async function player(what, then) {
 $('playPause').onclick = () => player({ do: playing.paused ? 'play' : 'pause' }, { paused: !playing.paused });
 $('playBack').onclick = () => player({ do: 'by', ms: -10000 }, { at: Math.max(0, playsAt() - 10000) });
 $('playOn').onclick = () => player({ do: 'by', ms: 10000 }, { at: playsAt() + 10000 });
-$('playStop').onclick = async () => { await tell('player', { do: 'stop' }, 'پخش تمام شد. جایش یادش می‌ماند.'); await refresh(); loadFilms(); };
+$('playStop').onclick = async () => { await tell('player', { do: 'stop' }, tr`پخش تمام شد. جایش یادش می‌ماند.`); await refresh(); loadFilms(); };
 $('playSlide').oninput = () => { if (!playing) return; sliding = true; slid(Number($('playSlide').value)); };
 $('playSlide').onchange = () => { sliding = false; if (playing) { const to = Math.round(Number($('playSlide').value)); player({ do: 'seek', to }, { at: to }); } };
 $('playSub').onchange = () => player({ do: 'sub', n: Number($('playSub').value) });
 $('playSound').onchange = () => player({ do: 'sound', n: Number($('playSound').value) });
-async function play(what, done = 'روی تلویزیون پخش می‌شود') { if (await tell('films/play', what, done, 20)) { await refresh(); $('films').scrollTo({ top: 0, behavior: 'smooth' }); } }
+async function play(what, done = tr`روی تلویزیون پخش می‌شود`) { if (await tell('films/play', what, done, 20)) { await refresh(); $('films').scrollTo({ top: 0, behavior: 'smooth' }); } }
 
 /* ---------- a new film: from this phone, or by a link ---------- */
 /** What is about to be sent or fetched, while it is asked how long it is to stay: { files } or { link: true }. */
@@ -101,7 +104,7 @@ $('filmFiles').onchange = () => {
   if (!files.length) return;
   // the rest of one that was left half way: it was asked about then
   if (f && files.length === 1 && files[0].size === f.size) return send([{ file: files[0], name: f.name, subs: [], keep: f.keep, place: f.place }]);
-  if (f) toast('این همان فایل نیست. به‌جایش از اول فرستاده می‌شود.');
+  if (f) toast(tr`این همان فایل نیست. به‌جایش از اول فرستاده می‌شود.`);
   ask4({ files });
 };
 /** Opens the questions, or with null puts them away. */
@@ -115,17 +118,17 @@ function ask4(what) {
   $('newSubRow').hidden = !onlySubs;
   if (onlySubs) {
     const of = films?.films.filter((f) => f.kind === 'video') || [];
-    if (!of.length) { ask4(null); return toast('زیرنویس را با خود فیلم انتخاب کن'); }
+    if (!of.length) { ask4(null); return toast(tr`زیرنویس را با خود فیلم انتخاب کن`); }
     $('newSub').replaceChildren(...of.map((f) => named('option', f.title, { value: f.id })));
   }
-  if (files) $('newWhat').replaceChildren(shows.length > 1 ? number(shows.length) + ' فایل' : named('b', (shows[0] || subs[0]).name), ...(onlySubs ? [] : [el('small', { textContent: size(all) + (subs.length ? '، با زیرنویس' : '') })]));
-  $('newGo').textContent = files ? 'بفرست' : 'دانلود کن';
+  if (files) $('newWhat').replaceChildren(shows.length > 1 ? tr`${number(shows.length)} فایل` : named('b', (shows[0] || subs[0]).name), ...(onlySubs ? [] : [el('small', { textContent: subs.length ? tr`${size(all)}، با زیرنویس` : size(all) })]));
+  $('newGo').textContent = files ? tr`بفرست` : tr`دانلود کن`;
   const kept = localStorage.getItem('kashi-keep');
   for (const r of $('newFilm').querySelectorAll('[name=keep]')) r.checked = r.value === (kept in KEEP ? kept : 'seen');
   const places = onlySubs ? [] : (films?.places || []).filter((p) => p.write), fits = places.find((p) => p.free > all) || places[0];
   $('newPlace').hidden = places.length < 2;
-  $('placePick').replaceChildren(...places.map((p) => el('label', {}, el('input', { type: 'radio', name: 'place', value: p.id, checked: p === fits }), el('span', {}, el('b', { textContent: p.box ? 'خود باکس' : p.name }), el('small', { textContent: size(p.free) + ' جا دارد' })))));
-  if (fits && all > fits.free) $('newSaid').textContent = `این ${size(all)} است و فقط ${size(fits.free)} جا هست. اول چیزی را پاک کن.`;
+  $('placePick').replaceChildren(...places.map((p) => el('label', {}, el('input', { type: 'radio', name: 'place', value: p.id, checked: p === fits }), el('span', {}, el('b', { textContent: p.box ? tr`خود باکس` : p.name }), el('small', { textContent: tr`${size(p.free)} جا دارد` })))));
+  if (fits && all > fits.free) $('newSaid').textContent = tr`این ${size(all)} است و فقط ${size(fits.free)} جا هست. اول چیزی را پاک کن.`;
   $('newFilm').scrollIntoView({ block: 'start' });
 }
 const chosen = (name) => $('newFilm').querySelector(`[name=${name}]:checked`)?.value;
@@ -138,7 +141,7 @@ $('newFilm').onsubmit = async (e) => {
   const url = $('filmUrl').value.trim();
   if (!url) return $('filmUrl').focus();
   if (/^https?:\/\/((www|m|music)\.)?(youtube\.com|youtu\.be)(\/|$)/i.test(url)) {
-    if (confirm('فیلم یوتیوب دانلود نمی‌شود. همین حالا در یوتیوبِ تلویزیون باز شود؟') && await tell('link', { url }, 'روی تلویزیون باز شد')) ask4(null);
+    if (confirm(tr`فیلم یوتیوب دانلود نمی‌شود. همین حالا در یوتیوبِ تلویزیون باز شود؟`) && await tell('link', { url }, tr`روی تلویزیون باز شد`)) ask4(null);
     return;
   }
   fetchFilm({ url, keep, place });
@@ -153,11 +156,11 @@ function pairs(files, keep, place) {
 /** The box fetches it itself. A page of a site is answered with the films it leads to. */
 async function fetchFilm(what) {
   if (!/^https?:\/\//i.test(what.url)) what.url = 'https://' + what.url;
-  $('newGo').disabled = true; $('newSaid').textContent = 'تلویزیون دارد نگاهش می‌کند…';
+  $('newGo').disabled = true; $('newSaid').textContent = tr`تلویزیون دارد نگاهش می‌کند…`;
   try {
     const r = await ask('films/link', what, 35);
     if (r.choose) return choose(r.choose, what);
-    ask4(null); toast('دارد دانلود می‌شود. این صفحه را می‌توانی ببندی.'); await refresh(); loadFilms();
+    ask4(null); toast(tr`دارد دانلود می‌شود. این صفحه را می‌توانی ببندی.`); await refresh(); loadFilms();
   } catch (e) { $('newSaid').textContent = why(e); $('choose').hidden = true; $('newFilm').hidden = !coming; } finally { $('newGo').disabled = false; }
 }
 function choose(all, what) {
@@ -180,10 +183,10 @@ async function goSending() {
     const j = jobs[0]; let wrong = '';
     try {
       const { id } = await sendOne(j, j.file, j.film ? { film: j.film } : { keep: j.keep, place: j.place }, true, async (id) => {
-        for (; j.subs.length; j.subs.shift()) try { if (!(await sendOne(j, j.subs[0], { film: id })).id) return; } catch (e) { toast('زیرنویس: ' + e.message); }
+        for (; j.subs.length; j.subs.shift()) try { if (!(await sendOne(j, j.subs[0], { film: id })).id) return; } catch (e) { toast(tr`زیرنویس: ${e.message}`); }
       });
-      if (id && !j.film) toast('«\u2068' + j.file.name + '\u2069» رسید');
-      else if (id) toast('زیرنویس رسید');
+      if (id && !j.film) toast(tr`${quoted(j.file.name)} رسید`);
+      else if (id) toast(tr`زیرنویس رسید`);
     } catch (e) { wrong = e.message; if (j.id && !j.film && !e.gone) stopped.set(j.id, j); }
     if (jobs[0] === j) jobs.shift();
     if (wrong) toast(wrong);
@@ -203,7 +206,7 @@ async function sendOne(j, file, about, shown, first) {
     }
   };
   /** An iPhone may take a picked file back while the page rests. */
-  const read = async (from, to) => { try { return await file.slice(from, to).arrayBuffer(); } catch { throw Object.assign(new Refused('گوشی دیگر این فایل را نمی‌دهد. دوباره انتخابش کن.'), { gone: true }); } };
+  const read = async (from, to) => { try { return await file.slice(from, to).arrayBuffer(); } catch { throw Object.assign(new Refused(tr`گوشی دیگر این فایل را نمی‌دهد. دوباره انتخابش کن.`), { gone: true }); } };
   try {
     if (about.film) {
       // a subtitle goes in one piece, and is announced anew with each try: the box forgets it once it has it
@@ -216,7 +219,7 @@ async function sendOne(j, file, about, shown, first) {
     let same = 0;
     while (got < file.size) {
       const piece = await read(got, got + (way.away ? 512 * 1024 : 2 * 1024 * 1024)), began = performance.now(), r = await surely(() => put(`films/piece?id=${encodeURIComponent(id)}&at=${got}`, piece, j));
-      if (r.got === got && ++same > 5) throw new Refused('فایل نمی‌رسد. جای خالی تلویزیون را نگاه کن.');
+      if (r.got === got && ++same > 5) throw new Refused(tr`فایل نمی‌رسد. جای خالی تلویزیون را نگاه کن.`);
       if (r.got > got) { same = 0; const now = (r.got - got) / Math.max(1, performance.now() - began) * 1000; if (shown) j.rate = j.rate ? j.rate * .8 + now * .2 : now; }
       got = r.got; if (shown) { j.got = got; drawSending(); }
     }
@@ -230,23 +233,23 @@ async function put(path, body, j) {
   try {
     const r = await request(path, { method: 'POST', signal: ctl.signal, headers: { Authorization: 'Bearer ' + j.token, 'Content-Type': 'application/octet-stream' }, body });
     if (r.status >= 500) throw new Error('later');
-    if (!r.ok) throw new Refused((await r.json().catch(() => ({}))).error || 'فایل نرسید');
+    if (!r.ok) throw new Refused((await r.json().catch(() => ({}))).error || tr`فایل نرسید`);
     return await r.json();
   } finally { clearTimeout(timer); }
 }
 $('sendStop').onclick = () => {
   const j = jobs.find((x) => x.token === token); if (!j) return;
   jobs = jobs.filter((x) => x !== j); if (j.id && !j.film) stopped.set(j.id, j);
-  j.cut?.(); drawSending(); toast('نگه داشته شد. هر وقت خواستی ادامه بده.'); setTimeout(loadFilms, 500);
+  j.cut?.(); drawSending(); toast(tr`نگه داشته شد. هر وقت خواستی ادامه بده.`); setTimeout(loadFilms, 500);
 };
 function drawSending() {
   const mine = jobs.filter((j) => j.token === token), j = mine[0];
   $('sending').hidden = !j; $('sendBadge').hidden = !j?.file.size; drawWays();
-  $('sendBadge').textContent = j?.file.size ? number(Math.floor(j.got / j.file.size * 100)) + '٪' : ''; $('filmsLabel').textContent = 'فیلم ' + $('sendBadge').textContent;
+  const far = j?.file.size ? tr`${number(percent(j.got, j.file.size))}٪` : ''; $('sendBadge').textContent = far; $('filmsLabel').textContent = tr`فیلم ${far}`;
   if (!j) return;
   $('sendName').textContent = j.file.name; refill($('sendMeter'), j.got / j.file.size);
-  $('sendSaid').textContent = number(Math.floor(j.got / j.file.size * 100)) + '٪ از ' + size(j.file.size) + (j.lost ? '، منتظر وصل شدن به تلویزیون' : j.rate ? '، حدود ' + about((j.file.size - j.got) / j.rate * 1000) + ' مانده' : '');
-  $('sendMore').textContent = mine.length > 1 ? 'بعد از این ' + number(mine.length - 1) + ' فایل دیگر می‌رود.' : ''; $('sendMore').hidden = mine.length < 2;
+  $('sendSaid').textContent = j.lost ? tr`${number(percent(j.got, j.file.size))}٪ از ${size(j.file.size)}، منتظر وصل شدن به تلویزیون` : partOf(j.got, j.file.size, j.rate ? (j.file.size - j.got) / j.rate * 1000 : null);
+  $('sendMore').textContent = mine.length > 1 ? tr`بعد از این ${number(mine.length - 1)} فایل دیگر می‌رود.` : ''; $('sendMore').hidden = mine.length < 2;
   drawList();
 }
 /** The phone would sleep in the middle of it. A page on plain http is not given this, and is only told to stay open. */
@@ -312,20 +315,20 @@ function filmRow(f) {
   const words = el('span', { className: 'words' }, named('b', f.title), said, ...(ready ? [] : [bar]), when);
   const top = el(ready ? 'button' : 'div', { className: 'film' }, pic, words), gone = () => remove(f);
   if (ready) top.onclick = () => play({ id: f.id });
-  const keep = el('select', { ariaLabel: 'کی پاک شود؟', onchange: async () => { await tell('films/keep', { id: f.id, keep: keep.value }, 'یادش ماند'); loadFilms(); } }, ...Object.entries(KEEP).map(([value, name]) => el('option', { value, textContent: value === 'never' ? name : name + ' پاک شود', selected: value === f.keep })));
-  const buttons = ready ? [sign('play', 'پخش', top.onclick), ...(f.at > 6e4 && !f.seen ? [el('button', { className: 'small', textContent: 'از اول', onclick: () => play({ id: f.id, start: true }) })] : [])]
-    : half ? [el('button', { className: 'small', textContent: 'ادامه‌ی فرستادن', disabled: !canSend(), onclick: () => goOn(f) })]
-      : f.state === 'stopped' ? [el('button', { className: 'small', textContent: 'دوباره', onclick: async () => { await tell('films/again', { id: f.id }, 'دوباره امتحان می‌کند'); loadFilms(); } })] : [];
+  const keep = el('select', { ariaLabel: tr`کی پاک شود؟`, onchange: async () => { await tell('films/keep', { id: f.id, keep: keep.value }, tr`یادش ماند`); loadFilms(); } }, ...Object.entries(KEEP).map(([value, name]) => el('option', { value, textContent: name, selected: value === f.keep })));
+  const buttons = ready ? [sign('play', tr`پخش`, top.onclick), ...(f.at > 6e4 && !f.seen ? [el('button', { className: 'small', textContent: tr`از اول`, onclick: () => play({ id: f.id, start: true }) })] : [])]
+    : half ? [el('button', { className: 'small', textContent: tr`ادامه‌ی فرستادن`, disabled: !canSend(), onclick: () => goOn(f) })]
+      : f.state === 'stopped' ? [el('button', { className: 'small', textContent: tr`دوباره`, onclick: async () => { await tell('films/again', { id: f.id }, tr`دوباره امتحان می‌کند`); loadFilms(); } })] : [];
   if (buttons.length) buttons[0].classList.add('first');
-  const node = el('li', { className: f.state }, top, ...buttons, sign('bin', ready || half || f.state === 'stopped' ? 'پاک کن' : 'نمی‌خواهم', gone), ...(half || f.state === 'stopped' ? [] : [keep]));
+  const node = el('li', { className: f.state }, top, ...buttons, sign('bin', ready || half || f.state === 'stopped' ? tr`پاک کن` : tr`نمی‌خواهم`, gone), ...(half || f.state === 'stopped' ? [] : [keep]));
   node.dataset.film = f.id;
   const tellHow = (now) => {
     when.textContent = goes(now);
-    if (ready) { refill(bar, now.length && (now.seen ? 1 : now.at / now.length)); bar.hidden = !now.length || !(now.seen || now.at > 6e4); said.textContent = [now.seen ? 'دیده شده' : now.at > 6e4 && now.length ? about(now.length - now.at) + ' مانده' : now.length ? about(now.length) : size(now.size), now.subs && 'زیرنویس دارد', !boxHas(now) && 'روی فلش'].filter(Boolean).join('، '); return; }
-    const much = now.size ? number(percent(now)) + '٪ از ' + size(now.size) : now.got ? size(now.got) + ' رسیده' : '';
+    if (ready) { refill(bar, now.length && (now.seen ? 1 : now.at / now.length)); bar.hidden = !now.length || !(now.seen || now.at > 6e4); said.textContent = [now.seen ? tr`دیده شده` : now.at > 6e4 && now.length ? tr`${about(now.length - now.at)} مانده` : now.length ? about(now.length) : size(now.size), now.subs && tr`زیرنویس دارد`, !boxHas(now) && tr`روی فلش`].filter(Boolean).join(tr`، `); return; }
+    const much = now.size ? partOf(now.got, now.size) : now.got ? tr`${size(now.got)} رسیده` : '';
     bar.hidden = !now.size; refill(bar, now.size && now.got / now.size);
-    said.textContent = f.state === 'stopped' ? now.said || 'نشد' : half ? 'نیمه‌کاره مانده' + (much && ': ' + much) : f.state === 'coming' ? (f.from === 'phone' ? 'دارد از گوشی می‌رسد' : 'دارد دانلود می‌شود') + (much && ': ' + much)
-      : (now.said || 'در نوبت است') + (now.got ? ': ' + much : '');
+    said.textContent = f.state === 'stopped' ? now.said || tr`نشد` : (half ? tr`نیمه‌کاره مانده` : f.state !== 'coming' ? now.said || tr`در نوبت است` : f.from === 'phone' ? tr`دارد از گوشی می‌رسد` : tr`دارد دانلود می‌شود`)
+      + ((half || f.state === 'coming' ? much : now.got) ? ': ' + much : '');
   };
   return { node, tell: tellHow };
 }
@@ -334,11 +337,11 @@ const boxHas = (f) => f.place === 'box' || !!films?.places.find((p) => p.id === 
 function goOn(f) {
   const j = stopped.get(f.id);
   if (j) { stopped.delete(f.id); return send([{ file: j.file, name: f.name, subs: j.subs, keep: f.keep, place: f.place }]); }
-  again = f; toast('همان فایل را دوباره انتخاب کن: \u2068' + f.name); $('filmFiles').click();
+  again = f; toast(tr`همان فایل را دوباره انتخاب کن: \u2068${f.name}`); $('filmFiles').click();
 }
 async function remove(f) {
-  if (!confirm(`«${f.title}» از تلویزیون پاک شود؟`)) return;
-  if (await tell('films/remove', { id: f.id }, 'پاک شد')) { stopped.delete(f.id); await refresh(); loadFilms(); }
+  if (!confirm(tr`«${f.title}» از تلویزیون پاک شود؟`)) return;
+  if (await tell('films/remove', { id: f.id }, tr`پاک شد`)) { stopped.delete(f.id); await refresh(); loadFilms(); }
 }
 
 /* ---------- the files of the box and of a flash drive ---------- */
@@ -346,14 +349,14 @@ let browsed = null;                                      // { place, path, write
 function drawPlaces() {
   $('mayNot').hidden = films.may;
   $('places').replaceChildren(...films.places.map((p) => {
-    const b = el(films.may ? 'button' : 'div', { className: 'place' }, drawing(p.box ? 'box' : 'flash'), el('span', {}, el('b', { textContent: p.name }), meter(1 - p.free / p.total), el('small', { textContent: size(p.free) + ' خالی از ' + size(p.total) })));
+    const b = el(films.may ? 'button' : 'div', { className: 'place' }, drawing(p.box ? 'box' : 'flash'), el('span', {}, el('b', { textContent: p.name }), meter(1 - p.free / p.total), el('small', { textContent: tr`${size(p.free)} خالی از ${size(p.total)}` })));
     if (films.may) b.onclick = () => browse(p.id, '');
     return b;
   }));
-  if (browsed && !(films.may && films.places.some((p) => p.id === browsed.place))) { toast('این فلش دیگر وصل نیست'); closeBrowser(); }
+  if (browsed && !(films.may && films.places.some((p) => p.id === browsed.place))) { toast(tr`این فلش دیگر وصل نیست`); closeBrowser(); }
   $('places').hidden = !!browsed; $('toFiles').hidden = !films.may || !may('filesPage');
 }
-$('mayAsk').onclick = async () => { if (await tell('setup', { what: 'files' }, 'روی تلویزیون اجازه بده', 20)) loadFilms(); };
+$('mayAsk').onclick = async () => { if (await tell('setup', { what: 'files' }, tr`روی تلویزیون اجازه بده`, 20)) loadFilms(); };
 function closeBrowser() { browsed = null; $('browser').hidden = true; $('entries').replaceChildren(); $('places').hidden = false; }
 async function browse(place, path) {
   const asked = token; $('browser').setAttribute('aria-busy', 'true');
@@ -371,13 +374,13 @@ function drawBrowser() {
   $('entries').replaceChildren(...entries.map((x) => {
     const opens = x.dir || ['video', 'sound', 'picture', 'app'].includes(x.kind), what = { place, path: x.path };
     const pic = x.kind === 'video' ? still(`films/picture?place=${encodeURIComponent(place)}&path=${encodeURIComponent(x.path)}`, 'video') : el('span', { className: 'still plain' }, drawing(x.dir ? 'folder' : x.kind));
-    const top = el(opens ? 'button' : 'div', { className: 'film' }, pic, el('span', { className: 'words' }, named('b', x.title || x.name), el('small', { textContent: x.dir ? 'پوشه' : [{ sound: 'آهنگ', picture: 'عکس', app: 'برنامه', sub: 'زیرنویس' }[x.kind], size(x.size)].filter(Boolean).join('، ') })));
-    if (opens) top.onclick = () => (x.dir ? browse(place, x.path) : play(what, x.kind === 'picture' ? 'روی تلویزیون است' : x.kind === 'app' ? 'اگر تلویزیون پرسید، «نصب» را بزن' : undefined));
+    const top = el(opens ? 'button' : 'div', { className: 'film' }, pic, el('span', { className: 'words' }, named('b', x.title || x.name), el('small', { textContent: x.dir ? tr`پوشه` : [{ sound: tr`آهنگ`, picture: tr`عکس`, app: tr`برنامه`, sub: tr`زیرنویس` }[x.kind], size(x.size)].filter(Boolean).join(tr`، `) })));
+    if (opens) top.onclick = () => (x.dir ? browse(place, x.path) : play(what, x.kind === 'picture' ? tr`روی تلویزیون است` : x.kind === 'app' ? tr`اگر تلویزیون پرسید، «نصب» را بزن` : undefined));
     const bin = write && !hasFiles() && sign('bin', '', async () => {
-      if (!confirm(x.dir ? `پوشه‌ی «${x.name}» با همه‌ی چیزهایی که داخلش است پاک شود؟` : `«${x.name}» پاک شود؟`)) return;
-      if (await tell('files/remove', what, 'پاک شد', 60)) { browse(place, path); loadFilms(); }
+      if (!confirm(x.dir ? tr`پوشه‌ی «${x.name}» با همه‌ی چیزهایی که داخلش است پاک شود؟` : tr`«${x.name}» پاک شود؟`)) return;
+      if (await tell('files/remove', what, tr`پاک شد`, 60)) { browse(place, path); loadFilms(); }
     });
-    if (bin) bin.ariaLabel = 'پاک کردن ' + x.name;
+    if (bin) bin.ariaLabel = tr`پاک کردن ${x.name}`;
     return el('li', {}, top, ...(bin ? [bin] : []));
   }));
 }

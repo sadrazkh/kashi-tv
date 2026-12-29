@@ -17,7 +17,7 @@ async function plainBytes(key, path, body, signal) {
   try {
     const r = await request(path, { method: body ? 'POST' : 'GET', signal: ctl.signal, headers: { Authorization: 'Bearer ' + key, ...(body && { 'Content-Type': 'application/octet-stream' }) }, body });
     if (r.status >= 500) throw new Error('later');
-    if (!r.ok) throw new Refused((await r.json().catch(() => ({}))).error || 'فایل نرسید');
+    if (!r.ok) throw new Refused((await r.json().catch(() => ({}))).error || tr`فایل نرسید`);
     return body ? await r.json() : await r.arrayBuffer();
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', end); }
 }
@@ -27,7 +27,7 @@ async function bring(path, size, how = {}) {
   const key = token, parts = [];
   for (let at = 0; at < size; how.tell?.(at)) {
     const b = await surely(key, () => plainBytes(key, pieceOf(path, at), null, how.signal), how);
-    if (!b.byteLength) throw new Refused('فایل کامل نرسید. دوباره بزن.');
+    if (!b.byteLength) throw new Refused(tr`فایل کامل نرسید. دوباره بزن.`);
     parts.push(b); at += b.byteLength;
   }
   return new Blob(parts);
@@ -38,9 +38,9 @@ async function give(path, file, got, how = {}) {
   for (let same = 0; got < file.size; how.tell?.(got)) {
     let piece;
     // an iPhone may take a picked file back while the page rests
-    try { piece = await file.slice(got, got + (way.away ? 512 * 1024 : 2 * 1024 * 1024)).arrayBuffer(); } catch { throw new Refused('گوشی دیگر این فایل را نمی‌دهد. دوباره انتخابش کن.'); }
+    try { piece = await file.slice(got, got + (way.away ? 512 * 1024 : 2 * 1024 * 1024)).arrayBuffer(); } catch { throw new Refused(tr`گوشی دیگر این فایل را نمی‌دهد. دوباره انتخابش کن.`); }
     const r = await surely(key, () => plainBytes(key, pieceOf(path, got), piece, how.signal), how);
-    if (r.got > got) same = 0; else if (++same > 5) throw new Refused('فایل نمی‌رسد. جای خالی تلویزیون را نگاه کن.');
+    if (r.got > got) same = 0; else if (++same > 5) throw new Refused(tr`فایل نمی‌رسد. جای خالی تلویزیون را نگاه کن.`);
     got = r.got;
   }
 }

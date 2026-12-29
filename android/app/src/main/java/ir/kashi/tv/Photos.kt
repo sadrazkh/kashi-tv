@@ -14,11 +14,11 @@ class Photos(private val dir: File) {
     fun files(): List<File> = list().map { File(dir, it) }
 
     fun add(jpeg: ByteArray): String? {
-        if (jpeg.size < 4 || jpeg[0] != 0xFF.toByte() || jpeg[1] != 0xD8.toByte()) return "این فایل عکس نیست"
-        if (list().size >= MAX) return "جای عکس پر است. اول چند تا را پاک کن."
-        if (dir.usableSpace < 300_000_000) return "حافظه‌ی باکس پر است"
+        if (jpeg.size < 4 || jpeg[0] != 0xFF.toByte() || jpeg[1] != 0xD8.toByte()) return tx("این فایل عکس نیست", "This file is not a photo")
+        if (list().size >= MAX) return tx("جای عکس پر است. اول چند تا را پاک کن.", "No room for more photos. Delete a few first.")
+        if (dir.usableSpace < 300_000_000) return tx("حافظه‌ی باکس پر است", "The box's storage is full")
         val part = File(dir, "new"); part.writeBytes(jpeg)
-        return if (part.renameTo(File(dir, "${System.currentTimeMillis()}${System.nanoTime() % 1000 + 1000}.jpg"))) null else "ذخیره نشد"
+        return if (part.renameTo(File(dir, "${System.currentTimeMillis()}${System.nanoTime() % 1000 + 1000}.jpg"))) null else tx("ذخیره نشد", "It was not saved")
     }
 
     fun remove(name: String): Boolean = file(name)?.delete() ?: false

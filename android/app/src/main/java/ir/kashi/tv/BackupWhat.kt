@@ -30,7 +30,7 @@ object BackupWhat {
     private const val MAX_WHAT = 16 shl 20
 
     /** Of this one box or moment: its Wi-Fi, what was measured or looked for, what is downloaded or being recorded. */
-    private val STAYS = setOf("wifi", "irnf-service", "irnf-diag", "source_health", "probe", "guide-check", "stream-check", "satellite-list-v1", "static-v1", "record_index", "online-list")
+    private val STAYS = setOf("wifi", "irnf-service", "irnf-diag", "source_health", "probe", "guide-check", "stream-check", "satellite-list-v1", "static-v1", "record_index", "online-list", "live-hd")
     private val STAY = mapOf(
         "kashi" to Regex("clock|start|inFront|lookedForNew|updateLater|vpnBack|films|had|backupAt"),
         "irnetfree" to Regex("update(CheckedAt|Latest|Url|Dismissed)|notifAsked|batteryCardDismissed"),

@@ -738,6 +738,7 @@ const socks = (port) => net.createServer((c) => {
     check('and its channels, page after page', fas.channels?.length === 30 && fas.more === true && at > 0 && fas2.channels?.length && !fas.channels.some((c) => c.id === fas2.channels[0].id), JSON.stringify(fas));
     check('a search finds the channel', hits.channels?.[0]?.id === BBC && hits.channels[0].name === 'بی\u200cبی\u200cسی فارسی' && hits.channels[0].country === 'GB', JSON.stringify(hits));
     check('and so does its country', (await tv('channels?in=country:GB&q=' + words)).channels?.[0]?.id === BBC);
+    const sharp = await tv('channels?in=sports&q=' + encodeURIComponent('کیفیت بالا')), allSports = await tv('channels?in=sports'); check('those with a sharp picture can be asked for', sharp.channels?.length > 0 && sharp.channels.map((c) => c.id).join() !== allSports.channels.map((c) => c.id).join(), JSON.stringify(sharp).slice(0, 300));
     const logo = await tv('logo?id=' + BBC), shows = await tv('programmes?id=' + BBC); note(`its logo: ${logo.status} ${logo.bytes || ''}, programmes: ${shows.programmes?.length}`); check('a logo comes, or it is said that there is none', [200, 404].includes(logo.status) && Array.isArray(shows.programmes));
     const from0 = Date.now(), chosen = await tv('play', { id: BBC, in: 'fas', q: '' }), is = await tv('now');
     if (check('a channel chosen on the phone comes on over the home screen', chosen.status === 200 && liveOn() && is.open === true && is.channel?.id === BBC && is.source >= 1, `${JSON.stringify(chosen)} ${JSON.stringify(is)} ${top()}`)) {
@@ -820,6 +821,23 @@ db.commit()`, file, ...mine3]);
     await ask('text', { text: '' });
   }
   await ask('key', { key: 'home' });
+
+  // ---- two languages: the TV's, with the live TV and the VPN in it, and each phone's own
+  {
+    const FA = /[\u0600-\u06ff]/, english = (p, body) => ask(p + '?lang=en', body), wrong = { url: 'nowhere' }, theirs = (await state()).tiles.map((t) => t.label);
+    const said = [await ask('link', wrong), await english('link', wrong)]; check('it begins in Persian, and answers each phone in that phone\'s language', (await state()).lang === 'fa' && FA.test(said[0].error) && said[1].status === 400 && !FA.test(said[1].error), JSON.stringify(said));
+    check('a third language is refused', (await ask('language', { lang: 'de' })).status === 400 && (await state()).lang === 'fa');
+    const now = await ask('language', { lang: 'en' }); let texts = [], left = [];
+    const read = async () => { texts = (await screen()).nodes.map((d) => d.text || d['content-desc']).filter(Boolean); left = texts.filter((t) => FA.test(t) && !theirs.includes(t) && t !== 'کاشی' && t !== 'فارسی'); return texts.join(' | '); };
+    check('the TV is in English at once', now.status === 200 && await until(async () => /Phone remote/.test(await read()), 15) && !left.length, texts.join(' | ')); shot('english-home');
+    check('a Persian phone is still answered in Persian', (await state()).lang === 'en' && FA.test((await ask('link', wrong)).error));
+    await tap(/^Phone remote$/); check('so is the page that a phone scans, which offers Persian', await until(async () => { const t = await read(); return /فارسی/.test(t) && /Leave Kashi/.test(t); }, 15) && !left.length, texts.join(' | ')); shot('english-pair');
+    await tap(/^Leave Kashi$/); check('and the ways out', await until(async () => /Remove Kashi|Uninstall Kashi/.test(await read()), 15) && !left.length, texts.join(' | ')); shot('english-leave');
+    await ask('key', { key: 'home' });
+    if ((await ask('open', { pkg: LIVE })).status === 200) { check('the live TV goes along', await until(async () => /Countries/.test(await read()) && !/کشورها/.test(texts.join()), 30), texts.join(' | ')); shot('english-live'); await ask('key', { key: 'home' }); }
+    await ask('language', { lang: 'fa' }); check('and all of it back', await until(async () => /کنترل با گوشی/.test(await read()) && !/Phone remote/.test(texts.join()), 15), texts.join(' | '));
+    if ((await ask('open', { pkg: LIVE })).status === 200) { check('the live TV, too', await until(async () => /کشورها/.test(await read()), 30), texts.join(' | ')); await ask('key', { key: 'home' }); }
+  }
   sh(`appops set ${PKG} ACTIVATE_VPN allow`);
   if (byLine) { const alone = await onPhone(`return line.up ? 'up' : 'gone'`); check('the line from another country leaves the one at home alone', alone === 'up', alone); }
   await ask('vpn', { on: true });
@@ -988,8 +1006,9 @@ db.commit()`, file, ...mine3]);
   if (PART !== '1') {
   // ---- a restart that takes the box's own ADB away, and one of the permissions with it
   if (hears) { await sleep(22000); sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); }       // seen by Kashi as given, and then gone
-  await itsOwnHome(); await restart();
+  await ask('language', { lang: 'en' }); await itsOwnHome(); await restart();
   check('set up and started again, the box answers and its keys work', await until(async () => (await state()).keys, 120) && await until(() => top().startsWith(PKG), 60), top());
+  check('and it still speaks what it was told to', await until(async () => (await state()).lang === 'en', 10)); await ask('language', { lang: 'fa' });
 
   // ---- its Wi-Fi: set by a phone, gone back to by itself, and the first one of a box that is on nothing
   // Android 9 and 11 are on a Wi-Fi here and on no cable; Android 14 is on a cable that nobody can pull out, so what comes without one is not seen there

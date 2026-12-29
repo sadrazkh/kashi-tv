@@ -40,14 +40,14 @@ $('sheetMute').onclick = () => { if (acting > 1) return; navigator.vibrate?.(12)
 /* ---------- the bar ---------- */
 function drawToggle(b) {
   const what = drawnAs(on);
-  if (b.dataset.what !== what) { b.dataset.what = what; b.replaceChildren(drawing(what), what === 'play' ? 'ادامه' : 'نگه‌دار'); }
+  if (b.dataset.what !== what) { b.dataset.what = what; b.replaceChildren(drawing(what), what === 'play' ? tr`ادامه` : tr`نگه‌دار`); }
 }
 const nameNow = (node, text) => { sayIn(node, text); node.dir = /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr'; };
 function drawNow() {
   const steers = !!on?.can.includes('toggle');
   $('strip').classList.toggle('on', !!on); $('loud').disabled = !tells();
   $('nowOpen').hidden = !on; $('nowToggle').hidden = !steers; $('nowKey').hidden = steers;
-  if (on) { nameNow($('nowTitle'), on.title || on.app); sayIn($('nowApp'), on.state === 'loading' ? 'دارد باز می‌شود…' : on.title ? on.app : 'روی تلویزیون'); }
+  if (on) { nameNow($('nowTitle'), on.title || on.app); sayIn($('nowApp'), on.state === 'loading' ? tr`دارد باز می‌شود…` : on.title ? on.app : tr`روی تلویزیون`); }
   if (steers) drawToggle($('nowToggle'));
   if (!$('large').hidden) drawSheet();
   if (tab === 'youtube') drawDeck();
@@ -57,7 +57,7 @@ function drawNow() {
 let slidingNow = false, opener = null;
 function drawSheet() {
   const can = (what) => !!on?.can.includes(what);
-  nameNow($('sheetTitle'), on ? on.title || on.app : 'الان چیزی پخش نمی‌شود');
+  nameNow($('sheetTitle'), on ? on.title || on.app : tr`الان چیزی پخش نمی‌شود`);
   sayIn($('sheetApp'), on?.title ? on.app : ''); sayIn($('sheetBy'), on?.by || '');
   if (drawnIcon !== (on?.pkg || '')) drawIcon();
   $('sheetLine').hidden = !on?.length || !can('seek'); drawTime();
@@ -66,11 +66,11 @@ function drawSheet() {
   // an app may go back and forth without telling its place: then there is no line to drag
   $('sheetBack').hidden = $('sheetOn').hidden = !can('seek') && !can('by');
   // in the order of its own page: a film's from left to right, as its time runs; the channels' as they are read
-  $('sheetKeys').dir = on?.from === 'live' ? 'rtl' : 'ltr';
+  $('sheetKeys').dir = on?.from === 'live' && !ENGLISH ? 'rtl' : 'ltr';
   $('sheetPrev').hidden = !can('prev'); $('sheetNext').hidden = !can('next');
   $('sheetMute').setAttribute('aria-pressed', String(muted));
   $('sheetWay').hidden = !pageOf(on) || !may(pageOf(on));
-  sayIn($('sheetWay'), on?.from === 'film' ? 'زیرنویس، صدا و فیلم‌های دیگر' : on?.from === 'live' ? 'همه‌ی شبکه‌ها' : 'ویدیوهای دیگر');
+  sayIn($('sheetWay'), on?.from === 'film' ? tr`زیرنویس، صدا و فیلم‌های دیگر` : on?.from === 'live' ? tr`همه‌ی شبکه‌ها` : tr`ویدیوهای دیگر`);
   // the state says how many are missing, not which: only what the page of them was told, if that still holds, knows better than "perhaps"
   const lacks = allowed?.list.filter((x) => !x.ok);
   $('sheetBlind').hidden = !!on || !may('accessPage') || !state.access || (lacks?.length === state.access && !lacks.some((x) => x.id === 'now'));
