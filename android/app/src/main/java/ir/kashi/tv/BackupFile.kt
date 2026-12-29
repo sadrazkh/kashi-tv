@@ -31,12 +31,12 @@ object BackupFile {
     val HEAD = MAGIC.size + 1 + 4 + SALT
 
     /** Said to the user. */
-    class Trouble(text: String) : Exception(text)
-    const val NOT_ONE = "این فایل پشتیبان کاشی نیست"
-    const val CODE = "کد شانزده رقم است"
-    const val WRONG = "این کد به این فایل نمی‌خورد. دوباره نگاهش کن؛ اگر درست است، فایل سالم نیست."
-    const val BROKEN = "این فایل سالم نیست. اگر پشتیبان دیگری داری، آن را انتخاب کن."
-    const val NEWER = "این پشتیبان از نسخه‌ی تازه‌تری است. اول کاشی این باکس را به‌روز کن، بعد دوباره بیاورش."
+    class Trouble(val said: Words) : Exception() { override val message: String get() = said.toString() }
+    val NOT_ONE = Words("این فایل پشتیبان کاشی نیست", "This file is not a Kashi backup")
+    val CODE = Words("کد شانزده رقم است", "The code has sixteen digits")
+    val WRONG = Words("این کد به این فایل نمی‌خورد. دوباره نگاهش کن؛ اگر درست است، فایل سالم نیست.", "This code doesn't fit this file. Look at it again; if it is right, the file is damaged.")
+    val BROKEN = Words("این فایل سالم نیست. اگر پشتیبان دیگری داری، آن را انتخاب کن.", "This file is damaged. If you have another backup, choose that one.")
+    val NEWER = Words("این پشتیبان از نسخه‌ی تازه‌تری است. اول کاشی این باکس را به‌روز کن، بعد دوباره بیاورش.", "This backup is from a newer version. Update Kashi on this box first, then bring it again.")
 
     fun newCode(random: SecureRandom = SecureRandom()): String = List(DIGITS) { random.nextInt(10) }.joinToString("")
 

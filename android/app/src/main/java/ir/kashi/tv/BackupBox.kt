@@ -49,7 +49,7 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
         if (done != null) return no(SOON)
         clear()
         val pictures = if (photos) photos() else emptyList()
-        if (ctx.filesDir.usableSpace < pictures.sumOf { it.length() } + ROOM) return no(if (photos) "$FULL یا عکس‌ها را بردار." else FULL)
+        if (ctx.filesDir.usableSpace < pictures.sumOf { it.length() } + ROOM) return no(if (photos) tx("$FULL یا عکس‌ها را بردار.", "$FULL Or leave out the photos.") else FULL)
         return trying {
             dir.mkdirs()
             val at = parts.clock.ms(); val code = BackupFile.newCode()
@@ -104,7 +104,7 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
         keep()
         val got = coming.length()
         if (at == got) {
-            if (b.size > size - got) return no("این فایل عوض شده. دوباره انتخابش کن.")
+            if (b.size > size - got) return no(tx("این فایل عوض شده. دوباره انتخابش کن.", "This file has changed. Choose it again."))
             try { FileOutputStream(coming, true).use { it.write(b) } } catch (e: IOException) { clear(); return no(FULL) }
         }
         return JSONObject().put("got", coming.length())
@@ -179,9 +179,9 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
     private fun clear() { size = 0; for (f in listOf(made, coming, opened, File(dir, "opening"))) f.deleteRecursively() }
 
     private fun no(text: String) = JSONObject().put("error", text)
-    private fun trying(f: () -> JSONObject): JSONObject = try { f() } catch (e: BackupFile.Trouble) { no(e.message!!) } catch (e: Throwable) {
+    private fun trying(f: () -> JSONObject): JSONObject = try { f() } catch (e: BackupFile.Trouble) { no(e.message) } catch (e: Throwable) {
         Log.w(TAG, "backup: ${e.javaClass.name}")               // and no more: what it says may quote a key
-        no("نشد. کمی بعد دوباره بزن.")
+        no(tx("نشد. کمی بعد دوباره بزن.", "That didn't work. Try again in a moment."))
     }
 
     companion object {
@@ -194,9 +194,10 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
         private const val KEPT = 600_000L
         /** What is left free on the box. An old one is often nearly full, and without the photos this takes next to nothing. */
         private const val ROOM = 50_000_000L
-        private const val FULL = "حافظه‌ی باکس پر است. چیزی را پاک کن و دوباره بزن."
-        private const val GONE = "این فایل دیگر روی باکس نیست. دوباره انتخابش کن."
-        private const val SOON = "باکس دارد از نو بالا می‌آید. کمی صبر کن."
+        // said at once, to the phone that asks
+        private val FULL get() = tx("حافظه‌ی باکس پر است. چیزی را پاک کن و دوباره بزن.", "The box's storage is full. Delete something and try again.")
+        private val GONE get() = tx("این فایل دیگر روی باکس نیست. دوباره انتخابش کن.", "This file is no longer on the box. Choose it again.")
+        private val SOON get() = tx("باکس دارد از نو بالا می‌آید. کمی صبر کن.", "The box is starting again. Wait a moment.")
 
         private fun home(ctx: Context, name: String) = File(if (name == BackupWhat.PLAYLIST) ctx.noBackupFilesDir else ctx.filesDir, name)
         private fun names(ctx: Context): Set<String> = File(ctx.dataDir, "shared_prefs").list().orEmpty()

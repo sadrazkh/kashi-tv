@@ -32,17 +32,17 @@ object Names {
     /** From the first of these on a name speaks of the file, not of the film. */
     private val ABOUT = Regex("(?<![\\p{L}\\d])(\\d{3,4}p|4k|uhd|[xh] ?26[45]|hevc|avc|10bit|blu-?ray|bd-?rip|br-?rip|web-?dl|web-?rip|hd-?rip|hdtv|hdcam|dvd-?rip|dvdscr|remux|proper|extended|unrated|dubbed|dual audio|softsub|hardsub|farsi|yify|yts)(?![\\p{L}\\d])", RegexOption.IGNORE_CASE)
 
-    /** "The.Matrix.1999.1080p.BluRay.x264.mkv" → "The Matrix (1999)"; "Show.S01E02.720p.mkv" → "Show · فصل ۱ قسمت ۲". */
+    /** "The.Matrix.1999.1080p.BluRay.x264.mkv" → "The Matrix (1999)"; "Show.S01E02.720p.mkv" → "Show · فصل ۱ قسمت ۲", "Show · Season 1 Episode 2". */
     fun title(name: String): String {
         val whole = stem(name)
         var s = whole.replace(Regex("^\\W*(www\\.[\\w-]+\\.\\w{2,4}|[\\w-]+\\.(com|net|org|ir))[\\s_)\\]-]+", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\[[^\\]]*\\]|\\{[^}]*\\}"), " ")
         if (' ' !in s.trim()) s = s.replace('.', ' ')
         s = s.replace('_', ' ').replace(Regex("[()]"), " ").replace(Regex("\\s+"), " ").trim(' ', '-', '.')
-        fun tidy(t: String) = t.trim(' ', '-', '.', '،', ',')
+        fun tidy(t: String) = t.trim(' ', '-', '.', '،', ',') // fa
         EPISODE.find(s)?.let { m ->
             val show = tidy(s.substring(0, m.range.first)).let { t -> YEAR.findAll(t).lastOrNull { it.range.first > 0 }?.let { tidy(t.substring(0, it.range.first)) } ?: t }
-            return (if (show.isEmpty()) "" else "$show · ") + "فصل ${digits(m.groupValues[1].toInt())} قسمت ${digits(m.groupValues[2].toInt())}"
+            return (if (show.isEmpty()) "" else "$show · ") + tx("فصل ${digits(m.groupValues[1].toInt())} قسمت ${digits(m.groupValues[2].toInt())}", "Season ${digits(m.groupValues[1].toInt())} Episode ${digits(m.groupValues[2].toInt())}")
         }
         ABOUT.find(s)?.let { if (it.range.first > 0) s = s.substring(0, it.range.first) }
         YEAR.findAll(s).lastOrNull { it.range.first > 0 }?.let { y -> s = tidy(s.substring(0, y.range.first)) + " (" + y.value + ")" }
@@ -60,16 +60,19 @@ object Names {
         return (stem.trimEnd(' ', '.') + end).ifEmpty { none }
     }
 
+    /** What is kept ([Words]) with a number, a size or a name in it: each language says those its own way. */
+    fun both(say: () -> String): Words = Words(Tongue.speaking(Tongue.FA, say), Tongue.speaking(Tongue.EN, say))
+
     fun digits(n: Number): String = digits(n.toString())
-    fun digits(s: String): String = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
+    fun digits(s: String): String = if (Tongue.english) s else s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("") // fa
 
-    /** As a person says it: «۲٫۱ گیگ», «۷۰۰ مگ». */
+    /** As a person says it: «۲٫۱ گیگ», «۷۰۰ مگ»; "2.1 GB", "700 MB". */
     fun size(bytes: Long): String =
-        if (bytes >= 1_000_000_000) digits(String.format(Locale.ROOT, "%.1f", bytes / 1e9)).removeSuffix(".۰").replace('.', '٫') + " گیگ"
-        else if (bytes in 1 until 1_000_000) digits((bytes + 999) / 1000) + " کیلوبایت"
-        else digits(maxOf(bytes, 0) / 1_000_000) + " مگ"
+        if (bytes >= 1_000_000_000) digits(String.format(Locale.ROOT, "%.1f", bytes / 1e9).removeSuffix(".0")).replace(".", tx("٫", ".")) + tx(" گیگ", " GB")
+        else if (bytes in 1 until 1_000_000) digits((bytes + 999) / 1000) + tx(" کیلوبایت", " KB")
+        else digits(maxOf(bytes, 0) / 1_000_000) + tx(" مگ", " MB")
 
-    /** ۱:۰۲:۰۳ or ۲:۰۳. */
+    /** ۱:۰۲:۰۳ or ۲:۰۳; 1:02:03 or 2:03. */
     fun time(ms: Long): String {
         val s = maxOf(ms, 0) / 1000
         return digits(if (s >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) else String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60))

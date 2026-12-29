@@ -23,7 +23,7 @@ class BackupTest {
     private val code = "1234567890123456"
     private fun locked(b: ByteArray) = ByteArrayOutputStream().also { out -> BackupFile.Out(out, code).use { it.write(b) } }.toByteArray()
     private fun open(b: ByteArray, by: String = code) = BackupFile.In(ByteArrayInputStream(b), b.size.toLong(), by).readBytes()
-    private fun trouble(what: String, says: String, f: () -> Unit) = try { f(); fail("$what went through") } catch (e: BackupFile.Trouble) { assertEquals(what, says, e.message) }
+    private fun trouble(what: String, says: Words, f: () -> Unit) = try { f(); fail("$what went through") } catch (e: BackupFile.Trouble) { assertEquals(what, says.fa, e.message) }
 
     // ---- the lock
 
@@ -77,6 +77,11 @@ class BackupTest {
         trouble("format nothing", BackupFile.NOT_ONE) { open(f.clone().also { it[5] = 0 }) }
         for (rounds in listOf(0, -1, 1, 599_999, Int.MAX_VALUE)) trouble("$rounds rounds", BackupFile.BROKEN) { open(f.clone().also { ByteBuffer.wrap(it).putInt(6, rounds) }) }
         assertTrue((System.nanoTime() - began) / 1_000_000 < 200)
+    }
+
+    @Test fun theTroubleInBothLanguages() {
+        val e = runCatching { open(ByteArray(500)) }.exceptionOrNull()!!
+        assertEquals(BackupFile.NOT_ONE.fa, e.message); assertEquals("This file is not a Kashi backup", Tongue.speaking(Tongue.EN) { e.message })
     }
 
     // ---- what is in it

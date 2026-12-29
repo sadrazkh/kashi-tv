@@ -12,12 +12,13 @@ import java.util.concurrent.CountDownLatch
  * [parts]: the hidden folder of the place it goes to. [fits], [takes]: what is in the way of that much more there, and of one file as large as that.
  */
 class Move(private val files: List<File>, private val into: File, val copy: Boolean, private val here: Boolean, private val parts: File, private val to: String,
-           private val fits: (Long) -> String?, private val takes: (Long) -> Boolean, private val why: (Exception) -> String, private val moved: (File, File) -> Unit) {
+           private val fits: (Long) -> Words?, private val takes: (Long) -> Boolean, private val why: (Exception) -> Words, private val moved: (File, File) -> Unit) {
     @Volatile private var name = files.first().name
     @Volatile private var done = 0L
     @Volatile private var total = 0L
-    /** Why it did not come to its end. */
-    @Volatile var said = ""; private set
+    /** Why it did not come to its end; read by each phone in its own language. */
+    @Volatile private var trouble: Words? = null
+    val said: String get() = trouble?.toString() ?: ""
     @Volatile var over = false; private set
     @Volatile private var stopped = false
     /** It is known whether it can be done at all; of a rename, that it is. */
@@ -34,7 +35,7 @@ class Move(private val files: List<File>, private val into: File, val copy: Bool
     fun run() {
         try { if (here && !copy) rename() else carry() }
         catch (e: Stopped) { }
-        catch (e: Exception) { said = (e as? No)?.message ?: why(e) }
+        catch (e: Exception) { trouble = (e as? No)?.why ?: why(e) }
         finally { parts.deleteRecursively(); over = true; begun.countDown() }
     }
 
@@ -42,7 +43,7 @@ class Move(private val files: List<File>, private val into: File, val copy: Bool
         for (f in files) {
             go(); name = f.name
             val new = File(into, Filing.fresh(into, f.name, f.isDirectory))
-            if (!f.renameTo(new)) throw No("${Filing.quoted(f.name)} جابه‌جا نشد. سر جای خودش است.")
+            if (!f.renameTo(new)) throw No { tx("${Filing.quoted(f.name)} جابه‌جا نشد. سر جای خودش است.", "${Filing.quoted(f.name)} was not moved. It is where it was.") }
             moved(f, new)
         }
         Filing.settle(into)
@@ -51,7 +52,7 @@ class Move(private val files: List<File>, private val into: File, val copy: Bool
     private fun carry() {
         val all = files.map { f -> Filing.all(f).also { go() } }
         val sizes = all.flatten().filter { it.isFile }.map { it to it.length() }
-        sizes.firstOrNull { !takes(it.second) }?.let { throw No("${Filing.quoted(it.first.name)} از ۴ گیگ بزرگ‌تر است و این فلش نمی‌گیردش.") }
+        sizes.firstOrNull { !takes(it.second) }?.let { throw No { tx("${Filing.quoted(it.first.name)} از ۴ گیگ بزرگ‌تر است و این فلش نمی‌گیردش.", "${Filing.quoted(it.first.name)} is over 4 GB, too large for this USB drive.") } }
         total = sizes.sumOf { it.second }
         fits(total)?.let { throw No(it) }
         if (!parts.mkdirs()) throw IOException("no ${parts.path}")
@@ -65,7 +66,7 @@ class Move(private val files: List<File>, private val into: File, val copy: Bool
             if (copy) continue
             // what was written to meanwhile stays, and the folders it is in
             for (g in all[i].asReversed()) if (g.isDirectory || g.lastModified() == was[g]) g.delete()
-            if (f.exists()) throw No("${Filing.quoted(f.name)} کپی شد، ولی اولی پاک نشد.")
+            if (f.exists()) throw No { tx("${Filing.quoted(f.name)} کپی شد، ولی اولی پاک نشد.", "${Filing.quoted(f.name)} was copied, but the original was not deleted.") }
             moved(f, new)
         }
     }
@@ -93,7 +94,7 @@ class Move(private val files: List<File>, private val into: File, val copy: Bool
             }
             o.fd.sync()
         } }
-        if (to.length() != size || from.length() != size) throw No("${Filing.quoted(from.name)} کامل نرسید. دوباره بزن.")
+        if (to.length() != size || from.length() != size) throw No { tx("${Filing.quoted(from.name)} کامل نرسید. دوباره بزن.", "${Filing.quoted(from.name)} didn't arrive whole. Try again.") }
         to.setLastModified(from.lastModified())
     }
 

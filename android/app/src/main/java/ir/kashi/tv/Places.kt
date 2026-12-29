@@ -15,7 +15,7 @@ import java.io.File
 /** Where files can be: the box's own storage, and every flash or card that is plugged in. */
 class Places(private val ctx: Context, private val shell: ShellKeys) {
     /** [root]: all of it. [films]: Kashi's own folder there, which needs no permission; null: it gave none. */
-    class Place(val id: String, val name: String, val root: File, val films: File?) {
+    class Place(val id: String, val name: Words, val root: File, val films: File?) {
         val box get() = id == Films.BOX
         /** Files that are not Kashi's may be taken away there; an old Android lets no app do that on a flash. */
         val write: Boolean get() { if (!writes) writes = root.canWrite(); return writes }
@@ -44,7 +44,7 @@ class Places(private val ctx: Context, private val shell: ShellKeys) {
             val root = File(d.path.substringBefore("/Android/data/"))
             if (Environment.getExternalStorageState(d) != Environment.MEDIA_MOUNTED) return@mapNotNull null
             val v = storage.getStorageVolume(d)
-            if (v == null || v.isPrimary) Place(Films.BOX, "حافظه‌ی باکس", root, File(d, FILMS)) else Place(root.name, nameOf(v), root, File(d, FILMS))
+            if (v == null || v.isPrimary) Place(Films.BOX, Words("حافظه‌ی باکس", "Box storage"), root, File(d, FILMS)) else Place(root.name, nameOf(v), root, File(d, FILMS))
         }.toMutableList()
         // one that Android shows but gives apps no folder on
         if (Build.VERSION.SDK_INT >= 30) for (v in storage.storageVolumes) {
@@ -53,13 +53,13 @@ class Places(private val ctx: Context, private val shell: ShellKeys) {
         }
         // Android may leave its own storage out for a moment, as while a flash goes: the films have not moved for that.
         // Until it is there for the first time, in the first seconds of a start, nothing can be kept: a second folder would part a film in two
-        places.firstOrNull { it.box }?.let { own = it } ?: places.add(0, own ?: Place(Films.BOX, "حافظه‌ی باکس", Environment.getExternalStorageDirectory(), null))
+        places.firstOrNull { it.box }?.let { own = it } ?: places.add(0, own ?: Place(Films.BOX, Words("حافظه‌ی باکس", "Box storage"), Environment.getExternalStorageDirectory(), null))
         val same = places.groupingBy { it.name }.eachCount()
         var n = 0
-        return places.distinctBy { it.id }.sortedByDescending { it.box }.map { if (same[it.name] == 1) it else Place(it.id, "${it.name} ${Names.digits(++n)}", it.root, it.films) }
+        return places.distinctBy { it.id }.sortedByDescending { it.box }.map { p -> if (same[p.name] == 1) p else (++n).let { k -> Place(p.id, Names.both { "${p.name} ${Names.digits(k)}" }, p.root, p.films) } }
     }
 
-    private fun nameOf(v: StorageVolume): String = if (Regex("\\bSD\\b", RegexOption.IGNORE_CASE).containsMatchIn(v.getDescription(ctx) ?: "")) "کارت حافظه" else "فلش"
+    private fun nameOf(v: StorageVolume): Words = if (Regex("\\bSD\\b", RegexOption.IGNORE_CASE).containsMatchIn(v.getDescription(ctx) ?: "")) Words("کارت حافظه", "Memory card") else Words("فلش", "USB drive")
 
     /** Kashi may see the files that are not its own. */
     fun may(): Boolean = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()

@@ -59,6 +59,13 @@ class FilingTest : TwoPlaces() {
         assertNotNull(no { Filing.rename(box, "B.txt", ".") })
     }
 
+    @Test fun whatIsInTheWayInBothLanguages() {
+        put(box, "a.txt"); put(box, "b.txt")
+        val taken = runCatching { Filing.rename(box, "a.txt", "b.txt") }.exceptionOrNull() as No
+        assertTrue(taken.message, taken.message.startsWith("«\u2068b.txt\u2069» ")); assertEquals("“\u2068b.txt\u2069” is already here. Choose another name.", Tongue.speaking(Tongue.EN) { taken.message })
+        assertEquals("This folder is gone", Tongue.speaking(Tongue.EN) { no { Filing.list(box, "nothing") } })
+    }
+
     @Test fun aNameThatIsTaken() {
         put(box, "a.b.txt"); put(box, "a.b (2).TXT"); File(box, "v1.2").mkdirs()
         assertEquals("c", Filing.fresh(box, "c", false)); assertEquals("a.b (3).txt", Filing.fresh(box, "a.b.txt", false)); assertEquals("v1.2 (2)", Filing.fresh(box, "V1.2", true).lowercase())
@@ -115,7 +122,7 @@ class MoveTest : TwoPlaces() {
     private var free = 1_000_000L
     private val gone = ArrayList<String>()
     private fun move(vararg paths: String, into: String = "", copy: Boolean = false, to: File = flash, most: Long = Long.MAX_VALUE) = Move(paths.map { File(box, it) }, File(to, into), copy, to == box, File(to, ".kashi/parts/1"), "F1",
-        { if (it > free) "جا نیست" else null }, { it <= most }, { "نشد" }, { a, b -> gone += "${a.name} > ${b.relativeTo(to).path}" })
+        { if (it > free) Words("جا نیست", "No room") else null }, { it <= most }, { Words("نشد", "It didn't work") }, { a, b -> gone += "${a.name} > ${b.relativeTo(to).path}" })
     private fun Move.end() = apply { run() }.also { assertTrue(it.over); Filing.tidy(flash); Filing.tidy(box); assertTrue("nothing is left over", all(box).plus(all(flash)).none { p -> p.startsWith(".kashi") }) }.said
 
     @Test fun withinAPlace() {
@@ -155,8 +162,8 @@ class MoveTest : TwoPlaces() {
     @Test fun theFlashIsPulledOut() {
         put(box, "a", "xx"); put(box, "b")
         // gone once it was asked for its room
-        val m = Move(listOf(File(box, "a"), File(box, "b")), flash, false, false, File(flash, ".kashi/parts/1"), "F1", { flash.deleteRecursively(); flash.writeText("no folder"); null }, { true }, { "فلش جدا شد" }, { _, _ -> })
-        m.run(); assertEquals("فلش جدا شد", m.said); assertEquals("the first ones are where they were", listOf("a", "b"), all(box))
+        val m = Move(listOf(File(box, "a"), File(box, "b")), flash, false, false, File(flash, ".kashi/parts/1"), "F1", { flash.deleteRecursively(); flash.writeText("no folder"); null }, { true }, { Words("فلش جدا شد", "It was pulled out") }, { _, _ -> })
+        m.run(); assertEquals("فلش جدا شد", m.said); assertEquals("each phone in its own language", "It was pulled out", Tongue.speaking(Tongue.EN) { m.json.getString("said") }); assertEquals("the first ones are where they were", listOf("a", "b"), all(box))
     }
 
     @Test fun whatIsBusy() {

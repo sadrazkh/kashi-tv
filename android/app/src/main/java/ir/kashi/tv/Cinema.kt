@@ -85,7 +85,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
 
     override fun all(): JSONObject = JSONObject().put("may", places.may()).put("films", films.json()).put("playing", player.json ?: JSONObject.NULL)
         .put("places", JSONArray(places.now.value.map { p ->
-            JSONObject().put("id", p.id).put("name", p.name).put("free", if (p.films == null) p.root.usableSpace else films.free(p.id)).put("total", p.root.totalSpace)
+            JSONObject().put("id", p.id).put("name", p.name.toString()).put("free", if (p.films == null) p.root.usableSpace else films.free(p.id)).put("total", p.root.totalSpace)
                 .put("write", p.films != null && (p.box || p.write)).put("box", p.box)
         }))
 
@@ -94,12 +94,12 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     override fun begin(name: String, size: Long, keep: String, place: String, film: String): JSONObject {
         if (film.isNotEmpty()) {
             val f = films.find(film) ?: return no(GONE)
-            if (Names.kind(name) != Names.SUB || size > Films.MAX_PIECE) return no("این زیرنویس نیست")
+            if (Names.kind(name) != Names.SUB || size > Films.MAX_PIECE) return no(tx("این زیرنویس نیست", "This is not a subtitle"))
             subs[SUB + film] = Names.safe(name)
             return JSONObject().put("id", SUB + film).put("got", 0).also { Log.i(TAG, "a subtitle for ${f.id}") }
         }
-        if (!Names.plays(name)) return no("این فیلم یا آهنگ نیست")
-        if (places.find(place)?.let { places.tooLarge(it, size) } == true) return no(Films.TOO_LARGE)
+        if (!Names.plays(name)) return no(tx("این فیلم یا آهنگ نیست", "This is not a film or a song"))
+        if (places.find(place)?.let { places.tooLarge(it, size) } == true) return no(Films.TOO_LARGE.toString())
         val (f, inTheWay) = films.add(name, size, Films.PHONE, "", keep, place)
         return if (f == null) no(inTheWay!!) else JSONObject().put("id", f.id).put("got", f.got)
     }
@@ -114,12 +114,12 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
             return JSONObject().put("got", b.size)
         }
         val f = films.find(id) ?: return no(GONE)
-        films.piece(f, at, b)?.let { return no(it) }
+        films.piece(f, at, b)?.let { return no(it.toString()) }
         return JSONObject().put("got", f.got)
     }
 
     override fun again(id: String): String? { films.go(films.find(id) ?: return GONE); return null }
-    override fun keep(id: String, keep: String): String? { val f = films.find(id) ?: return GONE; return if (films.keep(f, keep)) null else "نگفتی کی پاک شود" }
+    override fun keep(id: String, keep: String): String? { val f = films.find(id) ?: return GONE; return if (films.keep(f, keep)) null else tx("نگفتی کی پاک شود", "You didn't say when to delete it") }
     override fun remove(id: String): String? {
         val f = films.find(id) ?: return GONE
         if (player.show.value?.id == id) Kashi.onMain { player.close() }
@@ -134,9 +134,9 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     private fun fileAt(place: String, path: String): File? = places.find(place)?.takeIf { places.allow() }?.let { Folder.find(it.root, path) }
 
     override fun files(place: String, path: String): JSONObject {
-        if (!places.allow()) return no("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد")
-        val p = places.find(place) ?: return no("این فلش دیگر وصل نیست")
-        val all = Folder.list(p.root, path) ?: return no("این پوشه باز نشد")
+        if (!places.allow()) return no(tx("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد", "Kashi isn't allowed to see the files yet"))
+        val p = places.find(place) ?: return no(tx("این فلش دیگر وصل نیست", "This USB drive is no longer plugged in"))
+        val all = Folder.list(p.root, path) ?: return no(tx("این پوشه باز نشد", "This folder didn't open"))
         return JSONObject().put("path", path.trim('/')).put("write", p.write).put("entries", JSONArray(all.map { e ->
             JSONObject().put("name", e.file.name).put("title", e.title).put("path", e.path).put("dir", e.kind == Names.FOLDER).put("kind", e.kind).put("size", e.size)
         }))
@@ -144,8 +144,8 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
 
     /** Into the bin of that place, and off the screen. */
     override fun removeFile(place: String, path: String): String? {
-        val p = places.find(place)?.takeIf { places.allow() } ?: return "این فلش دیگر وصل نیست"
-        val f = Folder.find(p.root, path) ?: return Folder.GONE
+        val p = places.find(place)?.takeIf { places.allow() } ?: return tx("این فلش دیگر وصل نیست", "This USB drive is no longer plugged in")
+        val f = Folder.find(p.root, path) ?: return Folder.GONE.toString()
         if (player.show.value?.file?.path?.startsWith(f.path) == true) Kashi.onMain { player.close() }
         return parts.box.cabinet.throwAway(place, listOf(path))
     }
@@ -155,22 +155,22 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
         val now = when {
             id.isNotEmpty() -> {
                 val f = films.find(id) ?: return GONE
-                if (f.arrived == 0L) return "هنوز کامل نرسیده"
-                val file = films.file(f)?.takeIf { it.isFile } ?: return "فلش این فیلم وصل نیست"
-                Player.Show(id, f.title, file, "", subsOf(file)) { at, length, on -> films.reached(f, at, length, on) } to f.at
+                if (f.arrived == 0L) return tx("هنوز کامل نرسیده", "It hasn't fully arrived yet")
+                val file = films.file(f)?.takeIf { it.isFile } ?: return tx("فلش این فیلم وصل نیست", "This film's USB drive isn't plugged in")
+                Player.Show(id, Names.both { f.title }, file, "", subsOf(file)) { at, length, on -> films.reached(f, at, length, on) } to f.at
             }
-            url.isNotEmpty() -> Player.Show("", Names.title(Fetch.nameOf(null, java.net.URL(url), "")), null, url, emptyList()) { _, _, _ -> } to 0L
+            url.isNotEmpty() -> Fetch.nameOf(null, java.net.URL(url), "").let { name -> Player.Show("", Names.both { Names.title(name) }, null, url, emptyList()) { _, _, _ -> } to 0L }
             else -> {
-                if (!places.allow()) return "کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد"
-                val f = fileAt(place, path)?.takeIf { it.isFile } ?: return Folder.GONE
+                if (!places.allow()) return tx("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد", "Kashi isn't allowed to see the files yet")
+                val f = fileAt(place, path)?.takeIf { it.isFile } ?: return Folder.GONE.toString()
                 when (Names.kind(f.name)) {
                     Names.PICTURE -> return show { picture.value = f }
                     Names.APP -> return f.inputStream().use { parts.box.installer.file(it, f.length()) }
                     Names.VIDEO, Names.SOUND -> {}
-                    else -> return "این فایل را نمی‌شود پخش کرد"
+                    else -> return tx("این فایل را نمی‌شود پخش کرد", "This file can't be played")
                 }
                 val p = Folder.pathOf(places.find(place)!!.root, f)
-                Player.Show("", if (Names.kind(f.name) == Names.VIDEO) Names.title(f.name) else Names.stem(f.name), f, "", subsOf(f)) { at, length, _ -> mark(place, p, at, length) } to (mark(place, p)?.takeIf { it.first < it.second }?.first ?: 0L)
+                Player.Show("", Names.both { if (Names.kind(f.name) == Names.VIDEO) Names.title(f.name) else Names.stem(f.name) }, f, "", subsOf(f)) { at, length, _ -> mark(place, p, at, length) } to (mark(place, p)?.takeIf { it.first < it.second }?.first ?: 0L)
             }
         }
         // a little before where it was left: one finds the way back into it
@@ -189,7 +189,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     /** The one after the one on the screen, when it is of a folder. */
     fun next(): File? = player.show.value?.takeIf { it.id.isEmpty() }?.file?.let(Folder::next)
     fun playFile(f: File): String? {
-        val p = places.now.value.filter { f.path.startsWith(it.root.canonicalPath + "/") }.maxByOrNull { it.root.path.length } ?: return Folder.GONE
+        val p = places.now.value.filter { f.path.startsWith(it.root.canonicalPath + "/") }.maxByOrNull { it.root.path.length } ?: return Folder.GONE.toString()
         return play("", p.id, Folder.pathOf(p.root, f), "", start = false)
     }
 
@@ -201,15 +201,15 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
 
     /** With another player of the box, for what Kashi's own cannot do. Null: it is on. */
     fun elsewhere(): String? {
-        val f = player.show.value?.file ?: return "فقط فایل‌ها را می‌شود با برنامه‌ی دیگر باز کرد"
+        val f = player.show.value?.file ?: return tx("فقط فایل‌ها را می‌شود با برنامه‌ی دیگر باز کرد", "Only files can be opened in another app")
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        if (i.resolveActivity(ctx.packageManager) == null) return "پخش‌کننده‌ی دیگری روی باکس نیست. «VLC» را نصب کن."
+        if (i.resolveActivity(ctx.packageManager) == null) return tx("پخش‌کننده‌ی دیگری روی باکس نیست. «VLC» را نصب کن.", "There is no other player on the box. Install “VLC”.")
         return parts.box.view(i)
     }
 
     override fun player(what: String, n: Long): String? {
-        if (player.show.value == null) return "چیزی پخش نمی‌شود"
+        if (player.show.value == null) return tx("چیزی پخش نمی‌شود", "Nothing is playing")
         Kashi.onMain {
             when (what) {
                 "play" -> player.pause(false)
@@ -219,7 +219,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
                 "by" -> player.by(n)
                 "sub" -> player.sub(n.toInt())
                 "sound" -> player.sound(n.toInt())
-                else -> return@onMain "این کار را نمی‌شناسم"
+                else -> return@onMain tx("این کار را نمی‌شناسم", "I don't know how to do that")
             }
             null
         }?.let { return it }
@@ -257,7 +257,8 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     companion object {
         private const val TAG = "Cinema"
         private const val SUB = "sub-"
-        private const val GONE = "این فیلم دیگر نیست"
+        /** Said at once, to the one who asks. */
+        private val GONE get() = tx("این فیلم دیگر نیست", "This film is gone")
     }
 }
 
