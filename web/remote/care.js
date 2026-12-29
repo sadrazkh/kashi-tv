@@ -110,7 +110,7 @@ $('careBell').onclick = async () => {
     const may = await done; if (asked !== token) return;
     if (on && !may) { if (!way.bell.not) toast(tr`تا اجازه ندهی، خبری نمی‌آید.`); return; }
     cared.push = on; toast(on ? tr`از این به بعد خبر می‌آید. یک خبر امتحانی هم همین حالا فرستاده شد.` : tr`دیگر خبری نمی‌آید`, on ? 6 : undefined);
-  } catch (e) { if (asked === token && !(e.phone && way.bell.not)) toast(e.phone ? tr`گوشی نگذاشت خبرها روشن شود. اینترنتش را نگاه کن و دوباره بزن.` : why(e), 6); }
+  } catch (e) { if (asked === token) toast(e.phone ? tr`گوشی نگذاشت خبرها روشن شود. اینترنتش را نگاه کن و دوباره بزن.` : why(e), 6); }
   finally { if (asked === token) { bellWaits = false; drawBell(); } }
 };
 

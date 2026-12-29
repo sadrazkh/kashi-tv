@@ -220,7 +220,6 @@
 
     // ---- news of the TV on this phone (bell.js)
     'این مرورگر نمی‌تواند خبر بدهد. کاشی را در {} باز کن.': 'This browser can’t bring news. Open Kashi in {}.',
-    'این آیکون قدیمی است و آیفون به آن خبر نمی‌دهد. برش دار، کاشی را در {} باز کن و دوباره {} را بزن.': 'This icon is an old one, and the iPhone sends it no news. Remove it, open Kashi in {} and tap {} again.',
     'این آیفون هنوز نمی‌تواند خبر بگیرد. {} آن باید ۱۶٫۴ یا تازه‌تر باشد: {}، {}، {}.': 'This iPhone can’t get news yet. It needs {} 16.4 or newer: {}, {}, {}.',
     'آیفون فقط به برنامه‌ای خبر می‌دهد که روی صفحه‌ی اصلی‌اش باشد. دکمه‌ی اشتراک‌گذاری را بزن، بعد {}. از آیکونش که بازش کردی، همین‌جا روشنش کن.': 'An iPhone gives news only to an app on its home screen. Tap the Share button, then {}. Open it from its icon and turn this on here.',
     'اعلان‌های این برنامه روی گوشی بسته است. در {}، {}، این برنامه را پیدا کن و {} را روشن کن.': 'Notifications of this app are off on the phone. In {}, {}, find this app and turn on {}.',

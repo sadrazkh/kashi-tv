@@ -234,17 +234,9 @@ window.addEventListener('appinstalled', () => { offer = null; $('install').hidde
 $('installGo').onclick = async () => { await offer?.prompt(); offer = null; offerInstall(); };
 $('installLater').onclick = () => { localStorage.setItem('kashi-later', Date.now() + 7 * 864e5); offerInstall(); };
 offerInstall();
-/**
- * Apple's rule for news on a phone is an icon that was made with a manifest. The published one would have an iPhone open its icon at the
- * bare address, without this phone's key: Safari gets the same with the address of this moment in it, each time that changes (keepAddress).
- */
-const manifestAt = (href) => { document.querySelector('link[rel=manifest]')?.remove(); document.head.append(Object.assign(document.createElement('link'), { rel: 'manifest', href })); };
-if (!ios) manifestAt('manifest.json');
-else if (!kept) fetch('manifest.json').then((r) => r.json()).then(({ share_target, ...m }) => {
-  const here = (x) => new URL(x, document.baseURI).href;
-  window.iconHas = () => manifestAt('data:application/manifest+json,' + encodeURIComponent(JSON.stringify({ ...m, id: here('./'), scope: here('./'), start_url: location.href, icons: m.icons.map((i) => ({ ...i, src: here(i.src) })) })));
-  iconHas();
-}).catch(() => {});                                        // without it the icon opens the same, and only gets no news
+// With a manifest an iPhone would open its icon without this phone's key. One with the key in it is no way out: Safari reads a page's manifest
+// once, right after it has opened, and who comes by the TV's square has only its one-time code in the address then (tried on iOS 26.2).
+if (!ios) document.head.append(Object.assign(document.createElement('link'), { rel: 'manifest', href: 'manifest.json' }));
 
 /* ---------- opening always, and the newest version ---------- */
 if ('serviceWorker' in navigator) {

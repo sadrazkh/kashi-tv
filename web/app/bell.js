@@ -9,7 +9,6 @@ way.bell = new class {
   #heard = null;
   #heardAt = 0;
   #rests = 0;
-  #refused = false;
 
   constructor() {
     navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.bell) this.#heard = null; });         // the browser has made it anew
@@ -21,9 +20,6 @@ way.bell = new class {
       return !ios ? tr`این مرورگر نمی‌تواند خبر بدهد. کاشی را در ${tag('Chrome')} باز کن.`
         : kept ? tr`این آیفون هنوز نمی‌تواند خبر بگیرد. ${tag('iOS')} آن باید ۱۶٫۴ یا تازه‌تر باشد: ${tag('Settings')}، ${tag('General')}، ${tag('Software Update')}.`
           : tr`آیفون فقط به برنامه‌ای خبر می‌دهد که روی صفحه‌ی اصلی‌اش باشد. دکمه‌ی اشتراک‌گذاری را بزن، بعد ${tag('Add to Home Screen')}. از آیکونش که بازش کردی، همین‌جا روشنش کن.`;
-    // an icon from before 0.15 has no manifest, and that shows; whether it gets news all the same is only known once it was tried
-    if (this.#refused && ios && kept && !matchMedia('(display-mode: standalone)').matches)
-      return tr`این آیکون قدیمی است و آیفون به آن خبر نمی‌دهد. برش دار، کاشی را در ${tag('Safari')} باز کن و دوباره ${tag('Add to Home Screen')} را بزن.`;
     if (Notification.permission !== 'denied') return '';
     return ios ? tr`اعلان‌های این برنامه روی گوشی بسته است. در ${tag('Settings')}، ${tag('Notifications')}، این برنامه را پیدا کن و ${tag('Allow Notifications')} را روشن کن.`
       : kept ? tr`اعلان‌های این برنامه روی گوشی بسته است. انگشتت را روی آیکونش نگه دار، «اطلاعات برنامه» (${tag('App info')}) را بزن و اعلان‌ها (${tag('Notifications')}) را روشن کن.`
@@ -76,7 +72,7 @@ way.bell = new class {
   async #give() {
     const b = way.box, key = token; let mine, sub;
     // [phone]: it was not the TV that failed
-    try { mine = await this.#keys(); sub = await this.#subscription(mine); } catch (e) { this.#refused = e.name === 'NotAllowedError'; throw Object.assign(e, { phone: true }); }
+    try { mine = await this.#keys(); sub = await this.#subscription(mine); } catch (e) { throw Object.assign(e, { phone: true }); }
     if (key !== token) throw new Error('another TV now');
     const { p256dh, auth } = sub.toJSON().keys;
     await ask('care/push', { endpoint: sub.endpoint, p256dh, auth, ...mine, sub: location.origin, name: tvCalled(b), tv: b.print.slice(0, 8) }, 25);

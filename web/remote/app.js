@@ -1041,8 +1041,7 @@ async function refresh() {
 /** Safari makes a home-screen icon out of the address: this phone's key is in it, on whatever page. */
 function keepAddress() {
   const at = APP ? way.address(token) : token ? '#k=' + token : '';
-  if (navigator.standalone !== false || location.hash === at) return;
-  history.replaceState(history.state, '', location.pathname + at); window.iconHas?.();
+  if (navigator.standalone === false && location.hash !== at) history.replaceState(history.state, '', location.pathname + at);
 }
 function show() {
   keepAddress();
