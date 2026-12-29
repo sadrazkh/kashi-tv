@@ -26,7 +26,7 @@ const bareAddress = () => { if (!('standalone' in navigator)) history.replaceSta
  * language here; one that somebody typed is only that.
  */
 const NAMELESS = 'تلویزیون';                              // fa
-function called({ name }) {
+function tvCalled({ name }) {
   if (name === NAMELESS) return tr`تلویزیون`;
   const n = /^تلویزیون ([۰-۹]+)$/.exec(name)?.[1];
   return n ? tr`تلویزیون ${digits(latin(n))}` : name;
@@ -40,7 +40,7 @@ function take(p) {
   way.take(p); $('code').value = p.code || '';
   $('pairText').textContent = p.invited ? tr`برای کنترل این تلویزیون دعوت شده‌ای. اسم این گوشی را بنویس.` : tr`تلویزیون پیدا شد. اسم این گوشی را بنویس.`;
   $('pairSaid').hidden = true; $('pairBack').hidden = !way.tvs.length;
-  $('tvName').value = ''; $('tvName').placeholder = called(way.box); $('tvName').parentNode.hidden = !more;
+  $('tvName').value = ''; $('tvName').placeholder = tvCalled(way.box); $('tvName').parentNode.hidden = !more;
   goOver();
   if (token) bareAddress(); else if (!$('phoneName').value) $('phoneName').focus();
 }
@@ -137,22 +137,22 @@ $('pasteForm').onsubmit = (e) => {
 /** Opens one of them; without one named, the last. */
 function openTv(print) { $('code').value = ''; way.open(print); bareAddress(); goOver(); }
 function removeTv(b) {
-  if (!confirm(tr`«${called(b)}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`)) return false;
+  if (!confirm(tr`«${tvCalled(b)}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`)) return false;
   way.remove(b.print); return true;
 }
 /** With one TV this only says its name; the list behind it is for who looks for it. */
 function drawWhich() {
   if (!way.box) return;
-  const name = called(way.box), several = way.tvs.length > 1;
+  const name = tvCalled(way.box), several = way.tvs.length > 1;
   $('app').classList.toggle('several', several);
   const b = el('button', { textContent: several ? name : way.box.name === NAMELESS ? tr`متصل به تلویزیون` : tr`متصل به ${name}`, onclick: () => go('own') });
   b.setAttribute('aria-label', tr`${name}، فهرست تلویزیون‌ها`); $('which').replaceChildren(b);
 }
-const tvRow = (b) => { const r = el('button', { className: 'tv', onclick: () => openTv(b.print) }, el('span', { textContent: called(b) })); r.toggleAttribute('aria-current', b.print === way.box?.print); return r; };
+const tvRow = (b) => { const r = el('button', { className: 'tv', onclick: () => openTv(b.print) }, el('span', { textContent: tvCalled(b) })); r.toggleAttribute('aria-current', b.print === way.box?.print); return r; };
 function drawTvs(edit = false) {
   $('tvs').querySelector('.tvs').replaceChildren(...way.tvs.map((b) => {
     if (!edit) return tvRow(b);
-    const own = called(b), name = el('input', { value: own, maxLength: 24, onchange: () => { name.value = name.value.trim() || own; way.rename(b.print, name.value === own ? b.name : name.value); drawWhich(); } });
+    const own = tvCalled(b), name = el('input', { value: own, maxLength: 24, onchange: () => { name.value = name.value.trim() || own; way.rename(b.print, name.value === own ? b.name : name.value); drawWhich(); } });
     name.setAttribute('aria-label', tr`اسم این تلویزیون`);
     return el('div', { className: 'line' }, name, el('button', { textContent: tr`بردار`, onclick: () => {
       const open = b.print === way.box?.print; if (!removeTv(b)) return;
@@ -190,7 +190,7 @@ function whyLost() {
 }
 /** The TV that is open is out of reach, or no longer takes this phone. */
 function drawLost() {
-  const b = way.box, bare = b.name === NAMELESS, name = called(b), others = way.tvs.filter((x) => x.print !== b.print);
+  const b = way.box, bare = b.name === NAMELESS, name = tvCalled(b), others = way.tvs.filter((x) => x.print !== b.print);
   $('lostWhat').textContent = b.token ? (bare ? tr`به تلویزیون وصل نیستم` : tr`به «${name}» وصل نیستم`) : bare ? tr`این گوشی دیگر به تلویزیون وصل نیست` : tr`این گوشی دیگر به «${name}» وصل نیست`;
   $('lostWhy').textContent = b.token ? whyLost() : b.away ? tr`روی تلویزیون «کنترل با گوشی» را بزن و مربعش را اسکن کن. اگر کنارش نیستی، از کسی که گوشی‌اش وصل است لینک دعوت بخواه.` : tr`روی تلویزیون «کنترل با گوشی» را بزن و مربعش را اسکن کن.`;
   $('again').hidden = $('lostTrying').hidden = !b.token; $('lostRemove').hidden = !!b.token;
