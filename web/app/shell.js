@@ -262,6 +262,8 @@ async function bringOver(text) {
   bringing = false; $('toast').hidden = true;
   if (!asked || token !== asked || spoke < since || late()) return toast(several ? tr`به «${name}» نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.` : tr`به تلویزیون نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.`, 8);
   if (typeof playLink === 'function' && await playLink(text)) return;
+  // a link that somebody sends can open the app just so: a video does no harm, any page there is asks first
+  if (!confirm(tr`${quoted(new URL(link).hostname)} روی تلویزیون باز شود؟`)) return;
   tell('link', { url: link }, several ? tr`روی «${name}» باز شد` : tr`روی تلویزیون باز شد`);
 }
 

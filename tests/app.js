@@ -178,6 +178,9 @@ function serve() {
   // ---- other things that are shared
   await P.js(`sessionStorage.clear()`); await shares(P, { 'shared-title': 'خبر', 'shared-text': 'این خبر (https://example.com/a?b=1&c=2).' });
   check('another site\'s link opens on the TV', await P.sees(says('روی تلویزیون باز شد'), 15) && (await A.tv()).showing === 'https://example.com/a?b=1&c=2' && await played(P) === '', (await A.tv()).showing);
+  await P.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (sessionStorage.no) window.confirm = (t) => { sessionStorage.no = t; return false; };` });
+  await P.js(`sessionStorage.no = 1`); await shares(P, { 'shared-text': 'https://example.com/not-this' });
+  check('but not before it is asked for', await P.sees(`/example\\.com.* روی تلویزیون باز شود؟$/.test(sessionStorage.no)`, 15) && (await sleep(500), (await A.tv()).showing !== 'https://example.com/not-this'), await P.js(`sessionStorage.no`)); await P.js(`sessionStorage.clear()`);
   await P.js(`localStorage.setItem('kashi-lang', 'en')`); await shares(P, { 'shared-url': 'https://example.com/en' });
   check('and says so in English', await P.sees(says('Opened on the TV'), 15) && (await A.tv()).showing === 'https://example.com/en', await P.js(`$('toast').textContent`));
   await shares(P, { 'shared-text': 'Hello' }); check('without a link it says that', await P.sees(says('I found no link in what you shared. Share the video or the page itself from that app.')), await P.js(`$('toast').textContent`));

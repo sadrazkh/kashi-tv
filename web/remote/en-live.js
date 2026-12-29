@@ -222,6 +222,7 @@
     'به «{}» که وصل شدم، می‌فرستمش': 'I’ll send it as soon as I’m connected to “{}”',
     'به تلویزیون نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.': 'I couldn’t reach the TV, so I didn’t send it. Once it’s connected, share it again.',
     'به «{}» نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.': 'I couldn’t reach “{}”, so I didn’t send it. Once it’s connected, share it again.',
-    'روی «{}» باز شد': 'Opened on “{}”'
+    'روی «{}» باز شد': 'Opened on “{}”',
+    '{} روی تلویزیون باز شود؟': 'Open {} on the TV?'
   });
 }
