@@ -20,21 +20,22 @@ class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
     /** {id} once it is on its way, {choose} of a page, or {error}. */
     fun begin(url: String, keep: String, place: String): JSONObject {
         fun no(why: String) = JSONObject().put("error", why)
-        if (Links.isYoutube(url)) return no("این لینک یوتیوب است و دانلود نمی‌شود. خودش را روی تلویزیون باز کن.")
-        var trouble = "به این سایت نرسیدم. لینک یا اینترنت باکس را نگاه کن."
+        if (Links.isYoutube(url)) return no(tx("این لینک یوتیوب است و دانلود نمی‌شود. خودش را روی تلویزیون باز کن.", "This is a YouTube link and can't be downloaded. Open it on the TV instead."))
+        var trouble = tx("به این سایت نرسیدم. لینک یا اینترنت باکس را نگاه کن.", "I couldn't reach this site. Check the link or the box's internet.")
         for (way in ways()) {
-            val f = try { look(url, way) } catch (e: Refused) { trouble = e.message!!; continue } catch (e: Exception) { continue }
+            val f = try { look(url, way) } catch (e: Refused) { trouble = e.why.toString(); continue } catch (e: Exception) { continue }
             if (f.links.isNotEmpty()) return JSONObject().put("choose", JSONArray(f.links.map { JSONObject().put("url", it.first).put("name", it.second) }))
-            if (f.name.isEmpty()) { trouble = "در این صفحه لینک فیلم پیدا نشد. لینک خود فایل را بده."; continue }
-            if (Names.ending(f.name) == "m3u8") return no("این پخش زنده است و دانلود نمی‌شود. «همین حالا پخش کن» را بزن.")
-            if (!Names.plays(f.name)) { trouble = "این فیلم یا آهنگ نیست: ${f.name}"; continue }
+            if (f.name.isEmpty()) { trouble = tx("در این صفحه لینک فیلم پیدا نشد. لینک خود فایل را بده.", "There is no film link on this page. Give the link of the file itself."); continue }
+            if (Names.ending(f.name) == "m3u8") return no(tx("این پخش زنده است و دانلود نمی‌شود. «همین حالا پخش کن» را بزن.", "This is a live stream and can't be downloaded. Tap “Play it now”."))
+            if (!Names.plays(f.name)) { trouble = tx("این فیلم یا آهنگ نیست: ${f.name}", "This is not a film or a song: ${f.name}"); continue }
             val (film, inTheWay) = films.add(f.name, f.size, Films.LINK, url, keep, place)
             return if (film != null) JSONObject().put("id", film.id) else no(inTheWay!!)
         }
         return no(trouble)
     }
 
-    private class Refused(why: String) : IOException(why)
+    /** It may be read by a phone long after. */
+    private class Refused(val why: Words) : IOException(why.en)
     private fun ways(): List<Proxy> = listOfNotNull(Proxy.NO_PROXY, proxy())
 
     private fun look(url: String, way: Proxy): Found {
@@ -94,7 +95,7 @@ class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
             return 0
         } catch (e: Refused) {
             turn++
-            if (ways.size == 1 || refused == f.id) { refused = null; films.stop(f, e.message!!) } else refused = f.id
+            if (ways.size == 1 || refused == f.id) { refused = null; films.stop(f, e.why) } else refused = f.id
             return 0
         }
         catch (e: Exception) {
@@ -113,7 +114,7 @@ class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
             if (code in 500..599 || code == 408 || code == 429) throw IOException("$code")
             if (code !in 200..299) throw Refused(refusal(code))
             // a link that has grown old answers with a page
-            if ((c.contentType ?: "").substringBefore(';').trim().lowercase() in PAGES && f.got == 0L && !f.url.contains(".htm")) throw Refused("این لینک دیگر خود فیلم نیست. یک لینک تازه بگیر.")
+            if ((c.contentType ?: "").substringBefore(';').trim().lowercase() in PAGES && f.got == 0L && !f.url.contains(".htm")) throw Refused(Words("این لینک دیگر خود فیلم نیست. یک لینک تازه بگیر.", "This link no longer leads to the film itself. Get a fresh one."))
             if (code != 206 && f.got > 0) films.again(f)            // it cannot go on in the middle
             val began = f.got
             films.told(f, whole(c), c.getHeaderField("ETag")?.takeIf { !it.startsWith("W/") } ?: c.getHeaderField("Last-Modified") ?: "")?.let { throw Refused(it) }
@@ -130,7 +131,7 @@ class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
                 }
             }
             if (f.size > 0 && f.got < f.size) throw IOException("cut off")
-            if (f.got == 0L) throw Refused("این فایل خالی است")
+            if (f.got == 0L) throw Refused(Words("این فایل خالی است", "This file is empty"))
             films.arrive(f)
         } finally { c.disconnect() }
     }
@@ -138,11 +139,11 @@ class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
     companion object {
         private val PAGES = setOf("text/html", "application/xhtml+xml")
 
-        private fun refusal(code: Int) = when (code) {
-            401, 403 -> "سایت این فایل را نمی‌دهد (${Names.digits(code)}). شاید لینک کهنه شده یا ورود می‌خواهد."
-            404, 410 -> "این لینک دیگر کار نمی‌کند (${Names.digits(code)})."
-            else -> "سایت جواب درستی نداد (${Names.digits(code)})."
-        }
+        private fun refusal(code: Int): Words = Names.both { when (code) {
+            401, 403 -> tx("سایت این فایل را نمی‌دهد (${Names.digits(code)}). شاید لینک کهنه شده یا ورود می‌خواهد.", "The site won't give this file (${Names.digits(code)}). The link may be old, or it needs a login.")
+            404, 410 -> tx("این لینک دیگر کار نمی‌کند (${Names.digits(code)}).", "This link no longer works (${Names.digits(code)}).")
+            else -> tx("سایت جواب درستی نداد (${Names.digits(code)}).", "The site gave no proper answer (${Names.digits(code)}).")
+        } }
 
         /** What the site calls it, else the end of its address; with an ending that tells what it is. */
         fun nameOf(disposition: String?, url: URL, type: String): String {

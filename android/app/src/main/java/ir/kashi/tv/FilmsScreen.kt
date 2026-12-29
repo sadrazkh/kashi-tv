@@ -95,16 +95,16 @@ private object Draw {
 /** One at a time and in a thread of its own: a hundred films waiting for their pictures must hold up nothing else. */
 private val PICTURES = Executors.newSingleThreadExecutor { Thread(it, "pictures").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }.asCoroutineDispatcher()
 
-private val KEEP = mapOf(Films.SEEN to "بعد از دیدن", "2d" to "۲ روز بعد", "7d" to "یک هفته بعد", Films.NEVER to "خودم پاک می‌کنم")
+private val KEEP = mapOf(Films.SEEN to Words("بعد از دیدن", "after watching"), "2d" to Words("۲ روز بعد", "after 2 days"), "7d" to Words("یک هفته بعد", "after a week"), Films.NEVER to Words("خودم پاک می‌کنم", "I'll do it myself"))
 
 /** When it goes, as a sentence. */
 private fun goes(f: Films.Film, now: Long): String {
-    val until = f.until ?: return if (f.keep == Films.SEEN) "بعد از دیدن پاک می‌شود" else "می‌ماند تا خودت پاکش کنی"
+    val until = f.until ?: return if (f.keep == Films.SEEN) tx("بعد از دیدن پاک می‌شود", "Deleted after watching") else tx("می‌ماند تا خودت پاکش کنی", "Stays until you delete it")
     val minutes = maxOf(1, (until - now + 59_999) / 60_000)
     return when {
-        minutes > 48 * 60 -> "${Names.digits((minutes + 719) / 1440)} روز دیگر پاک می‌شود"
-        minutes > 90 -> "${Names.digits((minutes + 30) / 60)} ساعت دیگر پاک می‌شود"
-        else -> "تا ${Names.digits(minutes)} دقیقه‌ی دیگر پاک می‌شود"
+        minutes > 48 * 60 -> tx("${Names.digits((minutes + 719) / 1440)} روز دیگر پاک می‌شود", "Deleted in ${Names.digits((minutes + 719) / 1440)} days")
+        minutes > 90 -> tx("${Names.digits((minutes + 30) / 60)} ساعت دیگر پاک می‌شود", "Deleted in ${Names.digits((minutes + 30) / 60)} hours")
+        else -> tx("تا ${Names.digits(minutes)} دقیقه‌ی دیگر پاک می‌شود", "Deleted within ${Names.digits(minutes)} min")
     }
 }
 
@@ -149,24 +149,24 @@ private const val PAGE = 60
         if (start >= most) most = (start / PAGE + 1) * PAGE
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 27.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Say(at.path.substringAfterLast('/').ifEmpty { "فیلم‌ها و فایل‌ها" }, 30, Modifier.weight(1f), bold = true, lines = 1)
+                Say(at.path.substringAfterLast('/').ifEmpty { tx("فیلم‌ها و فایل‌ها", "Films and files") }, 30, Modifier.weight(1f), bold = true, lines = 1)
                 places.firstOrNull { it.id == at.place.ifEmpty { Films.BOX } }?.let { Room(it) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlaceTab("فیلم‌های من", at.place.isEmpty(), Modifier.focusRequester(tab)) { cinema.screen.value = Cinema.At() }
-                for (p in places) PlaceTab(p.name, at.place == p.id) { cinema.screen.value = Cinema.At(p.id) }
+                PlaceTab(tx("فیلم‌های من", "My films"), at.place.isEmpty(), Modifier.focusRequester(tab)) { cinema.screen.value = Cinema.At() }
+                for (p in places) PlaceTab(p.name.toString(), at.place == p.id) { cinema.screen.value = Cinema.At(p.id) }
             }
             if (trouble.isNotEmpty()) Say(trouble, 19, bold = true)
             when {
                 !may -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Say("برای دیدن فایل‌ها، کاشی یک اجازه می‌خواهد.", 22)
-                    BigButton("اجازه بده", size = 22) { act { parts.box.setup("files") } }
+                    Say(tx("برای دیدن فایل‌ها، کاشی یک اجازه می‌خواهد.", "Kashi needs a permission to see the files."), 22)
+                    BigButton(tx("اجازه بده", "Allow"), size = 22) { act { parts.box.setup("files") } }
                 }
-                cards == null -> if (slow) Say("کمی صبر کن…", 22)
+                cards == null -> if (slow) Say(tx("کمی صبر کن…", "Wait a moment…"), 22)
                 cards.isEmpty() -> Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Drawing(if (at.place.isEmpty()) Draw.FILM else Draw.FOLDER, 74, LocalLook.current.header.copy(alpha = .45f))
-                    Say(if (at.place.isEmpty()) "هنوز فیلمی نیست" else "این‌جا چیزی نیست", 28, bold = true)
-                    if (at.place.isEmpty()) Say("در گوشی «فیلم» را بزن و لینک یا فیلم بفرست، یا یک فلش به باکس وصل کن.", 20, center = true)
+                    Say(if (at.place.isEmpty()) tx("هنوز فیلمی نیست", "No films yet") else tx("این‌جا چیزی نیست", "Nothing here"), 28, bold = true)
+                    if (at.place.isEmpty()) Say(tx("در گوشی «فیلم» را بزن و لینک یا فیلم بفرست، یا یک فلش به باکس وصل کن.", "On the phone, tap “Films” and send a link or a film, or plug a USB drive into the box."), 20, center = true)
                 }
                 else -> cards.take(most).chunked(COLUMNS).forEachIndexed { y, row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -185,7 +185,7 @@ private const val PAGE = 60
                     }
                 }
             }
-            if (cards != null && cards.size > most) BigButton("بیشتر", first = false, size = 22) { most += PAGE }
+            if (cards != null && cards.size > most) BigButton(tx("بیشتر", "More"), first = false, size = 22) { most += PAGE }
         }
         LaunchedEffect(at.place, at.path, cards == null, cards?.isEmpty()) {
             if (cards == null) return@LaunchedEffect                 // an OK too early must not lead out of here
@@ -198,8 +198,8 @@ private const val PAGE = 60
 private fun card(f: Films.Film, cinema: Cinema, now: Long): Card = Card(f.id, Names.kind(f.name), f.title,
     when (f.state) {
         Films.READY -> goes(f, now)
-        Films.STOPPED -> "نشد"
-        else -> if (f.size > 0) (if (f.state == Films.COMING) "می‌رسد: " else "در راه: ") + Names.digits(f.got * 100 / f.size) + "٪" else "در راه"
+        Films.STOPPED -> tx("نشد", "Didn't work")
+        else -> if (f.size > 0) (if (f.state == Films.COMING) tx("می‌رسد: ", "Arriving: ") else tx("در راه: ", "On its way: ")) + Names.digits(f.got * 100 / f.size) + tx("٪", "%") else tx("در راه", "On its way")
     },
     if (f.arrived == 0L) (if (f.size > 0) f.got.toFloat() / f.size else null) else if (f.seen > 0) 1f else if (f.length > 0) f.at.toFloat() / f.length else null,
     if (f.arrived > 0) cinema.films.file(f) else null, f, f.size, f.at)
@@ -209,7 +209,7 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
     val p = cinema.places.find(place) ?: return emptyList()
     return Folder.list(p.root, path).orEmpty().filter { it.kind != Names.SUB }.map { e ->
         val mark = cinema.mark(place, e.path)?.takeIf { it.second > 0 }
-        Card(e.path, e.kind, e.title, if (e.kind == Names.FOLDER) "پوشه" else Names.size(e.size), mark?.let { it.first.toFloat() / it.second }, e.file, null, e.size, mark?.takeIf { it.first < it.second }?.first ?: 0)
+        Card(e.path, e.kind, e.title, if (e.kind == Names.FOLDER) tx("پوشه", "Folder") else Names.size(e.size), mark?.let { it.first.toFloat() / it.second }, e.file, null, e.size, mark?.takeIf { it.first < it.second }?.first ?: 0)
     }
 }
 
@@ -218,7 +218,7 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
     val look = LocalLook.current
     val (free, total) = remember(p) { p.root.usableSpace to maxOf(1, p.root.totalSpace) }
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Say("${Names.size(free)} خالی از ${Names.size(total)}", 16)
+        Say(tx("${Names.size(free)} خالی از ${Names.size(total)}", "${Names.size(free)} free of ${Names.size(total)}"), 16)
         Track(1f - free.toFloat() / total, Modifier.width(190.dp).height(8.dp), look.header)
     }
 }
@@ -284,10 +284,10 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (trouble.isNotEmpty()) Say(trouble, 19, bold = true)
             if (at.sure) {
-                Say("«${c.title}» پاک شود؟", 24, bold = true, lines = 3)
-                if (f == null) Say("تا یک هفته در سطل می‌ماند و از گوشی، در «فایل‌ها»، برمی‌گردد.", 18, lines = 2)
-                BigButton("نه", size = 26) { cinema.screen.value = at.copy(sure = false) }
-                BigButton("بله، پاک کن", first = false, size = 26) {
+                Say(tx("«${c.title}» پاک شود؟", "Delete “${c.title}”?"), 24, bold = true, lines = 3)
+                if (f == null) Say(tx("تا یک هفته در سطل می‌ماند و از گوشی، در «فایل‌ها»، برمی‌گردد.", "It stays in the bin for a week. You can bring it back from the phone, in “Files”."), 18, lines = 2)
+                BigButton(tx("نه", "No"), size = 26) { cinema.screen.value = at.copy(sure = false) }
+                BigButton(tx("بله، پاک کن", "Yes, delete it"), first = false, size = 26) {
                     act {
                         (if (f != null) cinema.remove(f.id) else cinema.removeFile(at.place, c.key)).also { no ->
                             again()
@@ -298,13 +298,13 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
             } else {
                 val ready = f == null || f.arrived > 0
                 if (ready && c.at > 0 && c.part != null && c.part < 1f) {
-                    BigButton("ادامه از ${Names.time(c.at)}", size = 26) { play(false) }
-                    BigButton("از اول", first = false, size = 26) { play(true) }
-                } else if (ready) BigButton(if (c.kind == Names.APP) "نصب" else if (plays) "پخش" else "باز کردن", size = 26) { play(false) }
-                else if (f != null && f.said.isNotEmpty()) BigButton("دوباره", size = 26) { act { cinema.again(f.id) } }
-                if (f != null) BigButton("کی پاک شود: ${KEEP[f.keep]}", first = !ready && f.said.isEmpty(), size = 22) { cinema.keep(f.id, Films.KEEPS[(Films.KEEPS.indexOf(f.keep) + 1) % Films.KEEPS.size]) }
-                if (f != null || place?.write == true) BigButton("پاک کردن", first = false, size = 22) { cinema.screen.value = at.copy(sure = true) }
-                BigButton("برگشت", first = false, size = 22) { cinema.back() }
+                    BigButton(tx("ادامه از ${Names.time(c.at)}", "Continue from ${Names.time(c.at)}"), size = 26) { play(false) }
+                    BigButton(tx("از اول", "Start over"), first = false, size = 26) { play(true) }
+                } else if (ready) BigButton(if (c.kind == Names.APP) tx("نصب", "Install") else if (plays) tx("پخش", "Play") else tx("باز کردن", "Open"), size = 26) { play(false) }
+                else if (f != null && f.said.isNotEmpty()) BigButton(tx("دوباره", "Try again"), size = 26) { act { cinema.again(f.id) } }
+                if (f != null) BigButton(tx("کی پاک شود: ${KEEP[f.keep]}", "When to delete: ${KEEP[f.keep]}"), first = !ready && f.said.isEmpty(), size = 22) { cinema.keep(f.id, Films.KEEPS[(Films.KEEPS.indexOf(f.keep) + 1) % Films.KEEPS.size]) }
+                if (f != null || place?.write == true) BigButton(tx("پاک کردن", "Delete"), first = false, size = 22) { cinema.screen.value = at.copy(sure = true) }
+                BigButton(tx("برگشت", "Back"), first = false, size = 22) { cinema.back() }
             }
         }
     }
@@ -385,13 +385,13 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
                     val picture = pictureOf(cinema, show.file, Names.SOUND)
                     if (picture != null) Image(picture.asImageBitmap(), null, Modifier.size(230.dp).clip(TV_SHAPE), contentScale = ContentScale.Crop) else Drawing(Draw.SOUND, 130, Color.White)
                 }
-                if (now.waiting && !over) { val slow by produceState(false) { delay(1_200); value = true }; if (slow) Say("کمی صبر کن…", 26, Modifier.align(Alignment.Center), color = Color.White, bold = true) }
+                if (now.waiting && !over) { val slow by produceState(false) { delay(1_200); value = true }; if (slow) Say(tx("کمی صبر کن…", "Wait a moment…"), 26, Modifier.align(Alignment.Center), color = Color.White, bold = true) }
                 else if (now.paused && !menu && !over) Box(Modifier.align(Alignment.Center).size(110.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Drawing(Draw.PLAY, 66, Color.White) }
                 if (over) After(cinema, show, now, trouble) { what -> scope.launch { trouble = withContext(Dispatchers.IO) { what() } ?: "" } }
                 else if (bar || menu || now.paused) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xe6000000))))
                     .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 27.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Say(show.title, 26, color = Color.White, bold = true, lines = 1)
-                    if (now.said.isNotEmpty() || trouble.isNotEmpty()) Say(trouble.ifEmpty { now.said }, 19, color = Color(0xffffd28a))
+                    if (now.said != null || trouble.isNotEmpty()) Say(trouble.ifEmpty { "${now.said}" }, 19, color = Color(0xffffd28a))
                     if (now.length > 0) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             Say(Names.time(now.at), 20, color = Color.White)
@@ -400,11 +400,11 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
                         }
                     }
                     if (menu) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        BigButton(if (now.paused) "پخش" else "ادامه", size = 20) { cinema.menu.value = false; player.pause(false) }
-                        BigButton("از اول", first = false, size = 20) { cinema.menu.value = false; player.seek(0) }
-                        if (now.subs.isNotEmpty()) BigButton("زیرنویس: " + (now.subs.getOrNull(now.sub) ?: "ندارد"), first = false, size = 20) { player.sub(if (now.sub + 1 < now.subs.size) now.sub + 1 else -1) }
-                        if (now.sounds.size > 1) BigButton("صدا: " + (now.sounds.getOrNull(now.sound) ?: ""), first = false, size = 20) { player.sound((now.sound + 1) % now.sounds.size) }
-                        if (now.said.isNotEmpty() && show.file != null) BigButton("با برنامه‌ی دیگر", first = false, size = 20) { trouble = cinema.elsewhere() ?: "" }
+                        BigButton(if (now.paused) tx("پخش", "Play") else tx("ادامه", "Continue"), size = 20) { cinema.menu.value = false; player.pause(false) }
+                        BigButton(tx("از اول", "Start over"), first = false, size = 20) { cinema.menu.value = false; player.seek(0) }
+                        if (now.subs.isNotEmpty()) BigButton(tx("زیرنویس: ", "Subtitles: ") + (now.subs.getOrNull(now.sub)?.toString() ?: tx("ندارد", "none")), first = false, size = 20) { player.sub(if (now.sub + 1 < now.subs.size) now.sub + 1 else -1) }
+                        if (now.sounds.size > 1) BigButton(tx("صدا: ", "Sound: ") + (now.sounds.getOrNull(now.sound)?.toString() ?: ""), first = false, size = 20) { player.sound((now.sound + 1) % now.sounds.size) }
+                        if (now.said != null && show.file != null) BigButton(tx("با برنامه‌ی دیگر", "In another app"), first = false, size = 20) { trouble = cinema.elsewhere() ?: "" }
                     }
                 }
             }
@@ -418,15 +418,15 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
     val film = remember(changed) { cinema.films.find(show.id) }
     val next by produceState<File?>(null, now.broken) { value = if (now.broken) null else withContext(Dispatchers.IO) { cinema.next() } }
     Column(Modifier.fillMaxSize().background(Color(0xd9000000)).padding(horizontal = 96.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
-        Say(if (now.broken) now.said else "تمام شد", 36, color = Color.White, bold = true, center = true)
+        Say(if (now.broken) "${now.said ?: ""}" else tx("تمام شد", "The end"), 36, color = Color.White, bold = true, center = true)
         if (trouble.isNotEmpty()) Say(trouble, 20, color = Color(0xffffd28a), center = true)
-        if (!now.broken && film?.keep == Films.SEEN) Say("این فیلم تا نیم ساعت دیگر خودش پاک می‌شود.", 22, color = Color.White)
+        if (!now.broken && film?.keep == Films.SEEN) Say(tx("این فیلم تا نیم ساعت دیگر خودش پاک می‌شود.", "This film will be deleted by itself in half an hour."), 22, color = Color.White)
         val n = next
         // both may be the first: which it is, is known a moment later
-        if (n != null) BigButton("بعدی: ${Names.title(n.name).take(40)}", size = 24) { act { cinema.playFile(n) } }
-        key(n == null) { BigButton("برگشت", first = n == null, size = 24) { cinema.player.close() } }
-        if (!now.broken && film?.keep == Films.SEEN) BigButton("نگهش دار", first = false, size = 24) { cinema.films.stay(film) }
-        if (!now.broken) BigButton("دوباره از اول", first = false, size = 24) { cinema.player.pause(false) }
-        else if (show.file != null) BigButton("با برنامه‌ی دیگر باز کن", first = false, size = 24) { act { cinema.elsewhere() } }
+        if (n != null) BigButton(tx("بعدی: ${Names.title(n.name).take(40)}", "Next: ${Names.title(n.name).take(40)}"), size = 24) { act { cinema.playFile(n) } }
+        key(n == null) { BigButton(tx("برگشت", "Back"), first = n == null, size = 24) { cinema.player.close() } }
+        if (!now.broken && film?.keep == Films.SEEN) BigButton(tx("نگهش دار", "Keep it"), first = false, size = 24) { cinema.films.stay(film) }
+        if (!now.broken) BigButton(tx("دوباره از اول", "Play again"), first = false, size = 24) { cinema.player.pause(false) }
+        else if (show.file != null) BigButton(tx("با برنامه‌ی دیگر باز کن", "Open in another app"), first = false, size = 24) { act { cinema.elsewhere() } }
     }
 }

@@ -43,6 +43,15 @@ class NamesTest {
         assertEquals(listOf("e1", "e2", "e10"), listOf("e10", "e2", "e1").sortedWith(Names.ORDER))
     }
 
+    @Test fun theSameInEnglish() = Tongue.speaking(Tongue.EN) {
+        assertEquals("Breaking Bad · Season 1 Episode 2", Names.title("Breaking.Bad.S01E02.720p.HDTV.mkv")); assertEquals("Season 3 Episode 11", Names.title("S03E11.mp4")); assertEquals("The Matrix (1999)", Names.title("The.Matrix.1999.1080p.BluRay.x264-YIFY.mkv"))
+        assertEquals(listOf("2.1 GB", "2 GB", "700 MB", "1 MB", "678 KB", "1 KB", "0 MB"), listOf<Long>(2_100_000_000, 2_000_000_000, 700_000_000, 1_000_000, 677_571, 2, -5).map { Names.size(it) })
+        assertEquals("1:02:03", Names.time(3_723_000)); assertEquals("2:03", Names.time(123_999)); assertEquals("1234", Names.digits(1234))
+        // kept, it is there in both, whoever's turn it is
+        val kept = Names.both { Names.title("Shahrzad S01E02.mkv") + ", " + Names.size(700_000_000) }
+        assertEquals("Shahrzad · فصل ۱ قسمت ۲, ۷۰۰ مگ", kept.fa); assertEquals("Shahrzad · Season 1 Episode 2, 700 MB", kept.toString())
+    }
+
     @Test fun namesAFileCanHave() {
         assertEquals("a b.mkv", Names.safe("a/b.mkv")); assertEquals("passwd", Names.safe("../../passwd")); assertEquals("film", Names.safe("..")); assertEquals("x.mkv", Names.safe("x.mkv. "))
         val long = Names.safe("ف".repeat(300) + ".mkv")
@@ -137,7 +146,22 @@ class FilmsStoreTest {
         assertEquals("a flash may be filled", Films.RESERVE + 1000, all.free("F1"))
         assertNotNull(all.add("b.mkv", 1, Films.PHONE, "", "sometime", "box").second)
         assertNotNull(all.add("b.mkv", 1, Films.PHONE, "", Films.SEEN, "F2").second)
-        assertFalse(Films.noRoom(2, 1, false).contains("سطل")); assertTrue("what is in the bin takes room too", Films.noRoom(2, 1, true).contains("سطل"))
+        assertFalse(Films.noRoom(2, 1, false).fa.contains("سطل")); assertTrue("what is in the bin takes room too", Films.noRoom(2, 1, true).fa.contains("سطل"))
+    }
+
+    /** The one before the TV and each phone read it in their own language, after a restart too. */
+    @Test fun whyItDidNotComeInBothLanguages() {
+        val all = films(); val f = all.film(); all.stop(f, Films.noRoom(2_100_000_000, 700_000_000, false))
+        for (g in listOf(f, films().find(f.id)!!)) {
+            assertEquals(Films.STOPPED, g.state); assertTrue(g.said, "۲٫۱ گیگ" in g.said && "۷۰۰ مگ" in g.said)
+            assertEquals("No room: this is 2.1 GB and 700 MB is free. Delete something first.", Tongue.speaking(Tongue.EN) { g.said })
+        }
+        fun told() = films().json().getJSONObject(0).getString("said")
+        assertEquals(f.said, told()); assertEquals("No room: this is 2.1 GB and 700 MB is free. Delete something first.", Tongue.speaking(Tongue.EN) { told() })
+        // one from before 0.13 has only the Persian
+        val said = f.said; saved = saved!!.replace("saidEn", "once"); assertEquals(said, told())
+        val en = Tongue.speaking(Tongue.EN) { told() }; assertTrue(en, en.isNotEmpty() && en.none { it in '\u0600'..'\u06ff' })
+        films().let { again -> again.go(again.find(f.id)!!) }; assertEquals("", told())
     }
 
     @Test fun goesByItself() {
@@ -264,7 +288,7 @@ class FetchTest {
         assertTrue(films.list().isEmpty())
         // a link that has died since
         val (f, _) = films.add("a.mkv", 5, Films.LINK, site.at("/secret"), Films.SEEN, "box")
-        fetch.work(); assertEquals(Films.STOPPED, f!!.state); assertTrue(f.said, f.said.contains("۴۰۳")); assertNull(films.next())
+        fetch.work(); assertEquals(Films.STOPPED, f!!.state); assertTrue(f.said, f.said.contains("۴۰۳")); assertEquals("The site won't give this file (403). The link may be old, or it needs a login.", Tongue.speaking(Tongue.EN) { f.said }); assertNull(films.next())
     }
 
     @Test fun names() {

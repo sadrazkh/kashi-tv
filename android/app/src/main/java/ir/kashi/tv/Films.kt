@@ -26,15 +26,17 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         @Volatile var seen = 0L
         @Volatile var at = 0L
         @Volatile var length = 0L
-        /** Why it did not come. */
-        @Volatile var said = ""
+        /** Why it did not come; null: nothing is in its way. */
+        @Volatile var trouble: Words? = null
+        /** The same for whoever asks now; empty: nothing. */
+        val said: String get() = trouble?.toString() ?: ""
         /** What the site calls this very file: with another one it is begun again. */
         @Volatile var tag = ""
         /** A piece of it came a moment ago (not kept). */
         @Volatile var moved = 0L
 
         val title get() = Names.title(name)
-        val state get() = when { arrived > 0 -> READY; said.isNotEmpty() -> STOPPED; moved != 0L && System.nanoTime() - moved < 12_000_000_000 -> COMING; else -> WAITING }
+        val state get() = when { arrived > 0 -> READY; trouble != null -> STOPPED; moved != 0L && System.nanoTime() - moved < 12_000_000_000 -> COMING; else -> WAITING }
         /** When it goes by itself; null: it does not, or not before it was watched. */
         val until: Long? get() = when {
             arrived == 0L -> null
@@ -55,7 +57,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
             for (i in 0 until a.length()) a.optJSONObject(i)?.let { o ->
                 all += Film(o.getString("id"), o.getString("name"), o.optString("from"), o.optString("url"), o.optString("place", BOX), o.optLong("began")).apply {
                     size = o.optLong("size"); keep = o.optString("keep", NEVER); arrived = o.optLong("arrived"); seen = o.optLong("seen")
-                    at = o.optLong("at"); length = o.optLong("length"); said = o.optString("said"); tag = o.optString("tag")
+                    at = o.optLong("at"); length = o.optLong("length"); trouble = why(o); tag = o.optString("tag")
                 }
             }
             true
@@ -63,6 +65,9 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         for (f in all) if (f.arrived > 0) f.got = f.size
         back(BOX)
     }
+
+    /** Until 0.12 only the Persian of it was kept. */
+    private fun why(o: JSONObject): Words? = o.optString("said").ifEmpty { null }?.let { Words(it, o.optString("saidEn").ifEmpty { "It didn't come. Try again." }) }
 
     /** That place is there, for the first time since the start or again: how much of the unfinished ones it has. */
     @Synchronized fun back(place: String) {
@@ -73,7 +78,8 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     @Synchronized private fun kept(quietly: Boolean = false) {
         save(JSONArray(all.map { f ->
             JSONObject().put("id", f.id).put("name", f.name).put("from", f.from).put("url", f.url).put("place", f.place).put("began", f.began)
-                .put("size", f.size).put("keep", f.keep).put("arrived", f.arrived).put("seen", f.seen).put("at", f.at).put("length", f.length).put("said", f.said).put("tag", f.tag)
+                .put("size", f.size).put("keep", f.keep).put("arrived", f.arrived).put("seen", f.seen).put("at", f.at).put("length", f.length)
+                .put("said", f.trouble?.fa ?: "").put("saidEn", f.trouble?.en ?: "").put("tag", f.tag)
         }).toString())
         if (!quietly) changed.value++
     }
@@ -88,9 +94,9 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     /** What is really left for another one there: the ones on their way have theirs already. */
     @Synchronized fun free(place: String): Long {
         val d = home(place) ?: return 0
-        return maxOf(0, room(d) - (if (place == BOX) RESERVE else 0) - all.filter { it.place == place && it.arrived == 0L && it.said.isEmpty() }.sumOf { maxOf(0, it.size - it.got) })
+        return maxOf(0, room(d) - (if (place == BOX) RESERVE else 0) - all.filter { it.place == place && it.arrived == 0L && it.trouble == null }.sumOf { maxOf(0, it.size - it.got) })
     }
-    private fun noRoom(size: Long, place: String): String? {
+    private fun noRoom(size: Long, place: String): Words? {
         val free = free(place)
         return if (size <= free) null else noRoom(size, free, bin(place))
     }
@@ -98,18 +104,18 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     /** The film, or what is in the way. */
     @Synchronized fun add(name: String, size: Long, from: String, url: String, keep: String, place: String): Pair<Film?, String?> {
         val called = Names.safe(name)
-        if (keep !in KEEPS) return null to "نگفتی کی پاک شود"
-        val home = home(place) ?: return null to if (place == BOX) "حافظه‌ی باکس هنوز آماده نیست. کمی بعد دوباره بزن." else "این فلش دیگر وصل نیست"
+        if (keep !in KEEPS) return null to tx("نگفتی کی پاک شود", "You didn't say when to delete it")
+        val home = home(place) ?: return null to if (place == BOX) tx("حافظه‌ی باکس هنوز آماده نیست. کمی بعد دوباره بزن.", "The box's storage isn't ready yet. Try again in a moment.") else tx("این فلش دیگر وصل نیست", "This USB drive is no longer plugged in")
         // the same again goes on where it was left
         all.firstOrNull { it.from == from && it.arrived == 0L && it.place == place && if (from == LINK) it.url == url else it.name == called && it.size == size }?.let { f ->
             f.keep = keep; go(f)
             return f to null
         }
-        if (all.size >= MAX) return null to "فهرست پر است. اول چند تا را پاک کن."
-        noRoom(size, place)?.let { return null to it }
+        if (all.size >= MAX) return null to tx("فهرست پر است. اول چند تا را پاک کن.", "The list is full. Delete a few first.")
+        noRoom(size, place)?.let { return null to it.toString() }
         val f = Film(ByteArray(6).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }, called, from, url, place, clock())
         f.size = size; f.keep = keep
-        if (!File(home, f.id).mkdirs()) return null to "روی این حافظه نمی‌شود نوشت"
+        if (!File(home, f.id).mkdirs()) return null to tx("روی این حافظه نمی‌شود نوشت", "This storage can't be written to")
         all += f; kept()
         return f to null
     }
@@ -118,12 +124,12 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
      * The next bytes of it. Those of another place than its end are not taken: [Film.got] tells where it is.
      * Only this film is held up by the writing: a slow flash must not stop the TV's screen, which reads the list.
      */
-    fun piece(f: Film, at: Long, b: ByteArray, n: Int = b.size): String? = synchronized(f) { write(f, at, b, n) }
-    private fun write(f: Film, at: Long, b: ByteArray, n: Int): String? {
+    fun piece(f: Film, at: Long, b: ByteArray, n: Int = b.size): Words? = synchronized(f) { write(f, at, b, n) }
+    private fun write(f: Film, at: Long, b: ByteArray, n: Int): Words? {
         f.moved = System.nanoTime()
         if (at != f.got || f.arrived > 0 || n == 0) return null
-        if (f.size in 1 until at + n) return "این فایل عوض شده. دوباره از اول بفرست."
-        val file = file(f) ?: return "فلش جدا شد"
+        if (f.size in 1 until at + n) return Words("این فایل عوض شده. دوباره از اول بفرست.", "This file has changed. Send it again from the start.")
+        val file = file(f) ?: return Words("فلش جدا شد", "The USB drive was pulled out")
         try {
             if (at == 0L) file.parentFile?.mkdirs()             // somebody may have taken its folder away
             RandomAccessFile(file, "rw").use { it.seek(at); it.write(b, 0, n) }
@@ -133,7 +139,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
             return when {
                 "EFBIG" in m || "too large" in m -> TOO_LARGE
                 "ENOSPC" in m || "No space" in m -> full(bin(f.place))
-                else -> "روی این حافظه نوشته نشد"
+                else -> Words("روی این حافظه نوشته نشد", "This storage couldn't be written to")
             }
         }
         f.got += n
@@ -143,11 +149,11 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
 
     fun arrive(f: Film) {
         runCatching { file(f)?.let { RandomAccessFile(it, "rw").use { r -> r.fd.sync() } } }       // the power may go the next moment
-        synchronized(this) { f.size = f.got; f.said = ""; f.arrived = maxOf(clock(), 1); kept() }
+        synchronized(this) { f.size = f.got; f.trouble = null; f.arrived = maxOf(clock(), 1); kept() }
     }
 
     /** The site told more about it: how long it is, and that it is still the same one. */
-    @Synchronized fun told(f: Film, size: Long, tag: String): String? {
+    @Synchronized fun told(f: Film, size: Long, tag: String): Words? {
         if (f.got > 0 && f.tag != tag || size in 1 until f.got) again(f)
         val new = f.size != size
         f.size = 0
@@ -160,10 +166,10 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     /** From its first byte. */
     @Synchronized fun again(f: Film) { file(f)?.delete(); f.got = 0 }
 
-    @Synchronized fun stop(f: Film, why: String) { if (f in all) { f.said = why; kept() } }
+    @Synchronized fun stop(f: Film, why: Words) { if (f in all) { f.trouble = why; kept() } }
     /** Once more, with what is really there of it. */
-    @Synchronized fun go(f: Film) { file(f)?.let { f.got = minOf(f.got, it.length()) }; f.said = ""; kept() }
-    @Synchronized fun next(): Film? = all.firstOrNull { it.from == LINK && it.arrived == 0L && it.said.isEmpty() && home(it.place) != null }
+    @Synchronized fun go(f: Film) { file(f)?.let { f.got = minOf(f.got, it.length()) }; f.trouble = null; kept() }
+    @Synchronized fun next(): Film? = all.firstOrNull { it.from == LINK && it.arrived == 0L && it.trouble == null && home(it.place) != null }
 
     @Synchronized fun keep(f: Film, keep: String): Boolean {
         if (keep !in KEEPS) return false
@@ -174,12 +180,12 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
 
     /** A subtitle put beside it. */
     @Synchronized fun sub(f: Film, name: String, b: ByteArray): String? {
-        val d = dir(f) ?: return "فلش جدا شد"
-        return try { File(d, Names.safe(name)).writeBytes(b); changed.value++; null } catch (e: IOException) { "ذخیره نشد" }
+        val d = dir(f) ?: return tx("فلش جدا شد", "The USB drive was pulled out")
+        return try { File(d, Names.safe(name)).writeBytes(b); changed.value++; null } catch (e: IOException) { tx("ذخیره نشد", "It was not saved") }
     }
 
     @Synchronized fun remove(f: Film): String? {
-        val d = dir(f) ?: return "فلش این فیلم وصل نیست"
+        val d = dir(f) ?: return tx("فلش این فیلم وصل نیست", "This film's USB drive isn't plugged in")
         all -= f; kept()
         d.deleteRecursively()
         return null
@@ -240,9 +246,9 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
             return try { RandomAccessFile(f, "rw").use { it.setLength(sure) }; sure } catch (e: IOException) { 0 }
         }
 
-        const val TOO_LARGE = "این فلش فایل بزرگ‌تر از ۴ گیگ نمی‌گیرد. روی خود باکس بگذارش."
-        fun noRoom(size: Long, free: Long, bin: Boolean) = "جا نیست: این ${Names.size(size)} است و ${Names.size(free)} جای خالی هست. " + if (bin) "سطل را در «فایل‌ها» خالی کن، یا چیزی را پاک کن." else "اول چیزی را پاک کن."
-        fun full(bin: Boolean) = "جا تمام شد. " + (if (bin) "سطل را در «فایل‌ها» خالی کن" else "چیزی را پاک کن") + " و دوباره بزن."
+        val TOO_LARGE = Words("این فلش فایل بزرگ‌تر از ۴ گیگ نمی‌گیرد. روی خود باکس بگذارش.", "This USB drive takes no file over 4 GB. Put it on the box itself.")
+        fun noRoom(size: Long, free: Long, bin: Boolean): Words = Names.both { tx("جا نیست: این ${Names.size(size)} است و ${Names.size(free)} جای خالی هست. ", "No room: this is ${Names.size(size)} and ${Names.size(free)} is free. ") + if (bin) tx("سطل را در «فایل‌ها» خالی کن، یا چیزی را پاک کن.", "Empty the bin in “Files”, or delete something.") else tx("اول چیزی را پاک کن.", "Delete something first.") }
+        fun full(bin: Boolean): Words = Names.both { tx("جا تمام شد. ", "The storage is full. ") + (if (bin) tx("سطل را در «فایل‌ها» خالی کن", "Empty the bin in “Files”") else tx("چیزی را پاک کن", "Delete something")) + tx(" و دوباره بزن.", " and try again.") }
 
         fun ended(at: Long, length: Long) = length > 0 && (at >= length * 95 / 100 || (length > 40 * 60_000 && length - at < 4 * 60_000))
     }

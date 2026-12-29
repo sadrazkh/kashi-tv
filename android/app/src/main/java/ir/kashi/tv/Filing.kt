@@ -7,8 +7,14 @@ import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import java.util.Locale
 
-/** What is in the way, for the one who asked. */
-class No(override val message: String) : IOException(message)
+/** What is in the way, for the one who asked: read in the language of whoever reads it. */
+class No(val why: Words) : IOException() {
+    /** With a name or a number in it. */
+    constructor(say: () -> String) : this(Names.both(say))
+    /** Said at once, to the one it is made for. */
+    constructor(text: String) : this(Words(text, text))
+    override val message: String get() = why.toString()
+}
 
 /** The files of one place as they are, new folders and new names. [path] as in Folder: from the place's own top, and never outside it. */
 object Filing {
@@ -42,7 +48,7 @@ object Filing {
         return found to false
     }
     /** The Arabic keyboard's letters and any digits are the same to a person. */
-    private fun fold(s: String) = s.lowercase(Locale.ROOT).map { when (it) { 'ي', 'ى' -> 'ی'; 'ك' -> 'ک'; else -> if (it.isDigit()) '0' + Character.getNumericValue(it) else it } }.filter { it != '\u200c' }.joinToString("")
+    private fun fold(s: String) = s.lowercase(Locale.ROOT).map { when (it) { 'ي', 'ى' -> 'ی'; 'ك' -> 'ک'; else -> if (it.isDigit()) '0' + Character.getNumericValue(it) else it } }.filter { it != '\u200c' }.joinToString("") // fa
 
     fun folder(root: File, path: String, name: String) {
         val dir = folderAt(root, path); val called = Names.safe(name, "")
@@ -63,13 +69,13 @@ object Filing {
     }
 
     /** What is to be moved, renamed or thrown away: never the top of the place. */
-    fun at(root: File, path: String): File = (Folder.find(root, path) ?: throw No(Folder.GONE)).also { if (it == root.canonicalFile) throw No("خود این حافظه را نمی‌شود") }
-    fun folderAt(root: File, path: String): File = Folder.find(root, path)?.takeIf { it.isDirectory } ?: throw No("این پوشه دیگر نیست")
+    fun at(root: File, path: String): File = (Folder.find(root, path) ?: throw No(Folder.GONE)).also { if (it == root.canonicalFile) throw No(Words("خود این حافظه را نمی‌شود", "This can't be done to the storage itself")) }
+    fun folderAt(root: File, path: String): File = Folder.find(root, path)?.takeIf { it.isDirectory } ?: throw No(Words("این پوشه دیگر نیست", "This folder is gone"))
 
     private fun free(dir: File, name: String, but: File? = null) {
-        if (name.isEmpty()) throw No("این اسم نمی‌شود. با حرف یا عدد بنویس.")
-        if (!Folder.shows(File(name))) throw No("این اسم مال خود تلویزیون است. اسم دیگری بنویس.")
-        if (dir.list().orEmpty().any { it.equals(name, true) && it != but?.name }) throw No("${quoted(name)} این‌جا هست. اسم دیگری بنویس.")
+        if (name.isEmpty()) throw No(Words("این اسم نمی‌شود. با حرف یا عدد بنویس.", "This name won't do. Use letters or numbers."))
+        if (!Folder.shows(File(name))) throw No(Words("این اسم مال خود تلویزیون است. اسم دیگری بنویس.", "The TV uses this name itself. Choose another one."))
+        if (dir.list().orEmpty().any { it.equals(name, true) && it != but?.name }) throw No { tx("${quoted(name)} این‌جا هست. اسم دیگری بنویس.", "${quoted(name)} is already here. Choose another name.") }
     }
 
     /** This name, or where it is taken the same with a number. */
@@ -97,8 +103,8 @@ object Filing {
     /** A place with nothing of Kashi's on it has no trace of it either. */
     fun tidy(root: File) { for (d in listOf("bin", "gone", "parts", "sent").map { File(root, "$OWN/$it") } + File(root, OWN)) d.delete() }
 
-    fun quoted(name: String) = "«\u2068$name\u2069»"
+    fun quoted(name: String) = if (Tongue.english) "“\u2068$name\u2069”" else "«\u2068$name\u2069»"
 
-    const val SHUT = "این پوشه باز نشد"
-    const val NOT_HERE = "این‌جا نمی‌شود چیزی را عوض کرد"
+    val SHUT = Words("این پوشه باز نشد", "This folder didn't open")
+    val NOT_HERE = Words("این‌جا نمی‌شود چیزی را عوض کرد", "Nothing can be changed here")
 }

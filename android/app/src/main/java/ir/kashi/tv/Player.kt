@@ -28,12 +28,14 @@ import java.util.Locale
 /** The film on the screen. Made and used on the main thread; what a phone asks about it is kept ready in [json]. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class Player(private val ctx: Context) {
-    /** [id]: one of Films. [file]: null for one that comes straight from the net. [reached]: told how far it is, and whether it still plays. */
-    class Show(val id: String, val title: String, val file: File?, val url: String, val subs: List<File>, val reached: (at: Long, length: Long, on: Boolean) -> Unit)
+    /** [id]: one of Films. [called]: its title, in each language. [file]: null for one that comes straight from the net. [reached]: told how far it is, and whether it still plays. */
+    class Show(val id: String, private val called: Words, val file: File?, val url: String, val subs: List<File>, val reached: (at: Long, length: Long, on: Boolean) -> Unit) {
+        val title: String get() = called.toString()
+    }
 
-    /** As it is drawn. [said]: what is wrong with it, for the one before the TV. */
-    data class Now(val at: Long = 0, val length: Long = 0, val paused: Boolean = false, val waiting: Boolean = true, val ended: Boolean = false, val said: String = "",
-                   val broken: Boolean = false, val subs: List<String> = emptyList(), val sub: Int = -1, val sounds: List<String> = emptyList(), val sound: Int = -1)
+    /** As it is drawn, and as the phones read it. [said]: what is wrong with it, for the one before the TV. */
+    data class Now(val at: Long = 0, val length: Long = 0, val paused: Boolean = false, val waiting: Boolean = true, val ended: Boolean = false, val said: Words? = null,
+                   val broken: Boolean = false, val subs: List<Words> = emptyList(), val sub: Int = -1, val sounds: List<Words> = emptyList(), val sound: Int = -1)
 
     /** Null: nothing is on. */
     val show = MutableStateFlow<Show?>(null)
@@ -47,7 +49,7 @@ class Player(private val ctx: Context) {
         val s = show.value ?: return null
         val n = now.value
         return JSONObject().put("id", s.id).put("title", s.title).put("at", n.at).put("length", n.length).put("paused", n.paused).put("waiting", n.waiting)
-            .put("subs", JSONArray(n.subs)).put("sub", n.sub).put("sounds", JSONArray(n.sounds)).put("sound", n.sound)
+            .put("subs", JSONArray(n.subs.map { it.toString() })).put("sub", n.sub).put("sounds", JSONArray(n.sounds.map { it.toString() })).put("sound", n.sound)
     }
 
     fun open(s: Show, from: Long) {
@@ -110,16 +112,18 @@ class Player(private val ctx: Context) {
     private fun of(type: Int): List<Pair<Tracks.Group, Int>> = exo?.currentTracks?.groups.orEmpty().filter { it.type == type }.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
 
     private fun tracks(t: Tracks) {
-        fun names(type: Int, what: String) = of(type).mapIndexed { i, (g, n) ->
+        fun names(type: Int, what: Words) = of(type).mapIndexed { i, (g, n) ->
             val f = g.getTrackFormat(n)
-            val language = f.language?.takeIf { it != C.LANGUAGE_UNDETERMINED }?.let { Locale(it).getDisplayLanguage(Locale("fa")) }
-            listOfNotNull(language, f.label).joinToString(" · ").ifEmpty { "$what ${Names.digits(i + 1)}" }.take(60)
+            Names.both {
+                val language = f.language?.takeIf { it != C.LANGUAGE_UNDETERMINED }?.let { Locale(it).getDisplayLanguage(Locale(if (Tongue.english) Tongue.EN else Tongue.FA)) }
+                listOfNotNull(language, f.label).joinToString(" · ").ifEmpty { "$what ${Names.digits(i + 1)}" }.take(60)
+            }
         }
         fun chosen(type: Int) = of(type).indexOfFirst { (g, n) -> g.isTrackSelected(n) }
         val mute = t.groups.any { it.type == C.TRACK_TYPE_AUDIO } && of(C.TRACK_TYPE_AUDIO).isEmpty()
         val blind = t.groups.any { it.type == C.TRACK_TYPE_VIDEO } && of(C.TRACK_TYPE_VIDEO).isEmpty()
-        now.value = now.value.copy(subs = names(C.TRACK_TYPE_TEXT, "زیرنویس"), sub = chosen(C.TRACK_TYPE_TEXT), sounds = names(C.TRACK_TYPE_AUDIO, "صدا"), sound = chosen(C.TRACK_TYPE_AUDIO),
-            said = if (blind) "این باکس تصویر این فیلم را نمی‌شناسد." else if (mute) "این باکس صدای این فیلم را نمی‌شناسد." else now.value.said)
+        now.value = now.value.copy(subs = names(C.TRACK_TYPE_TEXT, Words("زیرنویس", "Subtitles")), sub = chosen(C.TRACK_TYPE_TEXT), sounds = names(C.TRACK_TYPE_AUDIO, Words("صدا", "Sound")), sound = chosen(C.TRACK_TYPE_AUDIO),
+            said = if (blind) Words("این باکس تصویر این فیلم را نمی‌شناسد.", "This box can't show this film's picture.") else if (mute) Words("این باکس صدای این فیلم را نمی‌شناسد.", "This box can't play this film's sound.") else now.value.said)
     }
 
     private fun choose(type: Int, n: Int) {
@@ -147,11 +151,11 @@ class Player(private val ctx: Context) {
         p.release()
     }
 
-    private fun why(e: PlaybackException, s: Show): String = when (e.errorCode) {
-        in 2000..2999 -> if (s.file != null) "این فایل دیگر خوانده نمی‌شود. اگر روی فلش است، فلش را نگاه کن." else "از این سایت پخش نشد. اینترنت یا لینک را نگاه کن."
-        in 3000..3999 -> "این فایل خراب است یا کاشی آن را نمی‌شناسد."
-        in 4000..5999 -> "این باکس این فیلم را نمی‌تواند پخش کند."
-        else -> "پخش نشد."
+    private fun why(e: PlaybackException, s: Show): Words = when (e.errorCode) {
+        in 2000..2999 -> if (s.file != null) Words("این فایل دیگر خوانده نمی‌شود. اگر روی فلش است، فلش را نگاه کن.", "This file can't be read any more. If it is on a USB drive, check the drive.") else Words("از این سایت پخش نشد. اینترنت یا لینک را نگاه کن.", "It didn't play from this site. Check the internet or the link.")
+        in 3000..3999 -> Words("این فایل خراب است یا کاشی آن را نمی‌شناسد.", "This file is damaged, or Kashi doesn't know its kind.")
+        in 4000..5999 -> Words("این باکس این فیلم را نمی‌تواند پخش کند.", "This box can't play this film.")
+        else -> Words("پخش نشد.", "It didn't play.")
     }
 }
 

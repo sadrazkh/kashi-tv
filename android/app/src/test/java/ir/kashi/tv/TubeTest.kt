@@ -142,7 +142,7 @@ class TubeBoxTest {
         val again = box(); assertEquals(3, again.all().ids("fresh").size)                                        // at once, and with no way out
         val off = again.settled(); assertTrue(off.getBoolean("failed")); assertEquals(3, off.ids("fresh").size)
         assertEquals("گوگوش", again.channel(A).getString("name"))                                                // it is kept, so its page opens too
-        assertEquals(TubeTalk.NO_WAY, again.channel("UC" + "c".repeat(22)).getString("error"))
+        assertEquals(TubeTalk.NO_WAY.fa, again.channel("UC" + "c".repeat(22)).getString("error"))
 
         way = true; now += 60_000; say("channel_id=$A", feed(A, "گوگوش", 6 to "شش", 5 to "پنج")); says.remove("channel_id=$B")
         val back = again.settled(); assertEquals(listOf(id(6), id(5), id(3)), back.ids("fresh")); assertFalse(back.getBoolean("failed"))
@@ -151,17 +151,17 @@ class TubeBoxTest {
 
     @Test fun aKeyIsTriedBeforeItIsKept() {
         val b = box()
-        assertEquals(TubeTalk.WRONG, b.key("کلید")); assertEquals(TubeTalk.WRONG, b.key("short")); assertTrue(asked.isEmpty())     // it goes into a header
-        say("part=id", no("badRequest", "API_KEY_INVALID"), 400); assertEquals(TubeTalk.WRONG, b.key(KEY)); assertNull(saved["key"])
-        say("part=id", no("accessNotConfigured", "SERVICE_DISABLED"), 403); assertEquals(TubeTalk.OFF, b.key(KEY)); assertNull(saved["key"])
-        way = false; assertEquals(TubeTalk.NO_WAY, b.key(KEY)); assertNull(saved["key"]); way = true
+        assertEquals(TubeTalk.WRONG.fa, b.key("کلید")); assertEquals(TubeTalk.WRONG.fa, b.key("short")); assertTrue(asked.isEmpty())     // it goes into a header
+        say("part=id", no("badRequest", "API_KEY_INVALID"), 400); assertEquals(TubeTalk.WRONG.fa, b.key(KEY)); assertNull(saved["key"])
+        say("part=id", no("accessNotConfigured", "SERVICE_DISABLED"), 403); assertEquals(TubeTalk.OFF.fa, b.key(KEY)); assertNull(saved["key"])
+        way = false; assertEquals(TubeTalk.NO_WAY.fa, b.key(KEY)); assertNull(saved["key"]); way = true
         say("part=id", """{"items":[]}"""); assertNull(b.key(KEY)); assertEquals(KEY, saved["key"])
         assertTrue(b.all().getBoolean("key")); assertFalse(KEY in b.all().toString())
         assertNull(b.key("")); assertNull(saved["key"]); assertFalse(b.all().getBoolean("key"))
     }
 
     @Test fun aSearchIsAskedOnceADay() {
-        val b = box(); val none = b.search("گوگوش"); assertTrue(none.getBoolean("tv")); assertEquals(TubeTalk.NO_KEY, none.getString("error")); assertTrue(asked.isEmpty())
+        val b = box(); val none = b.search("گوگوش"); assertTrue(none.getBoolean("tv")); assertEquals(TubeTalk.NO_KEY.fa, none.getString("error")); assertTrue(asked.isEmpty())
         saved["key"] = KEY
         say("/search?", """{"items":[{"id":{"kind":"youtube#video","videoId":"${id(1)}"},"snippet":{"title":"پل","channelTitle":"گوگوش","channelId":"$A"}},{"id":{"kind":"youtube#channel","channelId":"$A"},"snippet":{"title":"گوگوش"}}]}""")
         say("contentDetails", lengths(1 to "PT4M"))
@@ -169,8 +169,8 @@ class TubeBoxTest {
         assertEquals(2, asked.size); assertTrue(asked[0], asked[0].endsWith("&q=Googoosh++%D9%BE%D9%84"))
         b.mine(A, "گوگوش", true); assertTrue(b.search("googoosh پل").getJSONArray("channels").getJSONObject(0).getBoolean("mine")); assertEquals(2, asked.size)
         now += 25 * 3_600_000L; say("/search?", no("quotaExceeded"), 403)
-        val spent = b.search("googoosh پل"); assertTrue(spent.getBoolean("tv")); assertEquals(TubeTalk.SPENT, spent.getString("error"))
-        way = false; val lost = b.search("هایده"); assertEquals(TubeTalk.NO_WAY, lost.getString("error")); assertFalse(lost.has("tv"))
+        val spent = b.search("googoosh پل"); assertTrue(spent.getBoolean("tv")); assertEquals(TubeTalk.SPENT.fa, spent.getString("error"))
+        way = false; val lost = b.search("هایده"); assertEquals(TubeTalk.NO_WAY.fa, lost.getString("error")); assertFalse(lost.has("tv"))
     }
 
     @Test fun lengthsAndLiveComeWithAKey() {
@@ -183,19 +183,20 @@ class TubeBoxTest {
 
     @Test fun whatTheTvTookIsRemembered() {
         say("channel_id=$A", feed(A, "گوگوش", 5 to "پنج")); val b = box()
-        assertEquals(TubeTalk.NO_VIDEO, b.play("../../etc/x")); assertEquals("", opened)
+        assertEquals(TubeTalk.NO_VIDEO.fa, b.play("../../etc/x")); assertEquals("", opened)
         assertEquals(listOf(id(5)), b.channel(A).ids())
         tv = "باز نشد"; assertEquals("باز نشد", b.play(id(5))); assertEquals(0, b.all().getJSONArray("seen").length())
         tv = null; assertNull(b.play(id(5))); assertEquals("https://www.youtube.com/watch?v=${id(5)}", opened)
         assertNull(b.play(id(9))); assertNull(b.play(id(5)))
         val again = box().all().getJSONArray("seen"); assertEquals(listOf("پنج", "یک ویدیو"), again.objects().map { it.getString("title") })
+        assertEquals("one that no list told of", "A video", Tongue.speaking(Tongue.EN) { box().all().getJSONArray("seen").getJSONObject(1).getString("title") })
         for (n in 10..40) b.play(id(n)); assertEquals(20, b.all().getJSONArray("seen").length()); assertEquals(id(40), b.all().ids("seen")[0])
         assertNull(box().play(id(5))); assertEquals("پنج", box().all().getJSONArray("seen").getJSONObject(0).getString("title"))      // told of before the restart
     }
 
     @Test fun whatIsPutByForLaterStays() {
         say("channel_id=$A", feed(A, "گوگوش", 5 to "پنج", 6 to "شش")); val b = box()
-        assertEquals("one that was never told of", TubeTalk.NO_VIDEO, b.keep(id(5), true)); b.channel(A)
+        assertEquals("one that was never told of", TubeTalk.NO_VIDEO.fa, b.keep(id(5), true)); b.channel(A)
         assertNull(b.keep(id(5), true)); assertNull(b.keep(id(6), true)); assertNull(b.keep(id(5), true))
         assertEquals(listOf(id(5), id(6)), box().all().ids("kept")); assertEquals("", opened)
         assertNull(b.keep(id(5), false)); assertNull(b.keep(id(9), false)); assertEquals(listOf("شش"), box().all().getJSONArray("kept").objects().map { it.getString("title") })
@@ -203,13 +204,13 @@ class TubeBoxTest {
 
     @Test fun aChannelIsAddedByItsLink() {
         val b = box(); fun add(s: String) = b.mine(s).let { it.optString("error").ifEmpty { it.getString("id") + " " + it.getString("name") } }
-        assertEquals(TubeTalk.NO_LINK, add("گوگوش")); assertTrue(asked.isEmpty())
-        assertEquals(TubeTalk.NO_CHANNEL, add("youtube.com/channel/$B"))
+        assertEquals(TubeTalk.NO_LINK.fa, add("گوگوش")); assertTrue(asked.isEmpty())
+        assertEquals(TubeTalk.NO_CHANNEL.fa, add("youtube.com/channel/$B"))
         say("channel_id=$A", feed(A, "گوگوش", 5 to "پنج")); say("/@Googoosh", "", 302, "https://www.youtube.com/@googoosh"); say("/@googoosh", """<link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.youtube.com/feeds/videos.xml?channel_id=$A">""")
         assertEquals("$A گوگوش", add("@Googoosh")); assertEquals(listOf(id(5)), b.all().ids("fresh"))
         say("oembed", """{"author_name":"گوگوش","author_url":"https://www.youtube.com/@googoosh"}"""); b.mine(A, "", false); assertEquals("$A گوگوش", add("https://youtu.be/${id(5)}"))
-        say("/@eu", "", 302, "https://consent.youtube.com/m?continue=x"); assertEquals(TubeTalk.UNREAD, add("@eu")); assertFalse(asked.any { "consent" in it })
-        say("/@none", "", 404); assertEquals(TubeTalk.NO_CHANNEL, add("@none"))
+        say("/@eu", "", 302, "https://consent.youtube.com/m?continue=x"); assertEquals(TubeTalk.UNREAD.fa, add("@eu")); assertFalse(asked.any { "consent" in it })
+        say("/@none", "", 404); assertEquals(TubeTalk.NO_CHANNEL.fa, add("@none"))
 
         saved["key"] = KEY; b.mine(A, "", false); asked.clear()                                                    // with a key its page is not read
         say("forHandle=eu", """{"items":[{"id":"$B","snippet":{"title":"ابی"}}]}"""); assertEquals("$B ابی", add("@eu"))            // its feed is not there, its name is
@@ -217,6 +218,9 @@ class TubeBoxTest {
         for (n in 0..27) b.mine("UC%022d".format(n), "x", true)
         assertEquals(30, b.all().getJSONArray("channels").length()); assertTrue(b.mine("UC" + "z".repeat(22), "x", true).getString("error").contains("30")); assertEquals("گوگوش", b.mine(A, "x", true).getString("name"))
         assertTrue(b.mine("UC1", "x", true).has("error"))
+        // looked for on another thread, and answered in the phone's language all the same
+        say("forHandle=more", """{"items":[{"id":"UC${"y".repeat(22)}","snippet":{"title":"x"}}]}""")
+        assertEquals("No more than 30 channels. Remove one first.", Tongue.speaking(Tongue.EN) { b.mine("@more") }.getString("error")); assertTrue(b.mine("@more").getString("error").contains("کانال"))
     }
 
     @Test fun picturesAreKept() {

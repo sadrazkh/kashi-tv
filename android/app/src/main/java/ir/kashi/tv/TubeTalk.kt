@@ -16,6 +16,8 @@ import javax.xml.parsers.DocumentBuilderFactory
 /** [at]: when it came out; [length]; both ms, 0: not known. */
 data class Video(val id: String, val title: String, val by: String, val channel: String, val at: Long, val length: Long = 0, val live: Boolean = false) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("by", by).put("channel", channel).put("at", at).put("length", length).put("live", live)
+    /** For a phone: one that no list ever told of has no title. */
+    fun shown(): JSONObject = toJson().put("title", title.ifEmpty { tx("یک ویدیو", "A video") })
     companion object {
         fun of(o: JSONObject) = Video(o.optString("id"), o.optString("title"), o.optString("by"), o.optString("channel"), o.optLong("at"), o.optLong("length"), o.optBoolean("live")).takeIf { TubeTalk.isVideo(it.id) }
         fun list(a: JSONArray?): List<Video> = a?.objects().orEmpty().mapNotNull(::of)
@@ -28,21 +30,21 @@ data class Channel(val id: String, val name: String) {
 
 /** What YouTube is asked, and what its answers say. The addresses are in Google's documentation of the YouTube Data API v3. */
 object TubeTalk {
-    /** What is in the way, for the phone to show as it is. [tv]: the TV itself can still look for it. */
-    class Trouble(val said: String, val tv: Boolean = false) : Exception(said)
+    /** What is in the way, for the phone to show as it is. [tv]: the TV itself can still look for it. [gone]: YouTube has that channel no more. */
+    class Trouble(val said: Words, val tv: Boolean = false, val gone: Boolean = false) : Exception() { override val message: String get() = said.toString() }
 
-    const val NO_KEY = "کلید جست‌وجو هنوز گذاشته نشده"
-    const val WRONG = "کلید جست‌وجو درست نیست. از کنسول گوگل کامل کپی‌اش کن و دوباره بگذار."
-    const val OFF = "این کلید هنوز به یوتیوب راه ندارد. در کنسول گوگل «YouTube Data API v3» را روشن کن و چند دقیقه بعد دوباره بزن."
-    const val LIMITED = "این کلید برای کار دیگری محدود شده. در کنسول گوگل فقط به «YouTube Data API v3» محدودش کن."
-    const val SPENT = "جست‌وجوهای امروز تمام شد. فردا دوباره می‌شود."
-    const val SOON = "گوگل می‌گوید کمی صبر کن. یک دقیقه‌ی دیگر دوباره بزن."
-    const val ODD = "یوتیوب جواب درستی نداد. کمی بعد دوباره بزن."
-    const val NO_WAY = "تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن."
-    const val NO_CHANNEL = "این کانال پیدا نشد"
-    const val NO_VIDEO = "این ویدیو پیدا نشد"
-    const val NO_LINK = "این نه لینک یوتیوب است و نه نام یک کانال با @"
-    const val UNREAD = "کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده، یا اول کلید جست‌وجو را بگذار."
+    val NO_KEY = Words("کلید جست‌وجو هنوز گذاشته نشده", "There is no search key yet")
+    val WRONG = Words("کلید جست‌وجو درست نیست. از کنسول گوگل کامل کپی‌اش کن و دوباره بگذار.", "The search key isn't right. Copy all of it from the Google console and put it in again.")
+    val OFF = Words("این کلید هنوز به یوتیوب راه ندارد. در کنسول گوگل «YouTube Data API v3» را روشن کن و چند دقیقه بعد دوباره بزن.", "This key has no access to YouTube yet. Turn on “YouTube Data API v3” in the Google console and try again in a few minutes.")
+    val LIMITED = Words("این کلید برای کار دیگری محدود شده. در کنسول گوگل فقط به «YouTube Data API v3» محدودش کن.", "This key is limited to something else. In the Google console, limit it to “YouTube Data API v3” only.")
+    val SPENT = Words("جست‌وجوهای امروز تمام شد. فردا دوباره می‌شود.", "Today's searches are used up. It works again tomorrow.")
+    val SOON = Words("گوگل می‌گوید کمی صبر کن. یک دقیقه‌ی دیگر دوباره بزن.", "Google says to wait a little. Try again in a minute.")
+    val ODD = Words("یوتیوب جواب درستی نداد. کمی بعد دوباره بزن.", "YouTube gave no proper answer. Try again in a moment.")
+    val NO_WAY = Words("تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.", "The TV couldn't reach YouTube. Check its internet and VPN.")
+    val NO_CHANNEL = Words("این کانال پیدا نشد", "This channel was not found")
+    val NO_VIDEO = Words("این ویدیو پیدا نشد", "This video was not found")
+    val NO_LINK = Words("این نه لینک یوتیوب است و نه نام یک کانال با @", "This is neither a YouTube link nor a channel name with @")
+    val UNREAD = Words("کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده، یا اول کلید جست‌وجو را بگذار.", "No channel was found from this link. Give a link like youtube.com/channel/…, or put in the search key first.")
 
     // both go into addresses, file names and what the TV is told to open
     fun isVideo(id: String) = Regex("[A-Za-z0-9_-]{11}").matches(id)
