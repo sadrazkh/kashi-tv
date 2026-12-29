@@ -105,7 +105,8 @@ object Phone {
         val id = Inside.channel[screen]?.id ?: return
         val guide = Inside.fromGuide[a] != null
         if (id != on?.id) before = on
-        on = Seen(id, if (guide) "" else Inside.filter[a], if (guide) "" else wordsOn(a))
+        val from = Inside.filter[a].takeUnless { guide || it in Lists.ANEW }
+        on = Seen(id, from ?: "", if (from == null) "" else wordsOn(a))
     }
 
     private fun wordsOn(a: MainActivity) = Inside.home[a].input.text.toString().trim()

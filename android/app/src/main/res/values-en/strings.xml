@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kashi's name in every language. kashi-live has an English one for its own, and on a box in English that would be Kashi's -->
+    <string name="app_name">کاشی</string>
+</resources>

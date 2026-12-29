@@ -53,7 +53,7 @@ object BackupWhat {
         "playlist" to mapOf("alternatives" to 'b', "approved" to 'S'),
         "recorder" to mapOf("budget" to 'l', "clean" to 'b'),
         "supplemental-guides" to TEXTS, "preferred_sources" to TEXTS, "reminders" to TEXTS, "video" to TEXTS,
-        "sports" to mapOf("teams" to 'S'),
+        "sports" to mapOf("teams" to 'S'), "kashi-live-ui" to TEXTS,
         "tracks-v1" to mapOf("autoFa" to 'b', "offset" to 'i')
     ).mapValues { (_, k) -> k.map { (key, kind) -> Regex(key) to kind } }
     /** Null: the file is not known here, and what is in it neither. */

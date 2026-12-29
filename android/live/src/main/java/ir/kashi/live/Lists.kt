@@ -123,6 +123,8 @@ internal class Lists(private val app: Context) {
         const val COUNTRY = "country:"
         /** Where SatelliteList and Catalog note which file it is. */
         const val NEWER = "satellite-list-v1"
+        /** ChannelGroups.availability: who has a guide, and whose recording worked, are looked up anew each time. No place in them is one for long, and the phones have neither. */
+        val ANEW = setOf("guide24", "sampled")
         /** To one page of the phone. */
         const val MANY = 30
 
