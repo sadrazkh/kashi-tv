@@ -223,6 +223,8 @@ jobs:
         with: { persist-credentials: false }
       - name: The check of the parts
         run: node --test tests/parts.js
+      - name: Every sentence in both languages
+        run: node tests/words.js
       - name: The relay
         run: node --test relay/test.js
       - name: Pack the relay
