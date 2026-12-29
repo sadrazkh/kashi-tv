@@ -6,6 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { inEnglish, fromEnglish } = require('./english.js');
 
 const PORT = Number(process.env.PORT) || 8765;
 const WEB = path.join(__dirname, '..', 'web', 'remote');
@@ -26,6 +27,7 @@ const box = {
   noServers: false,                                        // a box from before the VPN had its own page there
   noFiles: false,                                          // a box from before 0.12: its files are looked at on the films' page, and no more
   noBackup: false,                                         // a box from before 0.12
+  noLang: false,                                           // a box from before 0.13: it has Persian only
   print: (process.env.HERE || '').split('-')[1] || '', secret: crypto.randomBytes(32).toString('hex'),         // what the phones know it by, and the relay
   noLive: false,                                           // a box whose live TV has no page on the phones yet
   noYoutube: false,                                        // a box that only opens YouTube on the TV
@@ -487,7 +489,7 @@ async function away(r) {
         const url = new URL(a.path, 'http://box'); for (const [k, v] of Object.entries(a.query)) url.searchParams.set(k, v);
         // six figures could be guessed from outside, an invitation could not
         const sent = Buffer.from(a.body, 'base64');
-        const out = a.path === '/api/line' ? await introduce(r, a.query.udp, JSON.parse(sent)) : onlyAtHome(a.path, sent) || await answer(a.method, url, a.token, sent);
+        const out = spoken(url, a.path === '/api/line' ? await introduce(r, a.query.udp, JSON.parse(sent)) : onlyAtHome(a.path, sent) || await answer(a.method, url, a.token, sent));
         await relay(r, 'answer', { id: a.id, status: out.status, type: out.type || 'application/json', body: Buffer.from(out.raw || JSON.stringify(out.out)).toString('base64') });
       })().catch(() => {});
     } catch { box.relayUp = false; await new Promise((ok) => setTimeout(ok, 2000)); }
@@ -503,11 +505,16 @@ async function introduce(r, udp, { line }) {
 }
 const OK = { status: 200, out: { ok: true } };
 
+/** As Api.kt: a phone is answered in the language it asks in, lang=en; one that names none is a Persian one, and a box from before 0.13 knows only that. */
+const english = (url) => url.searchParams.get('lang') === 'en' && !box.old && !box.noLang;
+/** The last step of every answer. */
+const spoken = (url, r) => (english(url) && r.out ? { ...r, out: inEnglish(r.out) } : r);
+
 /** One request, from the home network or from the relay. */
 async function answer(method, url, token, body) {
   let o = {};
   if (method === 'POST' && !['/api/photo', '/api/install/file', '/api/films/piece', '/api/files/piece', '/api/backup/piece'].includes(url.pathname)) try { o = JSON.parse(body.toString('utf8') || '{}'); } catch { return refuse(400, 'درخواست خوانا نبود'); }
-  return api(method, url, token, o, body);
+  return api(method, url, token, english(url) ? fromEnglish(url.pathname, o) : o, body);
 }
 
 async function api(method, url, token, o, body) {
@@ -723,7 +730,7 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/sim/icon') return send(200, 'image/svg+xml', icon(url.searchParams.get('pkg')) || '');
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys', 'noLive', 'noServers', 'noFiles', 'noBackup', 'print', 'secret', 'phones', 'noYoutube', 'fewWords', 'noNow', 'media', 'lag', 'dev', 'usb', 'over', 'sees', 'installs', 'stays', 'more', 'volume']) if (k in o) box[k] = o[k]; Object.assign(telly, o.live); Object.assign(tube, o.youtube); if (o.tunnel) tunnel.set(o.tunnel); if (o.files) cabinet.set(o.files); if (o.backup) backup.set(o.backup); if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys', 'noLive', 'noServers', 'noFiles', 'noBackup', 'noLang', 'print', 'secret', 'phones', 'noYoutube', 'fewWords', 'noNow', 'media', 'lag', 'dev', 'usb', 'over', 'sees', 'installs', 'stays', 'more', 'volume']) if (k in o) box[k] = o[k]; Object.assign(telly, o.live); Object.assign(tube, o.youtube); if (o.tunnel) tunnel.set(o.tunnel); if (o.files) cabinet.set(o.files); if (o.backup) backup.set(o.backup); if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
         if (o.clock) box.slow += Date.parse(wall().slice(0, 11) + o.clock + 'Z') - Date.parse(wall() + 'Z'); }                    // «07:45»: what it shows from now on
       const { code, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, version } = box;
       return send(200, 'application/json', JSON.stringify({ version, news: asksNews() && { ...box.update, at: box.newsAt }, code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing, live: { ...telly, ...onAir() }, youtube: tube, now: onNow(), access: access(), muted: box.muted, tunnel: tunnel.see(), files: cabinet.see(), backup: backup.see(), print: box.print, phones: box.phones.map((p) => p.name) }));
@@ -732,7 +739,7 @@ const server = http.createServer((req, res) => {
       // a line that breaks: once before the piece was taken, once when only the answer was still missing
       if (backup.gone()) return req.socket.destroy();
       if (/^\/api\/(films|files|backup)\/(piece|take)$/.test(url.pathname) && box.cut > 0) { if (--box.cut % 2 === 0) await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body); return req.socket.destroy(); }
-      const r = (req.headers['x-far'] && onlyAtHome(url.pathname, body)) || await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body);
+      const r = spoken(url, (req.headers['x-far'] && onlyAtHome(url.pathname, body)) || await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body));
       return send(r.status, r.type || 'application/json', r.raw || JSON.stringify(r.out));
     }
     const name = url.pathname === '/l' ? 'link.html' : url.pathname.slice(1) || 'index.html';
