@@ -628,7 +628,10 @@ const socks = (port) => net.createServer((c) => {
     note('the flash: ' + sh(`(mkdir -p ${at}/Series ${at}/Old && cp /data/local/tmp/film.mkv ${at}/Series/S01E02.mkv && cp /data/local/tmp/film.mkv ${at}/Series/S01E10.mkv && cp /data/local/tmp/film.mkv ${at}/Old/Old.Film.1979.avi.mkv && echo x > ${at}/note.txt; ls ${at}) 2>&1`).replace(/\s+/g, ' '));
     await ask('key', { key: 'home' }); sh(`sm unmount ${vol}`); check('a flash pulled out is gone', await until(async () => (await ask('films')).places.length === 1, 15));
     await sleep(1000); sh(`sm mount ${vol}`);
-    const seenFlash = await until(async () => { const t = (await screen()).text; return t.includes('Old Film (1979)') && t; }, 25); check('plugged in, its films are on the TV by themselves', seenFlash && seenFlash.includes('Series') && !seenFlash.includes('Android'), (await screen()).text); shot('flash');
+    const onScreen = () => within(async () => { const t = (await screen()).text; return t.includes('Old Film (1979)') && t; }, 45); let seenFlash = await onScreen();
+    // Android 11 takes all storage away for a moment now and then, and may bring back only its own. What Android itself has not got is not plugged in: once more then
+    if (!seenFlash && !volume()) { note('Android itself lost the flash: ' + sh('sm list-volumes all').replace(/\s+/g, ' ')); await ask('key', { key: 'home' }); sh(`sm mount ${vol}`); seenFlash = await onScreen(); }
+    check('plugged in, its films are on the TV by themselves', seenFlash && seenFlash.includes('Series') && !seenFlash.includes('Android'), (await screen()).text + sh('sm list-volumes all')); shot('flash');
     const places = (await ask('films')).places, flash = places.find((x) => !x.box); check('the phone knows it', flash?.id === uuid, JSON.stringify(places));
     const list = await ask('files?place=' + uuid); check('and what is on it', list.entries?.map((e) => e.kind + ' ' + e.path).join() === 'folder Series,video Old/Old.Film.1979.avi.mkv,other note.txt', JSON.stringify(list));
     check('nothing outside it', (await ask(`files?place=${uuid}&path=../../data`)).status === 409 && (await ask(`files?place=${uuid}&path=Android`)).status === 409);
