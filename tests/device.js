@@ -1120,7 +1120,8 @@ db.commit()`, file, ...mine3]);
     check('the answer to Android\'s own question makes it that', await within(async () => (await ask('about', null, BOX, token, 40)).home === true, 20), top() + (await screen()).text);
     check('and nothing is asked any more', await within(async () => top().startsWith(PKG) && (await screen()).text.includes('کنترل با گوشی'), 15) && (await state()).start === 'nothing', (await screen()).text); shot('is-home');
     const out2 = await ask('setup', { what: 'leave' }); check('the way out is still there', out2.status === 200 && await until(() => top().startsWith(SELF), 10), JSON.stringify(out2) + top());
-    sh('input keyevent HOME'); await sleep(3500); check('and Home stays out there', top().startsWith(SELF), top());
+    // Kashi is the home screen and leads on from there; up to Android 9 the system may hold back what an app opens in the five seconds after that key
+    sh('input keyevent HOME'); await sleep(1500); const leads = await within(() => top().startsWith(SELF), 9); await sleep(2500); check('and Home stays out there', leads && top().startsWith(SELF), top());
     await ask('key', { key: 'home' }); check('until Kashi is opened again', await until(() => top().startsWith(PKG), 10), top()); quiet(() => adb('uninstall', SELF));
   }
   }
