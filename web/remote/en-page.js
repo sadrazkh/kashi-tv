@@ -353,5 +353,6 @@ Object.assign(EN, {
   'پایین یا بالای صفحه را بزن': 'at the bottom or the top of the screen',
   'Add to Home Screen را بزن': 'Tap Add to Home Screen',
   'Add را بزن، همین حالا یک بار از آیکونش بازش کن، و از این به بعد هم از همان‌جا': 'Tap Add, open it once from its icon right now, and from then on always from there',
+  'نصب که شد، در یوتیوب «هم‌رسانی» (Share) را بزن و «تلویزیون» را انتخاب کن تا همان ویدیو روی تلویزیون پخش شود.': 'Once it’s installed, tap Share in YouTube and choose this app to play the video on the TV.',
   'نصب روی گوشی': 'Install on the phone'
 });

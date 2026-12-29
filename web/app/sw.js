@@ -15,5 +15,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return;
-  e.respondWith(caches.open(NAME).then((c) => c.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true })).then((r) => r || fetch(e.request)));
+  // what another app shares comes in the address (manifest.json): that is for the page alone, and never goes out, not even where a file is missing here
+  const asked = e.request.mode === 'navigate' ? './' : e.request;
+  e.respondWith(caches.open(NAME).then((c) => c.match(asked, { ignoreSearch: true })).then((r) => r || fetch(asked, { referrerPolicy: 'no-referrer' })));
 });

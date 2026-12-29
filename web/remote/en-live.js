@@ -213,6 +213,15 @@
     'روی تلویزیون «کنترل با گوشی» را بزن و مربعش را اسکن کن.': 'Press “Phone remote” on the TV and scan its square.',
     'روی تلویزیون «کنترل با گوشی» را بزن و مربعش را اسکن کن. اگر کنارش نیستی، از کسی که گوشی‌اش وصل است لینک دعوت بخواه.': 'Press “Phone remote” on the TV and scan its square. If you’re not near it, ask somebody whose phone is connected for an invitation link.',
     'دارم می‌گردم…': 'Looking for it…',
-    'دوباره امتحان کن': 'Try again'
+    'دوباره امتحان کن': 'Try again',
+
+    // ---- what another app shares, on the TV
+    'در چیزی که فرستادی لینکی پیدا نکردم. خود ویدیو یا صفحه را از همان برنامه بفرست.': 'I found no link in what you shared. Share the video or the page itself from that app.',
+    'این گوشی هنوز به تلویزیونی وصل نیست. اول وصلش کن، بعد دوباره بفرست.': 'This phone isn’t connected to a TV yet. Connect it first, then share it again.',
+    'به تلویزیون که وصل شدم، می‌فرستمش': 'I’ll send it as soon as I’m connected to the TV',
+    'به «{}» که وصل شدم، می‌فرستمش': 'I’ll send it as soon as I’m connected to “{}”',
+    'به تلویزیون نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.': 'I couldn’t reach the TV, so I didn’t send it. Once it’s connected, share it again.',
+    'به «{}» نرسیدم و نفرستادمش. وقتی وصل شد، دوباره بفرست.': 'I couldn’t reach “{}”, so I didn’t send it. Once it’s connected, share it again.',
+    'روی «{}» باز شد': 'Opened on “{}”'
   });
 }
