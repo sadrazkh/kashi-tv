@@ -63,7 +63,7 @@ class Wifi(private val ctx: Context, private val shell: ShellKeys) {
 
     /** For a home the box is not in yet: it goes onto it by itself once it is there without a cable. */
     fun later(ssid: String, pass: String): String? {
-        if (!WifiNets.fits(ssid, pass)) return tx("این اسم یا رمز برای وای‌فای درست نیست", "This name or password can't be a Wi-Fi's")
+        if (!WifiNets.fits(ssid, pass)) return tx("این اسم یا رمز برای وای‌فای درست نیست", "This name or password can’t be a Wi-Fi’s")
         given.add(ssid, pass)
         return null
     }
@@ -105,7 +105,7 @@ class Wifi(private val ctx: Context, private val shell: ShellKeys) {
      * asks one. [keep]: it is a net to come back to.
      */
     @Synchronized fun join(ssid: String, pass: String, seconds: Int = 40, keep: Boolean = true): Words? {
-        if (!WifiNets.fits(ssid, pass)) return Words("این اسم یا رمز برای وای‌فای درست نیست", "This name or password can't be a Wi-Fi's")
+        if (!WifiNets.fits(ssid, pass)) return Words("این اسم یا رمز برای وای‌فای درست نیست", "This name or password can’t be a Wi-Fi’s")
         // beside a cable too it stays up then: the phones learn the box's address on it before the cable is pulled out
         val before = held
         if (before == null) held = object : ConnectivityManager.NetworkCallback() {}.also { c ->
@@ -117,7 +117,7 @@ class Wifi(private val ctx: Context, private val shell: ShellKeys) {
             suggested(own).join(Net(ssid, pass.ifEmpty { given.pass(ssid) }), given.all(), seconds)
         else {
             val a = ask(hand, JSONObject().put("ssid", ssid).put("pass", pass).put("kept", given.pass(ssid)), 37)
-            if (a == null) Words("این باکس نمی‌گذارد. از تنظیمات خود تلویزیون وصلش کن.", "This box doesn't allow it. Connect it in the TV's own settings.") else if (a.isNull("error")) null else NoWifi.of(a.optString("error")).said
+            if (a == null) Words("این باکس نمی‌گذارد. از تنظیمات خود تلویزیون وصلش کن.", "This box doesn’t allow it. Connect it in the TV’s own settings.") else if (a.isNull("error")) null else NoWifi.of(a.optString("error")).said
         }
         if (no == null && keep) given.add(ssid, pass)
         if (no != null && before == null) { held?.let { c -> runCatching { cm.unregisterNetworkCallback(c) } }; held = null }
@@ -167,13 +167,13 @@ class Net(val ssid: String, val pass: String)
 
 /** Why the box did not get onto a net. The shell user who finds it out ([WifiShell]) tells it by its name: nobody's language is known there. */
 internal enum class NoWifi(val said: Words) {
-    OTHER(Words("این وای‌فای با این راه وصل نمی‌شود. از تنظیمات خود تلویزیون وصلش کن.", "This Wi-Fi can't be connected this way. Connect it in the TV's own settings.")),
-    OFF(Words("وای‌فای این باکس روشن نشد", "The box's Wi-Fi did not turn on")),
-    NO_PASS(Words("رمز این وای‌فای را هم بنویس", "Enter this Wi-Fi's password too")),
+    OTHER(Words("این وای‌فای با این راه وصل نمی‌شود. از تنظیمات خود تلویزیون وصلش کن.", "This Wi-Fi can’t be connected this way. Connect it in the TV’s own settings.")),
+    OFF(Words("وای‌فای این باکس روشن نشد", "The box’s Wi-Fi did not turn on")),
+    NO_PASS(Words("رمز این وای‌فای را هم بنویس", "Enter this Wi-Fi’s password too")),
     SHORT(Words("رمز وای‌فای دست‌کم ۸ حرف است", "A Wi-Fi password has at least 8 characters")),
-    NOT_SEEN(Words("این وای‌فای را پیدا نکردم. مودمش روشن و نزدیک است؟", "I couldn't find this Wi-Fi. Is its modem on and nearby?")),
-    SILENT(Words("مودم جواب نداد. یک بار دیگر بزن.", "The modem didn't answer. Try once more.")),
-    WRONG(Words("رمز درست نبود، یا مودم جواب نداد", "The password was wrong, or the modem didn't answer"));
+    NOT_SEEN(Words("این وای‌فای را پیدا نکردم. مودمش روشن و نزدیک است؟", "I couldn’t find this Wi-Fi. Is its modem on and nearby?")),
+    SILENT(Words("مودم جواب نداد. یک بار دیگر بزن.", "The modem didn’t answer. Try once more.")),
+    WRONG(Words("رمز درست نبود، یا مودم جواب نداد", "The password was wrong, or the modem didn’t answer"));
 
     companion object { fun of(code: String) = values().firstOrNull { it.name == code } ?: OTHER }
 }
@@ -408,7 +408,7 @@ private class Suggested(private val ctx: Context, private val wm: WifiManager, p
     fun join(net: Net, given: List<Net>, seconds: Int): Words? {
         if (!wm.isWifiEnabled) return OFF
         // it asks over an app that is on the screen only, and never a second time
-        if (HomeActivity.live == null) return Words("اول تلویزیون را ببر روی صفحه‌ی کاشی، بعد دوباره امتحان کن", "First bring the TV to Kashi's screen, then try again")
+        if (HomeActivity.live == null) return Words("اول تلویزیون را ببر روی صفحه‌ی کاشی، بعد دوباره امتحان کن", "First bring the TV to Kashi’s screen, then try again")
         @Suppress("DEPRECATION")
         if (connected() && WifiNets.name(wm.connectionInfo?.ssid) == net.ssid) return null
         // seen only where Kashi has the location permission
@@ -424,11 +424,11 @@ private class Suggested(private val ctx: Context, private val wm: WifiManager, p
         val listener = WifiManager.SuggestionConnectionStatusListener { _, why -> if (why == WifiManager.STATUS_SUGGESTION_CONNECTION_FAILURE_AUTHENTICATION) refused.set(true) }
         var ok = false
         try {
-            if (!waitFor(8_000) { !connected() }) return Words("تلویزیون روی وای‌فای دیگری است که کاشی نمی‌تواند عوضش کند. از تنظیمات خود تلویزیون عوضش کن.", "The TV is on another Wi-Fi that Kashi can't change. Change it in the TV's own settings.")
+            if (!waitFor(8_000) { !connected() }) return Words("تلویزیون روی وای‌فای دیگری است که کاشی نمی‌تواند عوضش کند. از تنظیمات خود تلویزیون عوضش کن.", "The TV is on another Wi-Fi that Kashi can’t change. Change it in the TV’s own settings.")
             runCatching { wm.addSuggestionConnectionStatusListener(ctx.mainExecutor, listener) }        // it wants the location permission
             when (wm.addNetworkSuggestions(listOf(wanted))) {
                 WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS -> {}
-                WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_APP_DISALLOWED -> return Words("روی تلویزیون به کاشی اجازه داده نشده بود. از تنظیمات خود تلویزیون وصلش کن.", "Kashi was not given permission on the TV. Connect it in the TV's own settings.")
+                WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_APP_DISALLOWED -> return Words("روی تلویزیون به کاشی اجازه داده نشده بود. از تنظیمات خود تلویزیون وصلش کن.", "Kashi was not given permission on the TV. Connect it in the TV’s own settings.")
                 else -> return NoWifi.OTHER.said
             }
             var looked = 0L
@@ -460,7 +460,7 @@ private class Suggested(private val ctx: Context, private val wm: WifiManager, p
         return b.build()
     }
 
-    private companion object { val OFF = Words("وای‌فای این باکس خاموش است. از تنظیمات خود تلویزیون روشنش کن.", "The box's Wi-Fi is off. Turn it on in the TV's own settings.") }
+    private companion object { val OFF = Words("وای‌فای این باکس خاموش است. از تنظیمات خود تلویزیون روشنش کن.", "The box’s Wi-Fi is off. Turn it on in the TV’s own settings.") }
 }
 
 /**

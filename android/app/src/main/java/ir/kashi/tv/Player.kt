@@ -123,7 +123,7 @@ class Player(private val ctx: Context) {
         val mute = t.groups.any { it.type == C.TRACK_TYPE_AUDIO } && of(C.TRACK_TYPE_AUDIO).isEmpty()
         val blind = t.groups.any { it.type == C.TRACK_TYPE_VIDEO } && of(C.TRACK_TYPE_VIDEO).isEmpty()
         now.value = now.value.copy(subs = names(C.TRACK_TYPE_TEXT, Words("زیرنویس", "Subtitles")), sub = chosen(C.TRACK_TYPE_TEXT), sounds = names(C.TRACK_TYPE_AUDIO, Words("صدا", "Sound")), sound = chosen(C.TRACK_TYPE_AUDIO),
-            said = if (blind) Words("این باکس تصویر این فیلم را نمی‌شناسد.", "This box can't show this film's picture.") else if (mute) Words("این باکس صدای این فیلم را نمی‌شناسد.", "This box can't play this film's sound.") else now.value.said)
+            said = if (blind) Words("این باکس تصویر این فیلم را نمی‌شناسد.", "This box can’t show this film’s picture.") else if (mute) Words("این باکس صدای این فیلم را نمی‌شناسد.", "This box can’t play this film’s sound.") else now.value.said)
     }
 
     private fun choose(type: Int, n: Int) {
@@ -152,10 +152,10 @@ class Player(private val ctx: Context) {
     }
 
     private fun why(e: PlaybackException, s: Show): Words = when (e.errorCode) {
-        in 2000..2999 -> if (s.file != null) Words("این فایل دیگر خوانده نمی‌شود. اگر روی فلش است، فلش را نگاه کن.", "This file can't be read any more. If it is on a USB drive, check the drive.") else Words("از این سایت پخش نشد. اینترنت یا لینک را نگاه کن.", "It didn't play from this site. Check the internet or the link.")
-        in 3000..3999 -> Words("این فایل خراب است یا کاشی آن را نمی‌شناسد.", "This file is damaged, or Kashi doesn't know its kind.")
-        in 4000..5999 -> Words("این باکس این فیلم را نمی‌تواند پخش کند.", "This box can't play this film.")
-        else -> Words("پخش نشد.", "It didn't play.")
+        in 2000..2999 -> if (s.file != null) Words("این فایل دیگر خوانده نمی‌شود. اگر روی فلش است، فلش را نگاه کن.", "This file can’t be read any more. If it is on a USB drive, check the drive.") else Words("از این سایت پخش نشد. اینترنت یا لینک را نگاه کن.", "It didn’t play from this site. Check the internet or the link.")
+        in 3000..3999 -> Words("این فایل خراب است یا کاشی آن را نمی‌شناسد.", "This file is damaged, or Kashi doesn’t know its kind.")
+        in 4000..5999 -> Words("این باکس این فیلم را نمی‌تواند پخش کند.", "This box can’t play this film.")
+        else -> Words("پخش نشد.", "It didn’t play.")
     }
 }
 

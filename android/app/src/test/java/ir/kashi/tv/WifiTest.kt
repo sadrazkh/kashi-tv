@@ -38,7 +38,7 @@ class WifiTest {
         assertEquals("a\"b", WifiNets.name("\"a\"b\""))
         for (n in listOf(null, "", "\"", "\"\"", "<unknown ssid>", "d8aed8a7")) assertEquals("", WifiNets.name(n))
         assertEquals("\"12345678\"", WifiNets.key("۱۲۳۴٥٦۷8"))
-        assertEquals("\"it's \$(me)\"", WifiNets.key("it's \$(me)"))
+        assertEquals("\"it’s \$(me)\"", WifiNets.key("it’s \$(me)"))
         assertEquals("ab".repeat(32), WifiNets.key("ab".repeat(32)))
     }
 

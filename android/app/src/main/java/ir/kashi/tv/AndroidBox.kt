@@ -68,7 +68,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
                 .put("all", JSONArray(Link.homeAddresses())))
             .put("clock", parts.clock.json())
             .put("wifi", JSONObject().put("wired", parts.wifi.wired()))
-            .put("install", installer.said.value?.toString() ?: "")
+            .put("install", installer.said.value?.toString() ?: "").put("installing", installer.said.value === Installer.NOW)
             .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up).put("version", if (parts.place != null && parts.away.up) parts.away.version else ""))
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
             .put("start", wish.name.lowercase())                    // what is missing for Kashi to be there after a start
@@ -446,7 +446,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         Kashi.message.value = m
         if (!goHome(sure = true)) {
             Kashi.message.compareAndSet(m, before)
-            return if (power.isInteractive) tx("روی تلویزیون نیامد. در گوشی «بیشتر» و بعد «دسترسی‌ها» را ببین، یا با کنترل تلویزیون برو به خانه.", "It did not come up on the TV. On the phone look at “More”, then “Permissions”, or go Home with the TV's remote.")
+            return if (power.isInteractive) tx("روی تلویزیون نیامد. در گوشی «بیشتر» و بعد «دسترسی‌ها» را ببین، یا با کنترل تلویزیون برو به خانه.", "It did not come up on the TV. On the phone look at “More”, then “Permissions”, or go Home with the TV’s remote.")
             else tx("تلویزیون خاموش است. روشن که شد دوباره بفرست.", "The TV is off. Send it again once it is on.")
         }
         if (before?.reminder != null && before.reminder != m.reminder) waiting = before
@@ -527,8 +527,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private fun page(what: String): Words? = when (what) {
         "keys", "now", "install" -> toPage(parts.access.page(what))
         // these two come before the automatic set-up, which cannot help here
-        "dev" -> toPage(parts.access.page(what), no = Words("این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «درباره» (About)، و روی «Build» هفت بار بزن.", "This TV doesn't open that page. With the remote go to “Settings”, then “About”, and press “Build” seven times."))
-        "usb" -> toPage(parts.access.page(what), no = Words("این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «Developer options».", "This TV doesn't open that page. With the remote go to “Settings”, then “Developer options”."))
+        "dev" -> toPage(parts.access.page(what), no = Words("این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «درباره» (About)، و روی «Build» هفت بار بزن.", "This TV doesn’t open that page. With the remote go to “Settings”, then “About”, and press “Build” seven times."))
+        "usb" -> toPage(parts.access.page(what), no = Words("این تلویزیون آن صفحه را باز نمی‌کند. با کنترل برو به «تنظیمات»، بعد «Developer options».", "This TV doesn’t open that page. With the remote go to “Settings”, then “Developer options”."))
         "home" -> if (wish() == HomeKeeper.Wish.OVER) askOver() else start(Intent(ctx, HomeActivity::class.java).putExtra(HomeActivity.ASK_HOME, true))
         "over" -> askOver()
         "vpn" -> if (!Access.vpn(ctx) && hasConfig()) askConsent() else start(vpnScreen())
@@ -538,7 +538,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         "leave" -> leave()
         // Android asks on the TV before it does so
         "remove" -> start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ctx.packageName}")))
-        else -> Words("این تنظیم را نمی‌شناسم", "I don't know this setting")
+        else -> Words("این تنظیم را نمی‌شناسم", "I don’t know this setting")
     }
 
     override val films: Shelf get() = parts.cinema

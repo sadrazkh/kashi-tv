@@ -67,7 +67,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     }
 
     /** Until 0.12 only the Persian of it was kept. */
-    private fun why(o: JSONObject): Words? = o.optString("said").ifEmpty { null }?.let { Words(it, o.optString("saidEn").ifEmpty { "It didn't come. Try again." }) }
+    private fun why(o: JSONObject): Words? = o.optString("said").ifEmpty { null }?.let { Words(it, o.optString("saidEn").ifEmpty { "It didn’t come. Try again." }) }
 
     /** That place is there, for the first time since the start or again: how much of the unfinished ones it has. */
     @Synchronized fun back(place: String) {
@@ -104,8 +104,8 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     /** The film, or what is in the way. */
     @Synchronized fun add(name: String, size: Long, from: String, url: String, keep: String, place: String): Pair<Film?, String?> {
         val called = Names.safe(name)
-        if (keep !in KEEPS) return null to tx("نگفتی کی پاک شود", "You didn't say when to delete it")
-        val home = home(place) ?: return null to if (place == BOX) tx("حافظه‌ی باکس هنوز آماده نیست. کمی بعد دوباره بزن.", "The box's storage isn't ready yet. Try again in a moment.") else tx("این فلش دیگر وصل نیست", "This USB drive is no longer plugged in")
+        if (keep !in KEEPS) return null to tx("نگفتی کی پاک شود", "You didn’t say when to delete it")
+        val home = home(place) ?: return null to if (place == BOX) tx("حافظه‌ی باکس هنوز آماده نیست. کمی بعد دوباره بزن.", "The box’s storage isn’t ready yet. Try again in a moment.") else tx("این فلش دیگر وصل نیست", "This USB drive is no longer plugged in")
         // the same again goes on where it was left
         all.firstOrNull { it.from == from && it.arrived == 0L && it.place == place && if (from == LINK) it.url == url else it.name == called && it.size == size }?.let { f ->
             f.keep = keep; go(f)
@@ -115,7 +115,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         noRoom(size, place)?.let { return null to it.toString() }
         val f = Film(ByteArray(6).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }, called, from, url, place, clock())
         f.size = size; f.keep = keep
-        if (!File(home, f.id).mkdirs()) return null to tx("روی این حافظه نمی‌شود نوشت", "This storage can't be written to")
+        if (!File(home, f.id).mkdirs()) return null to tx("روی این حافظه نمی‌شود نوشت", "This storage can’t be written to")
         all += f; kept()
         return f to null
     }
@@ -139,7 +139,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
             return when {
                 "EFBIG" in m || "too large" in m -> TOO_LARGE
                 "ENOSPC" in m || "No space" in m -> full(bin(f.place))
-                else -> Words("روی این حافظه نوشته نشد", "This storage couldn't be written to")
+                else -> Words("روی این حافظه نوشته نشد", "This storage couldn’t be written to")
             }
         }
         f.got += n
@@ -185,7 +185,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     }
 
     @Synchronized fun remove(f: Film): String? {
-        val d = dir(f) ?: return tx("فلش این فیلم وصل نیست", "This film's USB drive isn't plugged in")
+        val d = dir(f) ?: return tx("فلش این فیلم وصل نیست", "This film’s USB drive isn’t plugged in")
         all -= f; kept()
         d.deleteRecursively()
         return null

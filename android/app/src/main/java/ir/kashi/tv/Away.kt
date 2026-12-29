@@ -38,7 +38,7 @@ class Away(private val api: Api, private val secret: String, private val line: (
     /** Null when the relay is one and takes the key. */
     fun check(p: Place): String? = try {
         if (hello(p).optString("box") == idOf(secret)) null else tx("در این نشانی رله‌ی کاشی نیست", "There is no Kashi relay at this address")
-    } catch (e: Refused) { tx("کلید رله درست نیست", "The relay key is not right") } catch (e: Exception) { tx("به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.", "I couldn't reach this address. The box needs internet.") }
+    } catch (e: Refused) { tx("کلید رله درست نیست", "The relay key is not right") } catch (e: Exception) { tx("به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.", "I couldn’t reach this address. The box needs internet.") }
 
     /** One wait for requests; throws when the relay is not reached. */
     fun wait(p: Place) {
@@ -57,7 +57,7 @@ class Away(private val api: Api, private val secret: String, private val line: (
         val query = a.getJSONObject("query").let { q -> q.keys().asSequence().associateWith { q.getString(it) } } + ("far" to "1") + (Api.OUTSIDE to "1")
         val r = Tongue.speaking(Api.asked(query["lang"])) {
             try { if (path == "/api/line") introduce(p, query["udp"], body) else api.handle(a.getString("method"), path, query, a.optString("token"), body) }
-            catch (e: Exception) { Api.error(500, tx("نشد", "That didn't work")) }
+            catch (e: Exception) { Api.error(500, tx("نشد", "That didn’t work")) }
         }
         val id = a.getString("id")
         val (out, about) = if (raw) r.body to mapOf("Content-Type" to r.type, "X-Ask" to id, "X-Status" to "${r.status}")

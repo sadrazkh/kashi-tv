@@ -94,7 +94,7 @@ class Move(private val files: List<File>, private val into: File, val copy: Bool
             }
             o.fd.sync()
         } }
-        if (to.length() != size || from.length() != size) throw No { tx("${Filing.quoted(from.name)} کامل نرسید. دوباره بزن.", "${Filing.quoted(from.name)} didn't arrive whole. Try again.") }
+        if (to.length() != size || from.length() != size) throw No { tx("${Filing.quoted(from.name)} کامل نرسید. دوباره بزن.", "${Filing.quoted(from.name)} didn’t arrive whole. Try again.") }
         to.setLastModified(from.lastModified())
     }
 

@@ -34,13 +34,13 @@ object TubeTalk {
     class Trouble(val said: Words, val tv: Boolean = false, val gone: Boolean = false) : Exception() { override val message: String get() = said.toString() }
 
     val NO_KEY = Words("کلید جست‌وجو هنوز گذاشته نشده", "There is no search key yet")
-    val WRONG = Words("کلید جست‌وجو درست نیست. از کنسول گوگل کامل کپی‌اش کن و دوباره بگذار.", "The search key isn't right. Copy all of it from the Google console and put it in again.")
+    val WRONG = Words("کلید جست‌وجو درست نیست. از کنسول گوگل کامل کپی‌اش کن و دوباره بگذار.", "The search key isn’t right. Copy all of it from the Google console and put it in again.")
     val OFF = Words("این کلید هنوز به یوتیوب راه ندارد. در کنسول گوگل «YouTube Data API v3» را روشن کن و چند دقیقه بعد دوباره بزن.", "This key has no access to YouTube yet. Turn on “YouTube Data API v3” in the Google console and try again in a few minutes.")
     val LIMITED = Words("این کلید برای کار دیگری محدود شده. در کنسول گوگل فقط به «YouTube Data API v3» محدودش کن.", "This key is limited to something else. In the Google console, limit it to “YouTube Data API v3” only.")
-    val SPENT = Words("جست‌وجوهای امروز تمام شد. فردا دوباره می‌شود.", "Today's searches are used up. It works again tomorrow.")
+    val SPENT = Words("جست‌وجوهای امروز تمام شد. فردا دوباره می‌شود.", "Today’s searches are used up. It works again tomorrow.")
     val SOON = Words("گوگل می‌گوید کمی صبر کن. یک دقیقه‌ی دیگر دوباره بزن.", "Google says to wait a little. Try again in a minute.")
     val ODD = Words("یوتیوب جواب درستی نداد. کمی بعد دوباره بزن.", "YouTube gave no proper answer. Try again in a moment.")
-    val NO_WAY = Words("تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.", "The TV couldn't reach YouTube. Check its internet and VPN.")
+    val NO_WAY = Words("تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.", "The TV couldn’t reach YouTube. Check its internet and VPN.")
     val NO_CHANNEL = Words("این کانال پیدا نشد", "This channel was not found")
     val NO_VIDEO = Words("این ویدیو پیدا نشد", "This video was not found")
     val NO_LINK = Words("این نه لینک یوتیوب است و نه نام یک کانال با @", "This is neither a YouTube link nor a channel name with @")

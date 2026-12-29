@@ -192,8 +192,8 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
                 }
                 else -> {
                     marks[t.id] = -1L
-                    if (goBack(t.back)) { say { tx("${name(t.id)} جواب نداد. به ${name(store.selection)} برگشتم.", "${name(t.id)} didn't answer. I went back to ${name(store.selection)}.") }; parts.box.connect() }
-                    else say { tx("${name(t.id)} جواب نداد. سرور دیگری را انتخاب کن.", "${name(t.id)} didn't answer. Choose another server.") }
+                    if (goBack(t.back)) { say { tx("${name(t.id)} جواب نداد. به ${name(store.selection)} برگشتم.", "${name(t.id)} didn’t answer. I went back to ${name(store.selection)}.") }; parts.box.connect() }
+                    else say { tx("${name(t.id)} جواب نداد. سرور دیگری را انتخاب کن.", "${name(t.id)} didn’t answer. Choose another server.") }
                 }
             }
             changes++; trials.over()
@@ -298,7 +298,7 @@ class VpnServers(private val ctx: Context, private val parts: Kashi.Parts) : Ser
         when {
             id.isNotEmpty() && store.serverById(id) == null -> tx("این سرور پیدا نشد", "Server not found")
             sub.isNotEmpty() && store.subs.none { it.id == sub } -> tx("این اشتراک پیدا نشد", "Subscription not found")
-            name.isNotEmpty() && shown.none { it.isLetterOrDigit() } -> tx("این اسم نمی‌شود. چند حرف ساده بنویس.", "That name won't do. Write a few simple letters.")
+            name.isNotEmpty() && shown.none { it.isLetterOrDigit() } -> tx("این اسم نمی‌شود. چند حرف ساده بنویس.", "That name won’t do. Write a few simple letters.")
             else -> { own.name(id + sub, shown); changes++; null }
         }
     }

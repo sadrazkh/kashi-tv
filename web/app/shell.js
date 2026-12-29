@@ -21,15 +21,26 @@ OVER.own = (on) => { if (on) { drawTvs(); ownScreen('tvs'); } else if (!$('tvs')
 /** This page's address was read: opened again later, it must not go back to that TV. An iPhone's is seen to by show(). */
 const bareAddress = () => { if (!('standalone' in navigator)) history.replaceState(history.state, '', location.pathname); };
 
+/**
+ * What this phone calls a TV. The name way.js gave it, «تلویزیون» and then «تلویزیون ۲», is kept as it is and said in the phone's
+ * language here; one that somebody typed is only that.
+ */
+const NAMELESS = 'تلویزیون';                              // fa
+function tvCalled({ name }) {
+  if (name === NAMELESS) return tr`تلویزیون`;
+  const n = /^تلویزیون ([۰-۹]+)$/.exec(name)?.[1];
+  return n ? tr`تلویزیون ${digits(latin(n))}` : name;
+}
+
 /* ---------- pairing ---------- */
 /** Takes what a QR code or an address says. */
 function take(p) {
   if (p.page) { location.href = p.page; return; }
   const more = way.tvs.length && !way.tvs.some((b) => b.print === p.print);
   way.take(p); $('code').value = p.code || '';
-  $('pairText').textContent = p.invited ? 'برای کنترل این تلویزیون دعوت شده‌ای. اسم این گوشی را بنویس.' : 'تلویزیون پیدا شد. اسم این گوشی را بنویس.';
+  $('pairText').textContent = p.invited ? tr`برای کنترل این تلویزیون دعوت شده‌ای. اسم این گوشی را بنویس.` : tr`تلویزیون پیدا شد. اسم این گوشی را بنویس.`;
   $('pairSaid').hidden = true; $('pairBack').hidden = !way.tvs.length;
-  $('tvName').value = ''; $('tvName').placeholder = way.box.name; $('tvName').parentNode.hidden = !more;
+  $('tvName').value = ''; $('tvName').placeholder = tvCalled(way.box); $('tvName').parentNode.hidden = !more;
   goOver();
   if (token) bareAddress(); else if (!$('phoneName').value) $('phoneName').focus();
 }
@@ -38,9 +49,9 @@ $('code').closest('label').hidden = true;
 $('pairText').after(el('div', { id: 'pairSaid', className: 'need', hidden: true }));
 $('pairSaid').setAttribute('role', 'status');
 $('phoneName').value = localStorage.getItem('kashi-me') || '';      // the next TV knows this phone by the same name
-$('pairForm').querySelector('button').before(el('label', { hidden: true, textContent: 'اسم این تلویزیون، اگر خواستی' }, el('input', { id: 'tvName', maxLength: 24 })));
-$('pair').append(el('button', { className: 'small', textContent: 'اسکن دوباره', onclick: () => lookForTv() }),
-  el('button', { id: 'pairBack', className: 'small', textContent: 'برگشت', onclick: () => openTv() }));
+$('pairForm').querySelector('button').before(el('label', { hidden: true, textContent: tr`اسم این تلویزیون، اگر خواستی` }, el('input', { id: 'tvName', maxLength: 24 })));
+$('pair').append(el('button', { className: 'small', textContent: tr`اسکن دوباره`, onclick: () => lookForTv() }),
+  el('button', { id: 'pairBack', className: 'small', textContent: tr`برگشت`, onclick: () => openTv() }));
 $('pairForm').onsubmit = async (e) => {
   e.preventDefault();
   const button = $('pairForm').querySelector('button'), code = $('code').value, { print } = way.box, name = $('tvName').value.trim(), me = $('phoneName').value;
@@ -53,8 +64,8 @@ $('pairForm').onsubmit = async (e) => {
   } catch (err) {
     if (way.box?.print !== print) return;
     const no = err instanceof Refused;
-    $('pairSaid').replaceChildren(el('b', { textContent: no ? err.message : 'تلویزیون جواب نمی‌دهد' }), el('span', { textContent: !no ? whyLost()
-      : code.length > 6 ? 'از کسی که لینک را فرستاد یکی دیگر بخواه. اگر کنار تلویزیون هستی، مربع رویش را اسکن کن.' : 'روی تلویزیون «کنترل با گوشی» را بزن و مربع تازه را اسکن کن.' }));
+    $('pairSaid').replaceChildren(el('b', { textContent: no ? err.message : tr`تلویزیون جواب نمی‌دهد` }), el('span', { textContent: !no ? whyLost()
+      : code.length > 6 ? tr`از کسی که لینک را فرستاد یکی دیگر بخواه. اگر کنار تلویزیون هستی، مربع رویش را اسکن کن.` : tr`روی تلویزیون «کنترل با گوشی» را بزن و مربع تازه را اسکن کن.` }));
     $('pairSaid').hidden = false;
   } finally { button.disabled = false; }
 };
@@ -94,11 +105,11 @@ async function lookForTv() {
   try {
     await openEye($('eye'), () => { if ($('scan').hidden) return closeEye(); $('finder').hidden = false; $('scanStart').hidden = true; }, (text) => {
       const p = way.read(text);
-      if (!p) return said('این مربع مال کاشی نیست. روی تلویزیون «کنترل با گوشی» را بزن.');
+      if (!p) return said(tr`این مربع مال کاشی نیست. روی تلویزیون «کنترل با گوشی» را بزن.`);
       closeEye(); take(p);
     });
   } catch (e) {
-    said(e.name === 'NotAllowedError' ? 'این برنامه اجازه‌ی دوربین ندارد. در تنظیمات گوشی اجازه بده، یا با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.' : 'دوربین باز نشد. با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.');
+    said(e.name === 'NotAllowedError' ? tr`این برنامه اجازه‌ی دوربین ندارد. در تنظیمات گوشی اجازه بده، یا با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.` : tr`دوربین باز نشد. با خود برنامه‌ی دوربین گوشی مربع را اسکن کن.`);
   }
 }
 
@@ -119,42 +130,42 @@ $('pasteForm').onsubmit = (e) => {
   e.preventDefault();
   const p = way.read($('paste').value.trim()); $('paste').value = '';
   if (p) return take(p);
-  $('scanSaid').textContent = 'این لینک مال کاشی نیست.'; $('scanSaid').hidden = false;
+  $('scanSaid').textContent = tr`این لینک مال کاشی نیست.`; $('scanSaid').hidden = false;
 };
 
 /* ---------- the TVs of this phone ---------- */
 /** Opens one of them; without one named, the last. */
 function openTv(print) { $('code').value = ''; way.open(print); bareAddress(); goOver(); }
 function removeTv(b) {
-  if (!confirm(`«${b.name}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`)) return false;
+  if (!confirm(tr`«${tvCalled(b)}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`)) return false;
   way.remove(b.print); return true;
 }
 /** With one TV this only says its name; the list behind it is for who looks for it. */
 function drawWhich() {
   if (!way.box) return;
-  const { name } = way.box, several = way.tvs.length > 1;
+  const name = tvCalled(way.box), several = way.tvs.length > 1;
   $('app').classList.toggle('several', several);
-  const b = el('button', { textContent: several ? name : 'متصل به ' + name, onclick: () => go('own') });
-  b.setAttribute('aria-label', name + '، فهرست تلویزیون‌ها'); $('which').replaceChildren(b);
+  const b = el('button', { textContent: several ? name : way.box.name === NAMELESS ? tr`متصل به تلویزیون` : tr`متصل به ${name}`, onclick: () => go('own') });
+  b.setAttribute('aria-label', tr`${name}، فهرست تلویزیون‌ها`); $('which').replaceChildren(b);
 }
-const tvRow = (b) => { const r = el('button', { className: 'tv', onclick: () => openTv(b.print) }, el('span', { textContent: b.name })); r.toggleAttribute('aria-current', b.print === way.box?.print); return r; };
+const tvRow = (b) => { const r = el('button', { className: 'tv', onclick: () => openTv(b.print) }, el('span', { textContent: tvCalled(b) })); r.toggleAttribute('aria-current', b.print === way.box?.print); return r; };
 function drawTvs(edit = false) {
   $('tvs').querySelector('.tvs').replaceChildren(...way.tvs.map((b) => {
     if (!edit) return tvRow(b);
-    const name = el('input', { value: b.name, maxLength: 24, onchange: () => { name.value = name.value.trim() || b.name; way.rename(b.print, name.value); drawWhich(); } });
-    name.setAttribute('aria-label', 'اسم این تلویزیون');
-    return el('div', { className: 'line' }, name, el('button', { textContent: 'بردار', onclick: () => {
+    const own = tvCalled(b), name = el('input', { value: own, maxLength: 24, onchange: () => { name.value = name.value.trim() || own; way.rename(b.print, name.value === own ? b.name : name.value); drawWhich(); } });
+    name.setAttribute('aria-label', tr`اسم این تلویزیون`);
+    return el('div', { className: 'line' }, name, el('button', { textContent: tr`بردار`, onclick: () => {
       const open = b.print === way.box?.print; if (!removeTv(b)) return;
       if (open) goOver(); else drawWhich();
       if (way.box) { lay('own', true); drawTvs(true); ownScreen('tvs'); }
     } }));
   }));
   $('tvScan').hidden = $('tvBack').hidden = edit;
-  $('tvEdit').textContent = edit ? 'تمام شد' : 'تغییر اسم یا برداشتن'; $('tvEdit').onclick = () => drawTvs(!edit);
+  $('tvEdit').textContent = edit ? tr`تمام شد` : tr`تغییر اسم یا برداشتن`; $('tvEdit').onclick = () => drawTvs(!edit);
 }
 $('tvBack').onclick = goBack;
 // where the page has no room for the name at its top, and for who looks for it here
-$('hideMore').closest('section').before(el('section', {}, el('button', { id: 'moreTvs', className: 'small', textContent: 'تلویزیون‌های این گوشی', onclick: () => go('own') })));
+$('hideMore').closest('section').before(el('section', {}, el('button', { id: 'moreTvs', className: 'small', textContent: tr`تلویزیون‌های این گوشی`, onclick: () => go('own') })));
 $('lostTvs').onclick = () => go('own');
 
 /* ---------- no way to the TV ---------- */
@@ -165,27 +176,29 @@ way.lost = (lost) => {
   if (lost) { if ($('lost').hidden) drawLost(); $('lostWhy').textContent = whyLost(); }
   else if (!$('lost').hidden) { ownScreen(null); $('app').hidden = false; }
 };
+/** The box puts a new version on: it says so by a code, and one that does not yet by its words for it, in either language. */
+const installs = () => state?.installing ?? /^(دارد نصب می‌شود|Installing)/.test(state?.install || '');
 /** What may be in the way, as far as a phone can tell. */
 function whyLost() {
-  if (turning) return 'تلویزیون دارد با پشتیبان از نو بالا می‌آید. یکی دو دقیقه صبر کن.';
-  if (state?.install === 'دارد نصب می‌شود') return 'تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.';
-  if (!navigator.onLine) return 'این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.';
-  if (way.off) return 'باکس خاموش است یا اینترنت ندارد.';
-  if (way.box?.away) return 'نه در خانه پیدایش کردم، نه از راه دور. اینترنت این گوشی را نگاه کن.';
-  if (navigator.connection?.type === 'cellular') return 'این گوشی الان به وای‌فای وصل نیست. به وای‌فای خانه‌ی تلویزیون وصلش کن.';
-  return 'وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد. اگر هست و باکس هم روشن است، مربع روی تلویزیون را دوباره اسکن کن.';
+  if (turning) return tr`تلویزیون دارد با پشتیبان از نو بالا می‌آید. یکی دو دقیقه صبر کن.`;
+  if (installs()) return tr`تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.`;
+  if (!navigator.onLine) return tr`این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.`;
+  if (way.off) return tr`باکس خاموش است یا اینترنت ندارد.`;
+  if (way.box?.away) return tr`نه در خانه پیدایش کردم، نه از راه دور. اینترنت این گوشی را نگاه کن.`;
+  if (navigator.connection?.type === 'cellular') return tr`این گوشی الان به وای‌فای وصل نیست. به وای‌فای خانه‌ی تلویزیون وصلش کن.`;
+  return tr`وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد. اگر هست و باکس هم روشن است، مربع روی تلویزیون را دوباره اسکن کن.`;
 }
 /** The TV that is open is out of reach, or no longer takes this phone. */
 function drawLost() {
-  const b = way.box, name = b.name === 'تلویزیون' ? b.name : `«${b.name}»`, others = way.tvs.filter((x) => x.print !== b.print);
-  $('lostWhat').textContent = b.token ? `به ${name} وصل نیستم` : `این گوشی دیگر به ${name} وصل نیست`;
-  $('lostWhy').textContent = b.token ? whyLost() : 'روی تلویزیون «کنترل با گوشی» را بزن و مربعش را اسکن کن.' + (b.away ? ' اگر کنارش نیستی، از کسی که گوشی‌اش وصل است لینک دعوت بخواه.' : '');
+  const b = way.box, bare = b.name === NAMELESS, name = tvCalled(b), others = way.tvs.filter((x) => x.print !== b.print);
+  $('lostWhat').textContent = b.token ? (bare ? tr`به تلویزیون وصل نیستم` : tr`به «${name}» وصل نیستم`) : bare ? tr`این گوشی دیگر به تلویزیون وصل نیست` : tr`این گوشی دیگر به «${name}» وصل نیست`;
+  $('lostWhy').textContent = b.token ? whyLost() : b.away ? tr`روی تلویزیون «کنترل با گوشی» را بزن و مربعش را اسکن کن. اگر کنارش نیستی، از کسی که گوشی‌اش وصل است لینک دعوت بخواه.` : tr`روی تلویزیون «کنترل با گوشی» را بزن و مربعش را اسکن کن.`;
   $('again').hidden = $('lostTrying').hidden = !b.token; $('lostRemove').hidden = !!b.token;
   $('others').hidden = !others.length; $('others').querySelector('.tvs').replaceChildren(...others.map(tvRow));
   ownScreen('lost');
 }
 way.find = () => { if (way.box) drawLost(); else { $('scanStop').hidden = true; ownScreen('scan'); } };
-$('again').onclick = async () => { $('again').disabled = true; $('again').textContent = 'دارم می‌گردم…'; way.again(); await refresh(); $('again').disabled = false; $('again').textContent = 'دوباره امتحان کن'; };
+$('again').onclick = async () => { $('again').disabled = true; $('again').textContent = tr`دارم می‌گردم…`; way.again(); await refresh(); $('again').disabled = false; $('again').textContent = tr`دوباره امتحان کن`; };
 $('lostRemove').onclick = () => { if (removeTv(way.box)) goOver(); };
 
 /* ---------- staying on the phone ---------- */

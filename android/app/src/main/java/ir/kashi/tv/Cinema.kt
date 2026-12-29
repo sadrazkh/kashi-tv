@@ -119,7 +119,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     }
 
     override fun again(id: String): String? { films.go(films.find(id) ?: return GONE); return null }
-    override fun keep(id: String, keep: String): String? { val f = films.find(id) ?: return GONE; return if (films.keep(f, keep)) null else tx("نگفتی کی پاک شود", "You didn't say when to delete it") }
+    override fun keep(id: String, keep: String): String? { val f = films.find(id) ?: return GONE; return if (films.keep(f, keep)) null else tx("نگفتی کی پاک شود", "You didn’t say when to delete it") }
     override fun remove(id: String): String? {
         val f = films.find(id) ?: return GONE
         if (player.show.value?.id == id) Kashi.onMain { player.close() }
@@ -134,9 +134,9 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     private fun fileAt(place: String, path: String): File? = places.find(place)?.takeIf { places.allow() }?.let { Folder.find(it.root, path) }
 
     override fun files(place: String, path: String): JSONObject {
-        if (!places.allow()) return no(tx("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد", "Kashi isn't allowed to see the files yet"))
+        if (!places.allow()) return no(tx("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد", "Kashi isn’t allowed to see the files yet"))
         val p = places.find(place) ?: return no(tx("این فلش دیگر وصل نیست", "This USB drive is no longer plugged in"))
-        val all = Folder.list(p.root, path) ?: return no(tx("این پوشه باز نشد", "This folder didn't open"))
+        val all = Folder.list(p.root, path) ?: return no(tx("این پوشه باز نشد", "This folder didn’t open"))
         return JSONObject().put("path", path.trim('/')).put("write", p.write).put("entries", JSONArray(all.map { e ->
             JSONObject().put("name", e.file.name).put("title", e.title).put("path", e.path).put("dir", e.kind == Names.FOLDER).put("kind", e.kind).put("size", e.size)
         }))
@@ -155,19 +155,19 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
         val now = when {
             id.isNotEmpty() -> {
                 val f = films.find(id) ?: return GONE
-                if (f.arrived == 0L) return tx("هنوز کامل نرسیده", "It hasn't fully arrived yet")
-                val file = films.file(f)?.takeIf { it.isFile } ?: return tx("فلش این فیلم وصل نیست", "This film's USB drive isn't plugged in")
+                if (f.arrived == 0L) return tx("هنوز کامل نرسیده", "It hasn’t fully arrived yet")
+                val file = films.file(f)?.takeIf { it.isFile } ?: return tx("فلش این فیلم وصل نیست", "This film’s USB drive isn’t plugged in")
                 Player.Show(id, Names.both { f.title }, file, "", subsOf(file)) { at, length, on -> films.reached(f, at, length, on) } to f.at
             }
             url.isNotEmpty() -> Fetch.nameOf(null, java.net.URL(url), "").let { name -> Player.Show("", Names.both { Names.title(name) }, null, url, emptyList()) { _, _, _ -> } to 0L }
             else -> {
-                if (!places.allow()) return tx("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد", "Kashi isn't allowed to see the files yet")
+                if (!places.allow()) return tx("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد", "Kashi isn’t allowed to see the files yet")
                 val f = fileAt(place, path)?.takeIf { it.isFile } ?: return Folder.GONE.toString()
                 when (Names.kind(f.name)) {
                     Names.PICTURE -> return show { picture.value = f }
                     Names.APP -> return f.inputStream().use { parts.box.installer.file(it, f.length()) }
                     Names.VIDEO, Names.SOUND -> {}
-                    else -> return tx("این فایل را نمی‌شود پخش کرد", "This file can't be played")
+                    else -> return tx("این فایل را نمی‌شود پخش کرد", "This file can’t be played")
                 }
                 val p = Folder.pathOf(places.find(place)!!.root, f)
                 Player.Show("", Names.both { if (Names.kind(f.name) == Names.VIDEO) Names.title(f.name) else Names.stem(f.name) }, f, "", subsOf(f)) { at, length, _ -> mark(place, p, at, length) } to (mark(place, p)?.takeIf { it.first < it.second }?.first ?: 0L)
@@ -219,7 +219,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
                 "by" -> player.by(n)
                 "sub" -> player.sub(n.toInt())
                 "sound" -> player.sound(n.toInt())
-                else -> return@onMain tx("این کار را نمی‌شناسم", "I don't know how to do that")
+                else -> return@onMain tx("این کار را نمی‌شناسم", "I don’t know how to do that")
             }
             null
         }?.let { return it }

@@ -409,8 +409,8 @@ object Phone {
     internal const val LANGUAGE_FILE = "kashi-live-ui"
     internal const val LANGUAGE = "language"
 
-    private val SLOW = Words("کاشی لایو الان جواب نمی‌دهد. کمی بعد دوباره بزن.", "Kashi Live isn't answering right now. Try again in a moment.")
-    private val NOT_NOW = Words("کاشی لایو این کار را الان نمی‌کند", "Kashi Live can't do that right now")
+    private val SLOW = Words("کاشی لایو الان جواب نمی‌دهد. کمی بعد دوباره بزن.", "Kashi Live isn’t answering right now. Try again in a moment.")
+    private val NOT_NOW = Words("کاشی لایو این کار را الان نمی‌کند", "Kashi Live can’t do that right now")
     private val NOTHING_ON = Words("شبکه‌ای روی تلویزیون روشن نیست", "No channel is on")
     private val GONE = Words("این شبکه دیگر در فهرست نیست", "This channel is no longer in the list")
 }

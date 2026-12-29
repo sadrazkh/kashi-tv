@@ -12,16 +12,15 @@ const isTube = (pkg) => /^yt$|youtube|smarttube|teamsmart/i.test(pkg || '') && !
 const tubeApp = () => [...state.tiles.map((t) => t.target), ...apps.map((a) => a.pkg)].find(isTube);
 /** Somebody seeking for something: from then on it is said where the results come. */
 let seeking = false;
-const NO_CHANNELS = 'هنوز کانالی اینجا نیست. لینک یک کانال را پایین بگذار تا ویدیوهای تازه‌اش اینجا بیاید.';
-const NO_WAY = 'تلویزیون به یوتیوب نرسید';
+const NO_CHANNELS = tr`هنوز کانالی اینجا نیست. لینک یک کانال را پایین بگذار تا ویدیوهای تازه‌اش اینجا بیاید.`;
 
 /** How long ago, in one word and a number; nothing where it is not known, or not yet. */
 function since(at) {
   const m = Math.floor((Date.now() - at) / 6e4), d = Math.floor(m / 1440);
   if (!at || m < -5) return '';
-  if (m < 2) return 'همین حالا';
-  const [n, of] = m < 60 ? [m, 'دقیقه'] : m < 1440 ? [m / 60, 'ساعت'] : d < 7 ? [d, 'روز'] : d < 30 ? [d / 7, 'هفته'] : d < 365 ? [Math.min(11, d / 30), 'ماه'] : [d / 365, 'سال'];
-  return `${number(Math.floor(n))} ${of} پیش`;
+  if (m < 2) return tr`همین حالا`;
+  const [n, ago] = m < 60 ? [m, (x) => tr`${x} دقیقه پیش`] : m < 1440 ? [m / 60, (x) => tr`${x} ساعت پیش`] : d < 7 ? [d, (x) => tr`${x} روز پیش`] : d < 30 ? [d / 7, (x) => tr`${x} هفته پیش`] : d < 365 ? [Math.min(11, d / 30), (x) => tr`${x} ماه پیش`] : [d / 365, (x) => tr`${x} سال پیش`];
+  return ago(number(Math.floor(n)));
 }
 
 /* ---------- what the box has ---------- */
@@ -99,11 +98,11 @@ function drawDeck() {
   $('tubeDeck').classList.toggle('on', shown); $('tubeDeck').classList.toggle('loading', !!comes); $('tubeOpen').hidden = !tubeApp(); $('tubeStar').hidden = !hasLater();
   if (!shown) return;
   nameNow($('tubeTitle'), v?.title || on.title || on.app); sayIn($('tubeBy'), v?.by || on?.by || '');
-  sayIn($('tubeNow'), comes || on.state === 'loading' ? 'دارد روی تلویزیون می‌آید…' : on.state === 'paused' ? 'نگه داشته شده' : v?.live ? 'زنده، روی تلویزیون' : 'روی تلویزیون');
+  sayIn($('tubeNow'), comes || on.state === 'loading' ? tr`دارد روی تلویزیون می‌آید…` : on.state === 'paused' ? tr`نگه داشته شده` : v?.live ? tr`زنده، روی تلویزیون` : tr`روی تلویزیون`);
   const still = $('tubeStill'), id = v?.id || '-';
   if (still.dataset.id !== id) { still.dataset.id = id; const pic = el('i', {}, drawing('video')); still.replaceChildren(pic); if (v) { logos.push({ node: pic, path: pictureOf(v) }); nextLogo(); } }
   $('tubeTime').classList.toggle('none', !can('seek') || !on.length); if (can('seek')) rails.tube();
-  const b = $('tubeToggle'); if (here) drawToggle(b); else if (!b.dataset.what) { b.dataset.what = 'pause'; b.replaceChildren(drawing('pause'), 'نگه‌دار'); }
+  const b = $('tubeToggle'); if (here) drawToggle(b); else if (!b.dataset.what) { b.dataset.what = 'pause'; b.replaceChildren(drawing('pause'), tr`نگه‌دار`); }
   b.disabled = !can('toggle'); $('tubeBack').disabled = $('tubeFwd').disabled = !can('seek') && !can('by'); $('tubeAnew').disabled = !can('seek');
   $('tubePrev').disabled = !neighbour(-1) && !can('prev'); $('tubeNext').disabled = !neighbour(1) && !can('next');
   $('tubeWho').disabled = !v?.channel; $('tubeStar').disabled = !v; $('tubeStar').setAttribute('aria-pressed', String(!!v && isKept(v.id)));
@@ -131,7 +130,7 @@ async function putBy(v, on) {
   navigator.vibrate?.(12);
   const first = on && !tube.kept.length, set = (is) => { tube.kept = [...(is ? [{ ...v }] : []), ...tube.kept.filter((x) => x.id !== v.id)]; drawTube(); };
   set(on);
-  try { await changeTube('youtube/keep', { id: v.id, on }); if (first) toast('به «بعداً» رفت، بالای فهرست'); } catch (e) { toast(why(e)); if (tube) set(!on); }
+  try { await changeTube('youtube/keep', { id: v.id, on }); if (first) toast(tr`به «بعداً» رفت، بالای فهرست`); } catch (e) { toast(why(e)); if (tube) set(!on); }
 }
 
 const clips = () => [...$('youtube').querySelectorAll('ul')].flatMap((l) => [...(l.rows?.values() || [])]);
@@ -143,13 +142,13 @@ function clip(v) {
   const pic = el('i', {}, drawing('video')), long = el('em'), said = el('small', { className: 'when' }), by = named('small', v.by), path = pictureOf(v);
   const top = el('button', { className: 'clip', onclick: () => watch(v, listOf(node)) }, el('span', { className: 'still' }, pic, long), el('span', { className: 'words' }, named('b', v.title), by, said)), node = el('li', {}, top);
   node.dataset.id = v.id;
-  const star = hasLater() && el('button', { className: 'star', ariaLabel: 'برای بعد: ' + v.title, onclick: () => putBy(v, !isKept(v.id)) }, drawing('star')); if (star) node.append(star);
+  const star = hasLater() && el('button', { className: 'star', ariaLabel: tr`برای بعد: ${v.title}`, onclick: () => putBy(v, !isKept(v.id)) }, drawing('star')); if (star) node.append(star);
   const tell = () => {
     const its = comes?.id === v.id, here = !its && isTube(on?.pkg) && on.title === v.title;
     top.classList.toggle('coming', its); if (its || here) top.setAttribute('aria-current', 'true'); else top.removeAttribute('aria-current');
     star?.setAttribute?.('aria-pressed', String(isKept(v.id)));
-    sayIn(long, v.live ? 'زنده' : v.length ? timeIn(v.length) : ''); long.classList.toggle('live', !!v.live);
-    sayIn(by, v.by); sayIn(said, its ? 'دارد روی تلویزیون می‌آید…' : here ? 'روی تلویزیون' : v.live ? 'همین حالا زنده است' : since(v.at));
+    sayIn(long, v.live ? tr`زنده${''}` : v.length ? timeIn(v.length) : ''); long.classList.toggle('live', !!v.live);
+    sayIn(by, v.by); sayIn(said, its ? tr`دارد روی تلویزیون می‌آید…` : here ? tr`روی تلویزیون` : v.live ? tr`همین حالا زنده است` : since(v.at));
   };
   const look = () => whenSeen(node, () => { logos.push({ node: pic, path, none: () => pictures.delete(path) }); nextLogo(); });
   tell(); look();
@@ -173,7 +172,7 @@ function drawWaiting(list) {
 let nook = 'new', shelved = [], fresh = [];
 /** What each of the channels has, as it was asked for: { videos, busy, wrong }. */
 const channelsRead = new Map();
-const nooks = () => [['new', 'تازه‌ها'], ...(tube.kept?.length ? [['kept', 'بعداً']] : []), ...(tube.seen.length ? [['seen', 'دیده‌ها']] : []), ...tube.channels.map((c) => ['c:' + c.id, c.name])];
+const nooks = () => [['new', tr`تازه‌ها`], ...(tube.kept?.length ? [['kept', tr`بعداً`]] : []), ...(tube.seen.length ? [['seen', tr`دیده‌ها`]] : []), ...tube.channels.map((c) => ['c:' + c.id, c.name])];
 function pickNook(id) { nook = id; drawTube('smooth'); if (id.startsWith('c:')) readChannel(id.slice(2)); }
 async function readChannel(id) {
   const had = channelsRead.get(id); if (had?.busy) return;
@@ -192,31 +191,31 @@ function drawTube(behavior) {
   for (const b of line.children) b.setAttribute('aria-pressed', String(b.dataset.part === nook));
   if (behavior) alongTo(line, behavior);
 
-  $('tubeHow').hidden = !t || t.key || !seeking; sayIn($('tubeHow'), 'نتیجه‌ها روی خود تلویزیون می‌آید.' + (may ? ' اگر ته این صفحه کلید جست‌وجو بگذاری، همین‌جا می‌آید.' : ''));
+  $('tubeHow').hidden = !t || t.key || !seeking; sayIn($('tubeHow'), may ? tr`نتیجه‌ها روی خود تلویزیون می‌آید. اگر ته این صفحه کلید جست‌وجو بگذاری، همین‌جا می‌آید.` : tr`نتیجه‌ها روی خود تلویزیون می‌آید.`);
   if (!t?.busy || !fresh.length) fresh = t?.fresh || [];                      // while they are read the list stays as it is under the finger
   const read = c && channelsRead.get(c.id), old = nook === 'new', busy = c ? !read || read.busy : old && !!t?.busy;
   shelved = c ? read?.videos || fresh.filter((v) => v.channel === c.id) : nook === 'kept' ? t.kept : nook === 'seen' ? t.seen : fresh;
   const waits = !tubeWrong && !shelved.length && (!t || busy);
-  sayIn($('tubeShelfName'), c?.name || (shelved.length ? number(shelved.length) + ' ویدیو' : '')); sayIn($('tubeBusy'), busy && shelved.length ? 'تازه می‌شود…' : '');      // beside the heading: nothing moves under the finger
+  sayIn($('tubeShelfName'), c?.name || (shelved.length ? tr`${number(shelved.length)} ویدیو` : '')); sayIn($('tubeBusy'), busy && shelved.length ? tr`تازه می‌شود…` : '');      // beside the heading: nothing moves under the finger
   $('tubeDrop').hidden = !c || !may; $('tubeShelfHead').hidden = !$('tubeShelfName').textContent;
-  sayIn($('tubeSaid'), tubeWrong || (!t ? 'دارد از تلویزیون می‌پرسد…' : c ? (busy ? (shelved.length ? '' : 'دارد ویدیوهایش را می‌گیرد…') : read.wrong || (shelved.length ? '' : 'این کانال ویدیویی ندارد.'))
-    : !old ? '' : !some ? (may ? NO_CHANNELS : 'بالا بنویس چه می‌خواهی ببینی.')
-    : t.busy ? (t.fresh.length ? '' : 'دارد تازه‌ها را می‌گیرد…') : t.failed ? NO_WAY + (t.fresh.length ? '؛ این‌ها مال قبل است.' : '. اینترنت و فیلترشکنش را نگاه کن.') : t.fresh.length ? '' : 'کانال‌هایت چیز تازه‌ای نگذاشته‌اند.'));
+  sayIn($('tubeSaid'), tubeWrong || (!t ? tr`دارد از تلویزیون می‌پرسد…` : c ? (busy ? (shelved.length ? '' : tr`دارد ویدیوهایش را می‌گیرد…`) : read.wrong || (shelved.length ? '' : tr`این کانال ویدیویی ندارد.`))
+    : !old ? '' : !some ? (may ? NO_CHANNELS : tr`بالا بنویس چه می‌خواهی ببینی.`)
+    : t.busy ? (t.fresh.length ? '' : tr`دارد تازه‌ها را می‌گیرد…`) : t.failed ? (t.fresh.length ? tr`تلویزیون به یوتیوب نرسید؛ این‌ها مال قبل است.` : tr`تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.`) : t.fresh.length ? '' : tr`کانال‌هایت چیز تازه‌ای نگذاشته‌اند.`));
   $('tubeAgain').hidden = !tubeWrong && !(c ? read?.wrong : old && t?.failed && some && !t.busy);
   if (waits && (!t || some)) drawWaiting(list); else drawClips(list, shelved);
   $('tubeMine').hidden = $('tubeKey').hidden = !t || !may;
-  $('tubeKeyWipe').hidden = !t?.key; sayIn($('tubeKeyNow'), t?.key ? 'گذاشته شده' : 'هنوز نیست');
+  $('tubeKeyWipe').hidden = !t?.key; sayIn($('tubeKeyNow'), t?.key ? tr`گذاشته شده` : tr`هنوز نیست`);
   tellClips(); if (opened) drawChannelHead();
 }
 $('tubeAgain').onclick = () => { if (nook.startsWith('c:') && !tubeWrong) return readChannel(nook.slice(2)); tubeWrong = ''; drawTube(); askTube(); };
-$('tubeOpen').onclick = () => tell('open', { pkg: tubeApp() }, 'روی تلویزیون باز شد');
+$('tubeOpen').onclick = () => tell('open', { pkg: tubeApp() }, tr`روی تلویزیون باز شد`);
 
 /** Channels in one line, each by its first letters. */
 function drawFaces(line, channels) {
   const is = JSON.stringify(channels.map((c) => [c.id, c.name, !!c.mine]));
   if (line.dataset.is === is) return;
   line.dataset.is = is;
-  line.replaceChildren(...channels.map((c) => el('button', { onclick: () => openChannel(c) }, logo(c, null), named('span', c.name), ...(c.mine ? [el('small', { textContent: 'کانال من' })] : []))));
+  line.replaceChildren(...channels.map((c) => el('button', { onclick: () => openChannel(c) }, logo(c, null), named('span', c.name), ...(c.mine ? [el('small', { textContent: tr`کانال من` })] : []))));
 }
 
 /* ---------- what lies over it: what was found, and one channel ---------- */
@@ -236,7 +235,7 @@ function drawPane() {
 }
 OVER.tubeFound = OVER.tubeChannel = drawPane;
 
-const onTheTV = (q) => tell('link', { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) }, 'روی تلویزیون باز شد');
+const onTheTV = (q) => tell('link', { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) }, tr`روی تلویزیون باز شد`);
 /** Looks for these words: here where the box can, else on the TV itself, as an older box does. From the page's own box and from the one at home. */
 async function seek(q) {
   if (!hasYoutube()) return onTheTV(q);
@@ -257,7 +256,7 @@ $('tubeForm').onsubmit = (e) => { e.preventDefault(); const q = $('tubeFind').va
 function drawFound() {
   const { q, busy, wrong, tv, videos = [], channels = [] } = sought, list = $('tubeFound').querySelector('ul');
   $('tubeWords').replaceChildren(named('bdi', q));
-  sayIn($('foundSaid'), busy ? 'دارد در یوتیوب می‌گردد…' : wrong || (videos.length ? `${number(videos.length)} ویدیو پیدا شد` : channels.length ? 'ویدیویی پیدا نشد.' : 'چیزی پیدا نشد. کوتاه‌تر یا جور دیگری بنویس.'));
+  sayIn($('foundSaid'), busy ? tr`دارد در یوتیوب می‌گردد…` : wrong || (videos.length ? tr`${number(videos.length)} ویدیو پیدا شد` : channels.length ? tr`ویدیویی پیدا نشد.` : tr`چیزی پیدا نشد. کوتاه‌تر یا جور دیگری بنویس.`));
   $('foundAgain').hidden = !wrong || !!tv; $('foundOnTV').hidden = !tv;
   drawFaces($('foundFaces'), channels); if (busy) drawWaiting(list); else drawClips(list, videos);
 }
@@ -274,13 +273,13 @@ const isMine = (id) => !!tube?.channels.some((c) => c.id === id);
 function drawChannel() {
   const { busy, wrong, videos = [] } = opened, list = $('tubeChannel').querySelector('ul');
   drawChannelHead();
-  sayIn($('channelSaid'), busy ? 'دارد ویدیوهایش را می‌گیرد…' : wrong || (videos.length ? '' : 'این کانال ویدیویی ندارد.')); $('channelAgain').hidden = !wrong;
+  sayIn($('channelSaid'), busy ? tr`دارد ویدیوهایش را می‌گیرد…` : wrong || (videos.length ? '' : tr`این کانال ویدیویی ندارد.`)); $('channelAgain').hidden = !wrong;
   if (busy) drawWaiting(list); else drawClips(list, videos);
 }
 function drawChannelHead() {
   const c = opened, head = $('channelHead'), is = c.id + c.name;
   if (head.dataset.is !== is) { head.dataset.is = is; $('channelFace').replaceChildren(logo(c, null)); $('channelName').replaceChildren(named('bdi', c.name)); }
-  const mine = isMine(c.id), b = $('channelHold'); b.hidden = !settings() || !tube; b.classList.toggle('add', !mine); sayIn(b, mine ? 'از کانال‌های من بردار' : 'به کانال‌های من اضافه کن');
+  const mine = isMine(c.id), b = $('channelHold'); b.hidden = !settings() || !tube; b.classList.toggle('add', !mine); sayIn(b, mine ? tr`از کانال‌های من بردار` : tr`به کانال‌های من اضافه کن`);
 }
 $('channelAgain').onclick = () => openChannel(opened);
 
@@ -291,14 +290,14 @@ async function changeTube(path, body, seconds) {
   try { return await ask(path, body, seconds); } finally { tubeActs++; }
 }
 async function holdChannel(id, name, on, b) {
-  if (!on && !confirm(`«${name}» از کانال‌های من برود؟`)) return;
+  if (!on && !confirm(tr`«${name}» از کانال‌های من برود؟`)) return;
   b.disabled = true;
   try {
     const c = await changeTube('youtube/channels', { id, name, on }, 25);
     tube.channels = tube.channels.filter((x) => x.id !== id).concat(on ? c : []); if (!on) { tube.fresh = tube.fresh.filter((v) => v.channel !== id); channelsRead.delete(id); }
     for (const x of sought?.channels || []) if (x.id === id) x.mine = on;
     if (sought?.channels) drawFaces($('foundFaces'), sought.channels);
-    toast(on ? 'به کانال‌های من اضافه شد' : 'برداشته شد');
+    toast(on ? tr`به کانال‌های من اضافه شد` : tr`برداشته شد`);
   } catch (e) { toast(why(e)); }
   b.disabled = false; drawTube(); askTube();
 }
@@ -309,7 +308,7 @@ function small(form, input, said, send) {
   $(form).onsubmit = async (e) => {
     e.preventDefault();
     const v = $(input).value.trim(), b = $(form).querySelector('button'), asked = token; if (!v || b.disabled) return;
-    b.disabled = true; sayIn($(said), 'کمی صبر کن…');
+    b.disabled = true; sayIn($(said), tr`کمی صبر کن…`);
     try { const done = await send(v); if (asked === token) { $(input).value = ''; sayIn($(said), done); } } catch (e2) { if (asked === token) sayIn($(said), why(e2)); }
     b.disabled = false; drawTube(); askTube();
   };
@@ -317,11 +316,12 @@ function small(form, input, said, send) {
 small('tubeAdd', 'tubeLink', 'tubeLinkSaid', async (url) => {
   const c = await changeTube('youtube/channels', { url }, 30);
   if (!isMine(c.id)) tube.channels.push(c);
-  return `«\u2068${c.name}\u2069» اضافه شد.`;
+  return tr`«\u2068${c.name}\u2069» اضافه شد.`;
 });
-small('tubeKeyForm', 'tubeKeyIn', 'tubeKeySaid', async (key) => { await changeTube('youtube/key', { key }, 25); tube.key = true; return 'کار کرد. از این به بعد نتیجه‌ی جست‌وجو همین‌جا می‌آید.'; });
+small('tubeKeyForm', 'tubeKeyIn', 'tubeKeySaid', async (key) => { await changeTube('youtube/key', { key }, 25); tube.key = true; return tr`کار کرد. از این به بعد نتیجه‌ی جست‌وجو همین‌جا می‌آید.`; });
+if (ENGLISH) $('tubeKeyForm').querySelector('button').textContent = 'Save';      // the page's Persian word for it is that of a pause, too
 $('tubeKeyWipe').onclick = async () => {
-  if (!confirm('کلید جست‌وجو پاک شود؟')) return;
-  try { await changeTube('youtube/key', { key: '' }, 20); tube.key = false; sayIn($('tubeKeySaid'), 'پاک شد.'); } catch (e) { sayIn($('tubeKeySaid'), why(e)); }
+  if (!confirm(tr`کلید جست‌وجو پاک شود؟`)) return;
+  try { await changeTube('youtube/key', { key: '' }, 20); tube.key = false; sayIn($('tubeKeySaid'), tr`پاک شد.`); } catch (e) { sayIn($('tubeKeySaid'), why(e)); }
   drawTube();
 };

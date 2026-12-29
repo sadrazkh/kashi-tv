@@ -57,7 +57,7 @@ class LiveTv(private val ctx: Context, private val open: () -> String?) : Live {
     private fun error(o: JSONObject): String? = o.optString("error").ifEmpty { null }
 
     private fun ask(what: String, o: JSONObject = JSONObject(), seconds: Long = 10, again: Boolean = true): JSONObject =
-        call(what, o, seconds, lines, again)?.getString(Phone.JSON)?.let { JSONObject(it) } ?: JSONObject().put("error", tx("کاشی لایو الان جواب نمی‌دهد. کمی بعد دوباره بزن.", "Kashi Live isn't answering right now. Try again in a moment."))
+        call(what, o, seconds, lines, again)?.getString(Phone.JSON)?.let { JSONObject(it) } ?: JSONObject().put("error", tx("کاشی لایو الان جواب نمی‌دهد. کمی بعد دوباره بزن.", "Kashi Live isn’t answering right now. Try again in a moment."))
 
     /** Null: no answer in that time. [again]: once more where the process went down over it, which starts it anew. */
     private fun call(what: String, o: JSONObject, seconds: Long, lines: Semaphore, again: Boolean = true): Bundle? {

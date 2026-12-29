@@ -1,0 +1,184 @@
+'use strict';
+// The pretend box in English. A request with lang=en is answered by way of this table, as the real box does it with tx() (Words.kt).
+// Every answer comes by here on its way out (spoken() in server.js), so a new sentence needs only its line below. One that has none
+// is not passed on in Persian: it comes as «NO ENGLISH: …», which no test and nobody who looks at the page can miss.
+const PERSIAN = /[\u0600-\u06ff]/, latin = (s) => s.replace(/[۰-۹]/g, (d) => d.charCodeAt(0) & 15);
+
+/** What the box says: whatever stands in one of these fields. {}: a value, which stays as it is, or is one of these itself. */
+const SAYS = ['error', 'said', 'install'];
+const SAID = {
+  'درخواست خوانا نبود': 'The request could not be read',
+  'پیدا نشد': 'Not found',
+  // ---- films and files
+  'سایت دیگر جواب نمی‌دهد': 'The site no longer answers',
+  'این فیلم دیگر نیست': 'This film is gone',
+  'این فلش دیگر وصل نیست': 'This USB drive is no longer plugged in',
+  'روی این فلش نمی‌شود چیزی گذاشت': 'Nothing can be put on this USB drive',
+  'این لینک باز نمی‌شود': 'This link can\'t be opened',
+  'فیلم یوتیوب دانلود نمی‌شود. در خود یوتیوب بازش کن.': 'YouTube videos can\'t be downloaded. Open it in YouTube itself.',
+  'در این صفحه فیلمی پیدا نشد': 'There is no film on this page',
+  'این فایل خالی است': 'This file is empty',
+  'این فایل زیرنویس نیست': 'This file is not a subtitle',
+  'این فایل فیلم یا آهنگ نیست': 'This file is not a film or a song',
+  'جا نیست. اول چند فیلم را پاک کن.': 'No room. Delete a few films first.',
+  'زیرنویس باید یک‌جا بیاید': 'Subtitles have to come in one piece',
+  'این فیلم نایستاده': 'This film has not stopped',
+  'تصویر ندارد': 'It has no picture',
+  'این فیلم هنوز کامل نرسیده': 'This film hasn\'t fully arrived yet',
+  'این فایل دیگر نیست': 'This file is gone',
+  'کاشی این فایل را باز نمی‌کند': 'Kashi can\'t open this file',
+  'چیزی پخش نمی‌شود': 'Nothing is playing',
+  'کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد': 'Kashi isn\'t allowed to see the files yet',
+  'این پوشه دیگر نیست': 'This folder is gone',
+  'این باکس اجازه نمی‌دهد از روی فلش پاک شود': 'This box doesn\'t let anything be deleted from a USB drive',
+  'این اندروید نمی‌گذارد برنامه‌ها چیزی را روی فلش عوض کنند.': 'This Android doesn\'t let apps change anything on a USB drive.',
+  'این اسم نمی‌شود. با حرف یا عدد بنویس.': 'This name won\'t do. Use letters or numbers.',
+  '«\u2068{}\u2069» این‌جا هست. اسم دیگری بنویس.': '“\u2068{}\u2069” is already here. Choose another name.',
+  'فلش جدا شد': 'The USB drive was pulled out',
+  'فلش جدا شد. چیزی گم نشده؛ آنچه نرسیده سر جای خودش است.': 'The USB drive was pulled out. Nothing is lost; what didn\'t arrive is where it was.',
+  '«\u2068{}\u2069» همین حالا روی تلویزیون پخش می‌شود. اول آن را ببند.': '“\u2068{}\u2069” is playing on the TV right now. Close it first.',
+  'یک کار دیگر هنوز تمام نشده. صبر کن، یا نگهش دار.': 'Something else isn\'t finished yet. Wait, or stop it.',
+  'چیزی انتخاب نشده': 'Nothing is selected',
+  'پوشه را نمی‌شود توی خودش گذاشت': 'A folder can\'t go inside itself',
+  '«\u2068{}\u2069» همین حالا همین‌جاست': '“\u2068{}\u2069” is already here',
+  'جا نیست: این {} گیگ است و {} گیگ جای خالی هست. {}': 'No room: this is {} GB and {} GB is free. {}',
+  'سطل را در «فایل‌ها» خالی کن، یا چیزی را پاک کن.': 'Empty the bin in “Files”, or delete something.',
+  'اول چیزی را پاک کن.': 'Delete something first.',
+  'جا نیست. اول چیزی را پاک کن.': 'No room. Delete something first.',
+  'این دیگر در سطل نیست': 'This is no longer in the bin',
+  // ---- the live TV
+  'در حال اتصال…': 'Connecting…',
+  'پخش نشد. منبع دیگری را امتحان کنید.': 'It didn\'t play. Try another source.',
+  'این شبکه پیدا نشد': 'This channel was not found',
+  'نشان ندارد': 'It has no logo',
+  'این شبکه در آن فهرست نیست': 'This channel is not in that list',
+  'این شبکه الان پخش نمی‌شود': 'This channel isn\'t on right now',
+  'شبکه‌ای پخش نمی‌شود': 'No channel is on',
+  'هنوز شبکه‌ی دیگری ندیده‌ای': 'You haven\'t watched another channel yet',
+  // ---- YouTube
+  'تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.': 'The TV couldn\'t reach YouTube. Check its internet and VPN.',
+  'چیزی ننوشته‌ای': 'You haven\'t written anything',
+  'کلید جست‌وجو هنوز گذاشته نشده': 'There is no search key yet',
+  'جست‌وجوهای امروز تمام شد. فردا دوباره می‌شود.': 'Today\'s searches are used up. It works again tomorrow.',
+  'این کانال پیدا نشد': 'This channel was not found',
+  'این ویدیو پیدا نشد': 'This video was not found',
+  'این نه لینک یوتیوب است و نه نام یک کانال با @': 'This is neither a YouTube link nor a channel name with @',
+  'کانال از این لینک پیدا نشد. لینکی به شکل youtube.com/channel/… بده، یا اول کلید جست‌وجو را بگذار.': 'No channel was found from this link. Give a link like youtube.com/channel/…, or put in the search key first.',
+  'این کلید هنوز به یوتیوب راه ندارد. در کنسول گوگل «YouTube Data API v3» را روشن کن و چند دقیقه بعد دوباره بزن.': 'This key has no access to YouTube yet. Turn on “YouTube Data API v3” in the Google console and try again in a few minutes.',
+  'کلید جست‌وجو درست نیست. از کنسول گوگل کامل کپی‌اش کن و دوباره بگذار.': 'The search key isn\'t right. Copy all of it from the Google console and put it in again.',
+  // ---- what is on, and what is allowed
+  'الان چیز دیگری پخش می‌شود': 'Something else is playing now',
+  'این برنامه این کار را قبول نمی‌کند': 'This app doesn\'t take that',
+  'اول «USB debugging» را روی تلویزیون روشن کن': 'First turn on USB debugging on the TV',
+  'تلویزیون هنوز اجازه‌ی این دکمه را نداده': 'The TV has not allowed this button yet',
+  'این دکمه را نمی‌شناسم': 'I don\'t know this button',
+  'اول روی تلویزیون برو روی جای نوشتن': 'First go to a text field on the TV',
+  'پیام روی تلویزیون نیامد. شاید چیزی پخش می‌شود که نمی‌گذارد.': 'The message didn\'t come up on the TV. Something may be playing that doesn\'t let it.',
+  // ---- phones, links, tiles and reminders
+  'وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود': 'A new phone can only be connected at home, on the box\'s Wi-Fi',
+  'این راه آماده نیست': 'This way is not ready',
+  'این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.': 'This invitation no longer works. Ask for a new one.',
+  'کد درست نیست. کد روی تلویزیون را نگاه کن.': 'That code is not right. Look at the code on the TV.',
+  'این لینک دیگر کار نمی‌کند': 'This link no longer works',
+  'این گوشی هنوز وصل نشده': 'This phone is not connected yet',
+  'این کار با گوشی مدیر انجام می‌شود': 'Only the manager\'s phone can do this',
+  'این گوشی را نمی‌شود حذف کرد': 'This phone can\'t be removed',
+  'آیکون پیدا نشد': 'Icon not found',
+  'این برنامه روی تلویزیون نصب نیست': 'This app is not installed on the TV',
+  'شماره‌ی تم باید عددی صحیح بین ۱ و ۹ باشد': 'The theme must be a whole number from 1 to 9',
+  'حداکثر 5 کاشی، هر کدام با نام': 'At most 5 tiles, each with a name',
+  'عکس پیدا نشد': 'Photo not found',
+  'این فایل عکس نیست': 'This file is not a photo',
+  'هنوز عکسی فرستاده نشده': 'No photos have been sent yet',
+  'هر یادآور متن و ساعت می‌خواهد، حداکثر 12 تا': 'Each reminder needs a text and a time, and there can be at most 12',
+  'این یادآور دیگر نیست': 'This reminder is no longer there',
+  'این لینک ساخته نشد. نام و کارش را نگاه کن.': 'This link could not be made. Check its name and what it does.',
+  'کلید رله درست نیست': 'The relay key is not right',
+  'به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.': 'I couldn\'t reach this address. The box needs internet.',
+  // ---- the clock, the Wi-Fi and what is installed
+  'این منطقه‌ی زمانی را نمی‌شناسم': 'I don\'t know this time zone',
+  'تلویزیون همین حالا روی همین وای‌فای است. اول به یکی دیگر یا به کابل وصلش کن.': 'The TV is on this Wi-Fi right now. Connect it to another one or to a cable first.',
+  'این تلویزیون اجازه نمی‌دهد وای‌فای از اینجا تنظیم شود': 'This TV doesn\'t let its Wi-Fi be set from here',
+  'این وای‌فای پیدا نشد': 'This Wi-Fi was not found',
+  'رمز درست نیست': 'The password is not right',
+  'این نشانی فایل نیست': 'This address is not a file',
+  'فایل کامل نرسید': 'The file didn\'t fully arrive',
+  'روی تلویزیون «نصب» را بزن': 'Press “Install” on the TV',
+  'تازه‌ترین نسخه را داری': 'You have the newest version',
+  'یک نصب دیگر در راه است': 'Another install is on its way',
+  'دانلود می‌شود: {}٪': 'Downloading: {}%',
+  'دانلود نشد. اینترنت باکس را نگاه کن و دوباره بزن.': 'It didn\'t download. Check the box\'s internet and try again.',
+  // ---- the VPN
+  '{} از همه سریع‌تر بود. به آن وصل شدم.': '{} was the fastest. It is connected to it now.',
+  'به {} وصل شدم.': 'Connected to {}.',
+  '{} جواب نداد. سرور دیگری را انتخاب کن.': '{} didn\'t answer. Choose another server.',
+  '{} جواب نداد. به {} برگشتم.': '{} didn\'t answer. Back to {}.',
+  'هیچ‌کدام از سرورها جواب نداد. چیزی عوض نشد.': 'None of the servers answered. Nothing was changed.',
+  'همین {} از همه سریع‌تر است.': '{}, the one in use, is the fastest.',
+  'از این‌ها {} از همه سریع‌تر است. رویش بزن تا وصل شود.': '{} is the fastest of these. Tap it to connect.',
+  'اشتراک {} تازه نشد. همان سرورهای قبلی ماند.': 'The subscription {} was not refreshed. The servers from before are still there.',
+  'اشتراک {} تازه شد: {} سرور.': 'The subscription {} was refreshed: {} servers.',
+  'این سرور پیدا نشد': 'This server was not found',
+  'هنوز سروری نیست': 'There are no servers yet',
+  'این اسم نمی‌شود. چند حرف ساده بنویس.': 'This name won\'t do. Use a few plain letters.',
+  'این لینک کانفیگ نیست': 'This link is not a config',
+  'این اشتراک پیدا نشد': 'This subscription was not found',
+  'فیلترشکن همین حالا از این سرور استفاده می‌کند. اول سرور دیگری را انتخاب کن.': 'The VPN is using this server right now. Choose another one first.',
+  // ---- the backup
+  'این فایل پشتیبان کاشی نیست': 'This file is not a Kashi backup',
+  'کد شانزده رقم است': 'The code has sixteen digits',
+  'این کد به این فایل نمی‌خورد. دوباره نگاهش کن؛ اگر درست است، فایل سالم نیست.': 'This code doesn\'t fit this file. Look at it again; if it is right, the file is damaged.',
+  'این فایل سالم نیست. اگر پشتیبان دیگری داری، آن را انتخاب کن.': 'This file is damaged. If you have another backup, choose that one.',
+  'این پشتیبان از نسخه‌ی تازه‌تری است. اول کاشی این باکس را به‌روز کن، بعد دوباره بیاورش.': 'This backup is from a newer version. Update Kashi on this box first, then bring it again.',
+  'حافظه‌ی باکس پر است. چیزی را پاک کن و دوباره بزن.': 'The box\'s storage is full. Delete something and try again.',
+  'این فایل دیگر روی باکس نیست. دوباره انتخابش کن.': 'This file is no longer on the box. Choose it again.',
+  'باکس دارد از نو بالا می‌آید. کمی صبر کن.': 'The box is starting again. Wait a moment.',
+  'این فایل عوض شده. دوباره انتخابش کن.': 'This file has changed. Choose it again.'
+};
+
+/** What the box itself named, by the field it stands in. All else there was named by somebody, or by the channel, and stays. */
+const server = [/^(سرور|اشتراک) (\d+)$/, (_, what, n) => (what === 'سرور' ? 'Server ' : 'Subscription ') + n];
+const title = [/(^|· )فصل ([۰-۹]+) قسمت ([۰-۹]+)$/, (_, before, s, e) => `${before}Season ${latin(s)} Episode ${latin(e)}`];
+const tongue = [/^(فارسی)( \(دوبله\))?$/, (_, fa, dubbed) => 'Persian' + (dubbed ? ' (dubbed)' : '')];
+const NAMED = {
+  'groups.label': { 'همهٔ شبکه‌ها': 'All channels', 'علاقه‌مندی‌ها': 'Favorites', 'فهرست من': 'My list', 'تازه دیده‌اید': 'Recently watched', 'فارسی': 'Persian', 'انگلیسی': 'English', 'ترکی': 'Turkish', 'آذری': 'Azerbaijani', 'مستند': 'Documentary', 'فوتبال': 'Football', 'فیلم ایرانی': 'Iranian films', 'سریال ایرانی': 'Iranian series',
+    'عربی': 'Arabic', 'خبری': 'News', 'ورزشی': 'Sports', 'فیلم': 'Movies', 'سریال': 'Series', 'موسیقی': 'Music', 'کودک': 'Kids', 'آموزشی': 'Education', 'شبکه‌های جم': 'GEM TV', 'پرشیانا': 'Persiana' },
+  'places.name': [/^(حافظه‌ی باکس|فلش)/, (x) => (x === 'فلش' ? 'USB drive' : 'Box storage')],
+  'now.app': { 'فیلم‌ها': 'Films', 'کاشی لایو': 'Kashi Live' },
+  'films.title': title, 'playing.title': title, 'now.title': title, 'entries.title': title, 'playing.subs': tongue, 'playing.sounds': tongue,
+  'servers.name': server, 'subs.name': server, 'chosen.name': server, 'trying.name': server, 'last.name': server, 'vpn.label': server
+};
+/** The tiles that Kashi named, as long as they are called that (Tile.kt): by what they open. */
+const TILES = { films: ['فیلم‌ها', 'Films'], photos: ['عکس‌های خانواده', 'Family photos'], 'ir.kashi.live': ['کاشی لایو', 'Kashi Live'] };
+const isTile = (t, i) => Object.hasOwn(TILES, t?.target) && TILES[t.target][i] === t.label;
+
+const PATTERNS = Object.keys(SAID).filter((k) => k.includes('{}')).map((k) => [new RegExp('^' + k.split('{}').map((x) => x.replace(/[.*+?^$()[\]|\\]/g, '\\$&')).join('([\\s\\S]*?)') + '$'), SAID[k]]);
+function sentence(s) {
+  if (!PERSIAN.test(s)) return s;
+  if (Object.hasOwn(SAID, s)) return SAID[s];
+  for (const [is, en] of PATTERNS) {
+    const m = is.exec(s); let i = 1;
+    if (m) return en.replace(/\{\}/g, () => { const v = m[i++], name = /^«(.*)»$/.exec(v)?.[1]; return name === undefined ? SAID[v] ?? v : `“${name.replace(...server)}”`; });
+  }
+  console.error('sim/english.js has no English for: ' + s);
+  return 'NO ENGLISH: ' + s;
+}
+
+/** An answer as somebody who reads English gets it. [key]: the field [o] stands in, [of]: the one around that. */
+function inEnglish(o, key = '', of = '') {
+  if (typeof o === 'string') {
+    if (SAYS.includes(key)) return sentence(o);
+    const how = NAMED[of + '.' + key]; return !how ? o : Array.isArray(how) ? o.replace(...how) : how[o] ?? o;
+  }
+  if (Array.isArray(o)) return o.map((x) => inEnglish(x, key, of));
+  if (!o || typeof o !== 'object') return o;
+  const out = Object.fromEntries(Object.entries(o).map(([k, v]) => [k, inEnglish(v, k, key)]));
+  if (key === 'tiles' && isTile(o, 0)) out.label = TILES[o.target][1];
+  return out;
+}
+/** What such a phone sends: a tile it did not rename is no tile that somebody named, and a phone without a name is one in English too. */
+function fromEnglish(what, o) {
+  if (what === '/api/tiles' && Array.isArray(o.tiles)) return { ...o, tiles: o.tiles.map((t) => (isTile(t, 1) ? { ...t, label: TILES[t.target][0] } : t)) };
+  return what === '/api/pair' && !o.name ? { ...o, name: 'Phone' } : o;
+}
+module.exports = { inEnglish, fromEnglish, SAID };

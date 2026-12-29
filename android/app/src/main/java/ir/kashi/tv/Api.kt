@@ -210,7 +210,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         when (what) {
             "POST /api/pair" -> {
                 val code = o.optString("code")
-                if (OUTSIDE in query && !Pairing.isInvitation(code)) return error(403, tx("وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود", "A new phone can only be connected at home, on the box's Wi-Fi"))
+                if (OUTSIDE in query && !Pairing.isInvitation(code)) return error(403, tx("وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود", "A new phone can only be connected at home, on the box’s Wi-Fi"))
                 val t = pairing.pair(code, o.optString("name"))
                     ?: return error(403, if (Pairing.isInvitation(code)) tx("این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.", "This invitation no longer works. Ask for a new one.") else tx("کد درست نیست. کد روی تلویزیون را نگاه کن.", "That code is not right. Look at the code on the TV."))
                 return json(JSONObject().put("token", t))
@@ -227,7 +227,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("آیکون پیدا نشد", "Icon not found"))
             "POST /api/key" -> {
-                val k = Key.values().firstOrNull { it.name.equals(o.optString("key"), ignoreCase = true) } ?: return error(400, tx("این دکمه را نمی‌شناسم", "I don't know this button"))
+                val k = Key.values().firstOrNull { it.name.equals(o.optString("key"), ignoreCase = true) } ?: return error(400, tx("این دکمه را نمی‌شناسم", "I don’t know this button"))
                 done(box.key(k), tx("تلویزیون هنوز اجازه‌ی این دکمه را نداده", "The TV has not allowed this button yet"))
             }
             // through the relay its own way is longer than the wait, and its line is somebody's server
@@ -245,7 +245,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/open" -> unless(box.openApp(o.optString("pkg")))
             "POST /api/link" -> {
                 val url = o.optString("url").trim()
-                if (!Links.allowed(url)) error(400, tx("این لینک باز نمی‌شود", "This link can't be opened")) else unless(box.openLink(url))
+                if (!Links.allowed(url)) error(400, tx("این لینک باز نمی‌شود", "This link can’t be opened")) else unless(box.openLink(url))
             }
             "POST /api/photos/show" -> unless(box.showPhotos())
             "POST /api/message" -> {
@@ -291,7 +291,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 if (id.isEmpty() == sub.isEmpty()) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.servers.remove(id, sub))
             }
             "GET /api/youtube" -> json(box.youtube.all())
-            "GET /api/youtube/search" -> (query["q"] ?: "").trim().take(100).let { if (it.isEmpty()) error(400, tx("چیزی ننوشته‌ای", "You haven't written anything")) else unlessError(box.youtube.search(it)) }
+            "GET /api/youtube/search" -> (query["q"] ?: "").trim().take(100).let { if (it.isEmpty()) error(400, tx("چیزی ننوشته‌ای", "You haven’t written anything")) else unlessError(box.youtube.search(it)) }
             "GET /api/youtube/channel" -> unlessError(box.youtube.channel(query["id"] ?: ""))
             "GET /api/youtube/picture" -> box.youtube.picture(query["id"] ?: "")?.let { Reply(200, "image/jpeg", it) } ?: error(404, tx("تصویر ندارد", "It has no picture"))
             "POST /api/youtube/play" -> unless(box.youtube.play(o.optString("id")))
@@ -349,7 +349,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "GET /api/files" -> unlessError(box.films.files(query["place"] ?: "", query["path"] ?: ""))
             "POST /api/files/remove" -> if (o.optString("path").isBlank()) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.films.removeFile(o.optString("place"), o.optString("path")))
             "GET /api/files/list" -> unlessError(box.cabinet.list(query["place"] ?: "", query["path"] ?: ""))
-            "GET /api/files/find" -> (query["q"] ?: "").trim().take(100).let { if (it.isEmpty()) error(400, tx("چیزی ننوشته‌ای", "You haven't written anything")) else unlessError(box.cabinet.find(query["place"] ?: "", it)) }
+            "GET /api/files/find" -> (query["q"] ?: "").trim().take(100).let { if (it.isEmpty()) error(400, tx("چیزی ننوشته‌ای", "You haven’t written anything")) else unlessError(box.cabinet.find(query["place"] ?: "", it)) }
             "GET /api/files/take" -> query["at"]?.toLongOrNull()?.takeIf { it >= 0 }?.let { at -> piece(box.cabinet.take(query["place"] ?: "", query["path"] ?: "", at)) } ?: error(400, tx("درخواست خوانا نبود", "The request could not be read"))
             "GET /api/files/bin" -> unlessError(box.cabinet.bin())
             "POST /api/files/folder" -> unless(box.cabinet.folder(o.optString("place"), o.optString("path"), o.optString("name").trim()))
@@ -383,7 +383,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "GET /api/live/programmes" -> unlessError(box.live.programmes(query["id"] ?: ""))
             "GET /api/live/now" -> unlessError(box.live.now())
             "POST /api/live/play" -> if (o.optString("id").isEmpty()) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.live.play(o.optString("id"), o.optString("in"), o.optString("q")))
-            "POST /api/live/do" -> if (o.optString("what") !in LIVE) error(400, tx("این دکمه را نمی‌شناسم", "I don't know this button")) else unless(box.live.act(o.optString("what")))
+            "POST /api/live/do" -> if (o.optString("what") !in LIVE) error(400, tx("این دکمه را نمی‌شناسم", "I don’t know this button")) else unless(box.live.act(o.optString("what")))
             "POST /api/live/fav" -> if (o.optString("id").isEmpty()) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.live.favourite(o.optString("id"), o.optBoolean("on")))
             "GET /api/photos" -> json(JSONObject().put("photos", JSONArray(box.photos())))
             "GET /api/photo" -> box.photo(query["name"] ?: "", query["small"] == "1")?.let { Reply(200, "image/jpeg", it) } ?: error(404, tx("عکس پیدا نشد", "Photo not found"))
@@ -407,7 +407,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "GET /api/devices" -> json(JSONObject().put("devices", JSONArray(pairing.devices().map {
                 JSONObject().put("id", it.id).put("name", it.name).put("me", it.id == me.id)
             })))
-            "POST /api/devices/remove" -> done(pairing.remove(o.optString("id"), me), tx("این گوشی را نمی‌شود حذف کرد", "This phone can't be removed"))
+            "POST /api/devices/remove" -> done(pairing.remove(o.optString("id"), me), tx("این گوشی را نمی‌شود حذف کرد", "This phone can’t be removed"))
             else -> error(404, tx("پیدا نشد", "Not found"))
         }
     }

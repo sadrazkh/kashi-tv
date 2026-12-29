@@ -36,7 +36,7 @@ window.way = new class {
     if (!localStorage.getItem('kashi-tvs')) {
       // up to 0.3 the app knew one TV
       const [box, token, came, state] = ['box', 'token', 'came', 'state'].map((k) => localStorage.getItem('kashi-' + k)), b = JSON.parse(box);
-      this.#keep({ open: b?.print, came: came ? [came] : [], tvs: b && token ? [{ print: b.print, name: 'تلویزیون', ips: [b.ip], away: b.away || '', token, state: JSON.parse(state) }] : [] });
+      this.#keep({ open: b?.print, came: came ? [came] : [], tvs: b && token ? [{ print: b.print, name: 'تلویزیون', ips: [b.ip], away: b.away || '', token, state: JSON.parse(state) }] : [] });      // fa
       for (const k of ['box', 'token', 'came', 'state']) localStorage.removeItem('kashi-' + k);
     }
     const { open, tvs } = this.#kept();
@@ -122,11 +122,11 @@ window.way = new class {
   /** The open TV as it is to be looked for now by this [way], and whether that is as the one it is to become. */
   #as(way) { const b = this.box, n = b.next && this.#looked[way]++ % 2; return [n ? { ...b, ...b.next } : b, !!n]; }
 
-  /** What a new TV is called, until it is given a name. */
+  /** What a new TV is called, until it is given a name. Kept in Persian on every phone, and said in the phone's own language by called() of shell.js: that must not be the name of another one either. */
   #name() {
-    const names = this.tvs.map((b) => b.name); if (!names.length) return 'تلویزیون';
-    let n = names.length + 1; const name = () => 'تلویزیون ' + n.toLocaleString('fa-IR');
-    while (names.includes(name())) n++;
+    const names = this.tvs.map((b) => b.name); if (!names.length) return 'تلویزیون';                // fa
+    let n = names.length + 1; const name = () => 'تلویزیون ' + n.toLocaleString('fa-IR');      // fa
+    while (names.includes(name()) || names.includes('TV ' + n)) n++;
     return name();
   }
 
@@ -199,7 +199,7 @@ window.way = new class {
 
   /** As fetch('api/' + path). */
   async request(path, opts = {}) {
-    const box = this.box, relay = box?.away, here = this.#here.signal;
+    const box = this.box, relay = box?.away, here = this.#here.signal, state = path.split('?')[0] === 'state';       // a phone in English asks for state?lang=en
     if (!box) throw new Error('no TV yet');
     let line = this.line?.up ? this.line : null;
     if (!line && !(relay && this.away && Date.now() < this.#tryAt)) {
@@ -217,14 +217,14 @@ window.way = new class {
       line = this.line?.up ? this.line : null; here.throwIfAborted(); opts.signal?.throwIfAborted();
     }
     if (!line) { const [as, next] = this.#as('relay'); if (!as.away) throw new Error('no relay'); return this.#byRelay(as.away, path, opts, here, next); }
-    if (line.far && path === 'state' && Date.now() >= this.#homeAt) { this.#homeAt = Date.now() + 60000; this.#dial().catch(() => {}); }
+    if (line.far && state && Date.now() >= this.#homeAt) { this.#homeAt = Date.now() + 60000; this.#dial().catch(() => {}); }
     // this one is asked every moment and answered at once: no answer is a dead line
-    const timer = path === 'state' && setTimeout(() => line.close(), line.far ? 8000 : 3000);
+    const timer = state && setTimeout(() => line.close(), line.far ? 8000 : 3000);
     try { return await line.call('api/' + path, opts); } finally { clearTimeout(timer); }
   }
 
   async #byRelay(relay, path, opts, here, next) {
-    const ctl = new AbortController(), stop = () => ctl.abort(), ends = [here, opts.signal], tells = path === 'state' || path === 'pair';
+    const ctl = new AbortController(), stop = () => ctl.abort(), ends = [here, opts.signal], tells = ['state', 'pair'].includes(path.split('?')[0]);
     this.away = true;
     for (const s of ends) s?.addEventListener('abort', stop);
     try {

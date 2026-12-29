@@ -30,7 +30,7 @@ internal const val APP_NAME = "کاشی"  // fa
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(1_000); ready = true }
     Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-        Say(if (home) tx("کاشی صفحه‌ی اصلی این باکس باشد؟", "Make Kashi this box's home screen?") else tx("کاشی بعد از روشن شدن خودش بیاید؟", "Should Kashi come up by itself when the box is turned on?"), 38, bold = true, center = true)
+        Say(if (home) tx("کاشی صفحه‌ی اصلی این باکس باشد؟", "Make Kashi this box’s home screen?") else tx("کاشی بعد از روشن شدن خودش بیاید؟", "Should Kashi come up by itself when the box is turned on?"), 38, bold = true, center = true)
         Say(trouble?.toString() ?: if (home) tx("بعد از هر روشن شدن همین صفحه می‌آید و دکمه‌ی خانه هم به همین‌جا می‌رسد. تلویزیون یک بار می‌پرسد: «$APP_NAME» را انتخاب کن و تأیید کن.",
                 "This screen then comes up each time the box is turned on, and the Home button leads here too. The TV asks once: choose “$APP_NAME” (Kashi) and confirm.")
             else tx("این باکس اول صفحه‌ی خودش را نشان می‌دهد. کاشی برای آمدن روی آن یک اجازه می‌خواهد: در صفحه‌ی بعد «$APP_NAME» را روشن کن و با دکمه‌ی برگشت بیا همین‌جا.",

@@ -118,8 +118,8 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
 
     /** Nothing a phone gives would help. */
     private fun inTheWay(a: JSONObject): Words? = when {
-        a.getString("can").isEmpty() -> Words("این باکس نمی‌گذارد کاشی وای‌فایش را تنظیم کند. در تنظیمات خود تلویزیون وصلش کن.", "This box doesn't let Kashi set its Wi-Fi. Connect it in the TV's own settings.")
-        !a.getBoolean("on") -> Words("وای‌فای این باکس خاموش است. از تنظیمات خود تلویزیون روشنش کن.", "The box's Wi-Fi is off. Turn it on in the TV's own settings.")
+        a.getString("can").isEmpty() -> Words("این باکس نمی‌گذارد کاشی وای‌فایش را تنظیم کند. در تنظیمات خود تلویزیون وصلش کن.", "This box doesn’t let Kashi set its Wi-Fi. Connect it in the TV’s own settings.")
+        !a.getBoolean("on") -> Words("وای‌فای این باکس خاموش است. از تنظیمات خود تلویزیون روشنش کن.", "The box’s Wi-Fi is off. Turn it on in the TV’s own settings.")
         else -> null
     }
 
@@ -135,7 +135,7 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
             if (name != null) {
                 val no = wifi.join(name, asked.pass, 60, keep = false) ?: return true
                 // it is there to be seen, so its password is another one
-                if (a.getString("can") == "list") show(me, Now(Step.WAITING, Words("هات‌اسپات گوشی را دیدم، ولی وصل نشد. رمزش باید همین باشد. (${no.fa})", "I saw the phone's hotspot, but it did not connect. Its password must be this one. (${no.en})"), asked))
+                if (a.getString("can") == "list") show(me, Now(Step.WAITING, Words("هات‌اسپات گوشی را دیدم، ولی وصل نشد. رمزش باید همین باشد. (${no.fa})", "I saw the phone’s hotspot, but it did not connect. Its password must be this one. (${no.en})"), asked))
             }
             if (on()) Thread.sleep(2_000)
             a = wifi.json()
@@ -252,7 +252,7 @@ class Hotspot(private val ctx: Context, private val wifi: Wifi, private val shel
         private const val TAG = "Hotspot"
         const val PORT = 8767
         private const val TEN_MINUTES = 600_000L
-        private val NO_NET = Words("این باکس نتوانست وای‌فای موقت بسازد. با هات‌اسپات گوشی امتحان کن.", "This box couldn't make a temporary Wi-Fi. Try with the phone's hotspot.")
+        private val NO_NET = Words("این باکس نتوانست وای‌فای موقت بسازد. با هات‌اسپات گوشی امتحان کن.", "This box couldn’t make a temporary Wi-Fi. Try with the phone’s hotspot.")
 
         /** As the cameras of iPhones and Androids read a net. */
         internal fun qrText(n: Net): String = "WIFI:T:WPA;S:${escaped(n.ssid)};P:${escaped(n.pass)};;"
@@ -290,9 +290,9 @@ internal class Door {
         val ssid = o.optString("ssid"); val pass = o.optString("pass")
         val net = nets.objects().firstOrNull { it.optString("ssid") == ssid }
         return when {
-            !WifiNets.fits(ssid, pass) -> no(tx("این اسم یا رمز برای وای‌فای درست نیست", "This name or password can't be a Wi-Fi's"))
+            !WifiNets.fits(ssid, pass) -> no(tx("این اسم یا رمز برای وای‌فای درست نیست", "This name or password can’t be a Wi-Fi’s"))
             pass.isNotEmpty() && pass.length !in 8..63 -> no(tx("رمز وای‌فای باید ۸ تا ۶۳ حرف باشد", "A Wi-Fi password has 8 to 63 characters"))
-            pass.isEmpty() && net != null && net.optBoolean("lock") && !net.optBoolean("known") -> no(tx("رمز این وای‌فای را هم بنویس", "Enter this Wi-Fi's password too"))
+            pass.isEmpty() && net != null && net.optBoolean("lock") && !net.optBoolean("known") -> no(tx("رمز این وای‌فای را هم بنویس", "Enter this Wi-Fi’s password too"))
             got != null -> no(tx("تلویزیون دارد وصل می‌شود. روی خودش را نگاه کن.", "The TV is connecting. Look at its screen."))
             else -> { got = Net(ssid, pass); JSONObject().put("ok", true).put("round", round) }
         }

@@ -95,7 +95,7 @@ private object Draw {
 /** One at a time and in a thread of its own: a hundred films waiting for their pictures must hold up nothing else. */
 private val PICTURES = Executors.newSingleThreadExecutor { Thread(it, "pictures").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }.asCoroutineDispatcher()
 
-private val KEEP = mapOf(Films.SEEN to Words("بعد از دیدن", "after watching"), "2d" to Words("۲ روز بعد", "after 2 days"), "7d" to Words("یک هفته بعد", "after a week"), Films.NEVER to Words("خودم پاک می‌کنم", "I'll do it myself"))
+private val KEEP = mapOf(Films.SEEN to Words("بعد از دیدن", "after watching"), "2d" to Words("۲ روز بعد", "after 2 days"), "7d" to Words("یک هفته بعد", "after a week"), Films.NEVER to Words("خودم پاک می‌کنم", "I’ll do it myself"))
 
 /** When it goes, as a sentence. */
 private fun goes(f: Films.Film, now: Long): String {
@@ -198,7 +198,7 @@ private const val PAGE = 60
 private fun card(f: Films.Film, cinema: Cinema, now: Long): Card = Card(f.id, Names.kind(f.name), f.title,
     when (f.state) {
         Films.READY -> goes(f, now)
-        Films.STOPPED -> tx("نشد", "Didn't work")
+        Films.STOPPED -> tx("نشد", "Didn’t work")
         else -> if (f.size > 0) (if (f.state == Films.COMING) tx("می‌رسد: ", "Arriving: ") else tx("در راه: ", "On its way: ")) + Names.digits(f.got * 100 / f.size) + tx("٪", "%") else tx("در راه", "On its way")
     },
     if (f.arrived == 0L) (if (f.size > 0) f.got.toFloat() / f.size else null) else if (f.seen > 0) 1f else if (f.length > 0) f.at.toFloat() / f.length else null,

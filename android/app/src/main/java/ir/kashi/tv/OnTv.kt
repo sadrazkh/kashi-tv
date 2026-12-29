@@ -178,7 +178,7 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
                 "toggle", "next", "prev" -> live.act(what)
                 "play" -> if (rests) live.act("toggle") else null
                 "pause" -> if (rests) null else live.act("toggle")
-                else -> tx("پخش زنده جلو و عقب نمی‌رود", "Live TV can't be moved forward or back")
+                else -> tx("پخش زنده جلو و عقب نمی‌رود", "Live TV can’t be moved forward or back")
             }.also { runCatching { liveNow.fresh() } }              // the phone looks right after it
         }
     }
@@ -243,5 +243,5 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         if (play) c.transportControls.play() else c.transportControls.pause()
     }
 
-    private companion object { val NO get() = tx("این برنامه این کار را از گوشی قبول نمی‌کند", "This app doesn't take that from a phone") }
+    private companion object { val NO get() = tx("این برنامه این کار را از گوشی قبول نمی‌کند", "This app doesn’t take that from a phone") }
 }

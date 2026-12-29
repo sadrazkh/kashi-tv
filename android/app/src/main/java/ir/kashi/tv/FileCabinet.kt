@@ -56,7 +56,7 @@ class FileCabinet(private val ctx: Context, private val parts: Kashi.Parts) : Ca
     /** One that Android or the power ended, until something else is begun: it knows no more than its name. */
     @Volatile private var lost: JSONObject? = prefs.getString("filing", null)?.let { s -> runCatching { JSONObject(s) }.getOrNull() }
 
-    private fun ended(o: JSONObject) = JSONObject(o.toString()).put("said", tx("کاشی یا باکس وسط کار خاموش شد. چیزی گم نشده؛ آنچه نرسیده سر جای خودش است.", "Kashi or the box went off in the middle. Nothing is lost; what didn't arrive is where it was."))
+    private fun ended(o: JSONObject) = JSONObject(o.toString()).put("said", tx("کاشی یا باکس وسط کار خاموش شد. چیزی گم نشده؛ آنچه نرسیده سر جای خودش است.", "Kashi or the box went off in the middle. Nothing is lost; what didn’t arrive is where it was."))
 
     override fun move(place: String, paths: List<String>, to: String, into: String, copy: Boolean): String? {
         val m = try { start(place(place), paths, writable(to), into, copy) } catch (e: No) { return e.message }
@@ -68,14 +68,14 @@ class FileCabinet(private val ctx: Context, private val parts: Kashi.Parts) : Ca
     }
 
     @Synchronized private fun start(p: Places.Place, paths: List<String>, to: Places.Place, into: String, copy: Boolean): Move {
-        if (job?.over == false) throw No(Words("یک کار دیگر هنوز تمام نشده. صبر کن، یا نگهش دار.", "Something else isn't finished yet. Wait, or stop it."))
+        if (job?.over == false) throw No(Words("یک کار دیگر هنوز تمام نشده. صبر کن، یا نگهش دار.", "Something else isn’t finished yet. Wait, or stop it."))
         if (!copy && !p.write) throw No { tx("$READ_ONLY از آن فقط می‌شود کپی کرد.", "$READ_ONLY You can only copy from it.") }
         val dir = Filing.folderAt(to.root, into)
         val all = paths.map { Filing.at(p.root, it) }.distinct()
         // what lies in another one that was chosen goes with it
         val files = all.filter { f -> all.none { f.path.startsWith(it.path + "/") } }
         for (f in files) {
-            if (dir == f || dir.path.startsWith(f.path + "/")) throw No(Words("پوشه را نمی‌شود توی خودش گذاشت", "A folder can't go inside itself"))
+            if (dir == f || dir.path.startsWith(f.path + "/")) throw No(Words("پوشه را نمی‌شود توی خودش گذاشت", "A folder can’t go inside itself"))
             if (!copy && f.parentFile == dir) throw No { tx("${Filing.quoted(f.name)} همین حالا همین‌جاست", "${Filing.quoted(f.name)} is already here") }
             if (!copy) idle(f)
         }
@@ -195,7 +195,7 @@ class FileCabinet(private val ctx: Context, private val parts: Kashi.Parts) : Ca
     /** Nobody is in the middle of it: neither the one before the TV nor the move that is on. */
     private fun idle(f: File): File {
         if (cinema.player.show.value?.file?.let { it == f || it.path.startsWith(f.path + "/") } == true) throw No { tx("${Filing.quoted(f.name)} همین حالا روی تلویزیون پخش می‌شود. اول آن را ببند.", "${Filing.quoted(f.name)} is playing on the TV right now. Close it first.") }
-        if (job?.has(f) == true) throw No { tx("${Filing.quoted(f.name)} دارد جابه‌جا می‌شود. صبر کن تا تمام شود.", "${Filing.quoted(f.name)} is being moved. Wait until it's done.") }
+        if (job?.has(f) == true) throw No { tx("${Filing.quoted(f.name)} دارد جابه‌جا می‌شود. صبر کن تا تمام شود.", "${Filing.quoted(f.name)} is being moved. Wait until it’s done.") }
         return f
     }
     /** How far it was watched goes with it. */
@@ -208,10 +208,10 @@ class FileCabinet(private val ctx: Context, private val parts: Kashi.Parts) : Ca
         Log.w(TAG, "files", e)
         val m = e.message.orEmpty(); val bin = binned(on.last())
         return when {
-            on.any { gone(it) } || listOf("EIO", "ENODEV", "ENOTCONN", "ENXIO").any { it in m } -> Words("فلش جدا شد. چیزی گم نشده؛ آنچه نرسیده سر جای خودش است.", "The USB drive was pulled out. Nothing is lost; what didn't arrive is where it was.")
+            on.any { gone(it) } || listOf("EIO", "ENODEV", "ENOTCONN", "ENXIO").any { it in m } -> Words("فلش جدا شد. چیزی گم نشده؛ آنچه نرسیده سر جای خودش است.", "The USB drive was pulled out. Nothing is lost; what didn’t arrive is where it was.")
             "EFBIG" in m || "too large" in m -> Films.TOO_LARGE
             "ENOSPC" in m || "No space" in m -> Films.full(bin)
-            else -> Words("نشد. اصلش سر جای خودش است. دوباره بزن.", "That didn't work. The original is where it was. Try again.")
+            else -> Words("نشد. اصلش سر جای خودش است. دوباره بزن.", "That didn’t work. The original is where it was. Try again.")
         }
     }
 
@@ -224,7 +224,7 @@ class FileCabinet(private val ctx: Context, private val parts: Kashi.Parts) : Ca
 
     private companion object {
         const val TAG = "Files"
-        val NOT_ALLOWED = Words("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد", "Kashi isn't allowed to see the files yet")
-        val READ_ONLY = Words("این اندروید نمی‌گذارد برنامه‌ها چیزی را روی فلش عوض کنند.", "This Android doesn't let apps change anything on a USB drive.")
+        val NOT_ALLOWED = Words("کاشی هنوز اجازه‌ی دیدن فایل‌ها را ندارد", "Kashi isn’t allowed to see the files yet")
+        val READ_ONLY = Words("این اندروید نمی‌گذارد برنامه‌ها چیزی را روی فلش عوض کنند.", "This Android doesn’t let apps change anything on a USB drive.")
     }
 }

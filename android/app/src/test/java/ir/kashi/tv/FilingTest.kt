@@ -26,7 +26,7 @@ class FilingTest : TwoPlaces() {
         for (p in listOf("Coco (2017)/Coco.2017.mkv", "Coco (2017)/.nomedia", "e10.mkv", "e2.mkv", ".kashi/bin/1/x", "Android/data/x", "note")) put(box, p)
         File(box, "Alarms").mkdirs()
         val all = Filing.list(box, "")
-        assertEquals("a film's folder and an empty one are folders", listOf("Alarms 0", "Coco (2017) 1", "e2.mkv null", "e10.mkv null", "note null"), all.map { "${it.path} ${it.n}" })
+        assertEquals("a film’s folder and an empty one are folders", listOf("Alarms 0", "Coco (2017) 1", "e2.mkv null", "e10.mkv null", "note null"), all.map { "${it.path} ${it.n}" })
         val e = all[2].json(); assertEquals("e2.mkv video 6 false", listOf("name", "kind", "size", "dir").joinToString(" ") { e.get(it).toString() }); assertTrue(e.getLong("at") > 0)
         assertEquals("folder", all[1].json().getString("kind"))
         for (p in listOf("..", "Android", ".kashi", "nothing", "note")) assertNotNull(p, no { Filing.list(box, p) })
@@ -122,7 +122,7 @@ class MoveTest : TwoPlaces() {
     private var free = 1_000_000L
     private val gone = ArrayList<String>()
     private fun move(vararg paths: String, into: String = "", copy: Boolean = false, to: File = flash, most: Long = Long.MAX_VALUE) = Move(paths.map { File(box, it) }, File(to, into), copy, to == box, File(to, ".kashi/parts/1"), "F1",
-        { if (it > free) Words("جا نیست", "No room") else null }, { it <= most }, { Words("نشد", "It didn't work") }, { a, b -> gone += "${a.name} > ${b.relativeTo(to).path}" })
+        { if (it > free) Words("جا نیست", "No room") else null }, { it <= most }, { Words("نشد", "It didn’t work") }, { a, b -> gone += "${a.name} > ${b.relativeTo(to).path}" })
     private fun Move.end() = apply { run() }.also { assertTrue(it.over); Filing.tidy(flash); Filing.tidy(box); assertTrue("nothing is left over", all(box).plus(all(flash)).none { p -> p.startsWith(".kashi") }) }.said
 
     @Test fun withinAPlace() {

@@ -170,7 +170,7 @@ class FilmsStoreTest {
         val seen = done(Films.SEEN); val two = done("2d"); val week = done("7d"); val stays = done(Films.NEVER)
         now += 47 * hour; assertTrue(all.sweep(null).isEmpty())
         now += 2 * hour; assertEquals(listOf(two), all.sweep(null)); assertFalse(File(home("box"), two.id).exists())
-        now += 200 * hour; assertTrue("not from under somebody's eyes", all.sweep(week.id).isEmpty()); assertEquals(listOf(week), all.sweep(null))
+        now += 200 * hour; assertTrue("not from under somebody’s eyes", all.sweep(week.id).isEmpty()); assertEquals(listOf(week), all.sweep(null))
         // half seen it stays, to its end it goes half an hour later
         all.reached(seen, 50 * 60_000, 100 * 60_000, false); now += 900 * hour; assertTrue(all.sweep(null).isEmpty())
         all.reached(seen, 97 * 60_000, 100 * 60_000, false); assertEquals(now + Films.GRACE, seen.until); assertTrue(all.sweep(null).isEmpty())
@@ -288,7 +288,7 @@ class FetchTest {
         assertTrue(films.list().isEmpty())
         // a link that has died since
         val (f, _) = films.add("a.mkv", 5, Films.LINK, site.at("/secret"), Films.SEEN, "box")
-        fetch.work(); assertEquals(Films.STOPPED, f!!.state); assertTrue(f.said, f.said.contains("۴۰۳")); assertEquals("The site won't give this file (403). The link may be old, or it needs a login.", Tongue.speaking(Tongue.EN) { f.said }); assertNull(films.next())
+        fetch.work(); assertEquals(Films.STOPPED, f!!.state); assertTrue(f.said, f.said.contains("۴۰۳")); assertEquals("The site won’t give this file (403). The link may be old, or it needs a login.", Tongue.speaking(Tongue.EN) { f.said }); assertNull(films.next())
     }
 
     @Test fun names() {

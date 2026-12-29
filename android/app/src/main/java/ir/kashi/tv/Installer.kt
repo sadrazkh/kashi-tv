@@ -55,7 +55,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
                 if (c.responseCode != 200) { said.value = Words("دانلود نشد: ${c.responseCode}", "The download failed: ${c.responseCode}"); stopped() }
                 else if ((c.contentType ?: "").startsWith("text/")) { said.value = Words("این نشانی خود فایل نیست، یک صفحه است", "This address is a page, not the file itself"); stopped() }
                 else c.inputStream.use { take(it, c.contentLengthLong, Words("دانلود می‌شود", "Downloading"), quiet) }.invoke()
-            } catch (e: Exception) { said.value = if (mine) Words("دانلود نشد. اینترنت باکس را نگاه کن و دوباره بزن.", "The download failed. Check the box's internet and try again.") else Words("دانلود نشد. اینترنت باکس یا نشانی را نگاه کن.", "The download failed. Check the box's internet or the address."); stopped() }
+            } catch (e: Exception) { said.value = if (mine) Words("دانلود نشد. اینترنت باکس را نگاه کن و دوباره بزن.", "The download failed. Check the box’s internet and try again.") else Words("دانلود نشد. اینترنت باکس یا نشانی را نگاه کن.", "The download failed. Check the box’s internet or the address."); stopped() }
             finally { busy.set(false) }
         }
         return null
@@ -65,7 +65,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
     fun update(): String? = try {
         val tag = newest()
         if (tag.isEmpty()) tx("هنوز نسخه‌ی نهایی منتشر نشده", "There is no final release yet") else if (!isNewer(tag, BuildConfig.VERSION_NAME)) tx("تازه‌ترین نسخه را داری", "You have the newest version") else url(apkOf(tag), mine = true)
-    } catch (e: Exception) { tx("به گیت‌هاب نرسیدم", "I couldn't reach GitHub") }
+    } catch (e: Exception) { tx("به گیت‌هاب نرسیدم", "I couldn’t reach GitHub") }
 
     /** Whether there is one, for the TV and the phones to ask about. False: not known yet. */
     fun look(): Boolean {
@@ -109,7 +109,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
         val sum = MessageDigest.getInstance("SHA-256")
         try { DigestOutputStream(apk.outputStream(), sum).use { copy(from, it, size, doing) } } catch (e: Exception) { apk.delete(); throw e }
         val hash = sum.digest().joinToString("") { "%02x".format(it) }
-        said.value = Words("دارد نصب می‌شود", "Installing")
+        said.value = NOW
         return {
             try {
                 // a box may shut its ADB with each start: then Android's own way, with its question
@@ -167,7 +167,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
                 }
             } catch (e: Exception) { s.abandon(); throw e }
         }
-        said.value = Words("دارد نصب می‌شود", "Installing")
+        said.value = NOW
         return {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
             val then = PendingIntent.getBroadcast(ctx, id, Intent(ctx, InstallReceiver::class.java).putExtra(QUIET, quiet), flags)
@@ -206,10 +206,12 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
     companion object {
         private const val QUIET = "quiet"
         private const val NOT_BEGUN = "not-begun"
+        /** The file is there and Android has it now: the page on the phones waits, for Kashi may be gone for a moment. */
+        val NOW = Words("دارد نصب می‌شود", "Installing")
         private val NEWER = Words("نسخه‌ی تازه‌ی کاشی آمده. «به‌روزرسانی کاشی» را بزن.", "A new version of Kashi is out. Press “Update Kashi”.")
         private val WRONG_BOX = Words("این فایل برای این باکس نیست", "This file is not for this box")
         private val CONFLICT = Words("نسخه‌ی نصب‌شده امضای دیگری دارد. اول باید حذف شود.", "The installed version has another signature. It must be removed first.")
-        private val NO_ROOM = Words("حافظه‌ی باکس جا ندارد", "The box's storage is full")
+        private val NO_ROOM = Words("حافظه‌ی باکس جا ندارد", "The box’s storage is full")
 
         /** A beta gives way to its own final release, whose code is the same. */
         fun isNewer(tag: String, mine: String): Boolean = codeOf(tag) > codeOf(mine) || (codeOf(tag) == codeOf(mine) && '-' in mine && '-' !in tag)

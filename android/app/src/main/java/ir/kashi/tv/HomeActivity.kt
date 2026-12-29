@@ -670,7 +670,7 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
         Column(Modifier.weight(1f)) {
             Say(if (alone) tx("تلویزیون به شبکه وصل نیست", "The TV is not on a network") else tx("با گوشی این را اسکن کن", "Scan this with a phone"), 38, bold = true)
             Spacer(Modifier.height(12.dp))
-            Say(if (alone) tx("کابل را وصل کن یا وای‌فای را تنظیم کن.", "Plug in the cable or set up Wi-Fi.") else tx("دوربین گوشی را باز کن و روی مربع بگیر. گوشی باید به همین وای‌فای وصل باشد.", "Open the phone's camera and point it at the square. The phone must be on this same Wi-Fi."), 24)
+            Say(if (alone) tx("کابل را وصل کن یا وای‌فای را تنظیم کن.", "Plug in the cable or set up Wi-Fi.") else tx("دوربین گوشی را باز کن و روی مربع بگیر. گوشی باید به همین وای‌فای وصل باشد.", "Open the phone’s camera and point it at the square. The phone must be on this same Wi-Fi."), 24)
             if (url != null) {
                 Spacer(Modifier.height(20.dp))
                 Say(tx("کد", "Code"), 20)
@@ -707,7 +707,7 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
         Say(trouble ?: tx("کاشی پاک نمی‌شود. با باز کردن دوباره‌اش، یا خاموش و روشن شدن باکس، برمی‌گردد.", "Kashi is not deleted. It comes back when you open it again, or when the box is turned off and on."), 22, center = true)
         Spacer(Modifier.height(6.dp))
         BigButton(tx("برگشت به کاشی", "Back to Kashi")) { Kashi.leaving.value = false }
-        BigButton(tx("صفحه‌ی خود باکس", "The box's own screen"), first = false) { go("leave") }
+        BigButton(tx("صفحه‌ی خود باکس", "The box’s own screen"), first = false) { go("leave") }
         BigButton(tx("تنظیمات تلویزیون", "TV settings"), first = false) { go("settings") }
         BigButton(tx("حذف کاشی", "Remove Kashi"), first = false) { go("remove") }
     }

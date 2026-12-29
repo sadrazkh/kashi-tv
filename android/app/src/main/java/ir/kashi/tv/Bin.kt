@@ -38,7 +38,7 @@ class Bin(private val root: File, private val clock: () -> Long, private val san
     fun back(i: Item) {
         // the note is a file on a flash: what it says is held to the same bounds as what a phone says
         val was = Folder.inside(root, i.from.substringBeforeLast('/', ""))?.takeIf { it.isDirectory || it.mkdirs() } ?: root
-        if (!i.file.renameTo(File(was, Filing.fresh(was, i.file.name, i.file.isDirectory)))) throw No(Words("برنگشت. شاید این حافظه پر است.", "It couldn't be restored. This storage may be full."))
+        if (!i.file.renameTo(File(was, Filing.fresh(was, i.file.name, i.file.isDirectory)))) throw No(Words("برنگشت. شاید این حافظه پر است.", "It couldn’t be restored. This storage may be full."))
         Filing.settle(was)
         File(dir, i.id).delete(); note(i.id).delete()
     }
@@ -68,6 +68,6 @@ class Bin(private val root: File, private val clock: () -> Long, private val san
 
     companion object {
         const val WEEK = 7 * 86_400_000L
-        private val NOT = Words("به سطل نرفت. شاید این حافظه پر است، یا نمی‌گذارد.", "It didn't go to the bin. This storage may be full, or may not allow it.")
+        private val NOT = Words("به سطل نرفت. شاید این حافظه پر است، یا نمی‌گذارد.", "It didn’t go to the bin. This storage may be full, or may not allow it.")
     }
 }

@@ -6,6 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { inEnglish, fromEnglish } = require('./english.js');
 
 const PORT = Number(process.env.PORT) || 8765;
 const WEB = path.join(__dirname, '..', 'web', 'remote');
@@ -25,8 +26,8 @@ const box = {
   old: false,                                              // a box from before 0.3: no clock, no Wi-Fi, an owner, the picture in JSON
   noServers: false,                                        // a box from before the VPN had its own page there
   noFiles: false,                                          // a box from before 0.12: its files are looked at on the films' page, and no more
-  noLang: false,                                           // a box from before 0.13
   noBackup: false,                                         // a box from before 0.12
+  noLang: false,                                           // a box from before 0.13: it has Persian only
   print: (process.env.HERE || '').split('-')[1] || '', secret: crypto.randomBytes(32).toString('hex'),         // what the phones know it by, and the relay
   noLive: false,                                           // a box whose live TV has no page on the phones yet
   noYoutube: false,                                        // a box that only opens YouTube on the TV
@@ -488,7 +489,7 @@ async function away(r) {
         const url = new URL(a.path, 'http://box'); for (const [k, v] of Object.entries(a.query)) url.searchParams.set(k, v);
         // six figures could be guessed from outside, an invitation could not
         const sent = Buffer.from(a.body, 'base64');
-        const out = a.path === '/api/line' ? await introduce(r, a.query.udp, JSON.parse(sent)) : onlyAtHome(a.path, sent) || await answer(a.method, url, a.token, sent);
+        const out = spoken(url, a.path === '/api/line' ? await introduce(r, a.query.udp, JSON.parse(sent)) : onlyAtHome(a.path, sent) || await answer(a.method, url, a.token, sent));
         await relay(r, 'answer', { id: a.id, status: out.status, type: out.type || 'application/json', body: Buffer.from(out.raw || JSON.stringify(out.out)).toString('base64') });
       })().catch(() => {});
     } catch { box.relayUp = false; await new Promise((ok) => setTimeout(ok, 2000)); }
@@ -504,11 +505,16 @@ async function introduce(r, udp, { line }) {
 }
 const OK = { status: 200, out: { ok: true } };
 
+/** As Api.kt: a phone is answered in the language it asks in, lang=en; one that names none is a Persian one, and a box from before 0.13 knows only that. */
+const english = (url) => url.searchParams.get('lang') === 'en' && !box.old && !box.noLang;
+/** The last step of every answer. */
+const spoken = (url, r) => (english(url) && r.out ? { ...r, out: inEnglish(r.out) } : r);
+
 /** One request, from the home network or from the relay. */
 async function answer(method, url, token, body) {
   let o = {};
   if (method === 'POST' && !['/api/photo', '/api/install/file', '/api/films/piece', '/api/files/piece', '/api/backup/piece'].includes(url.pathname)) try { o = JSON.parse(body.toString('utf8') || '{}'); } catch { return refuse(400, 'درخواست خوانا نبود'); }
-  return api(method, url, token, o, body);
+  return api(method, url, token, english(url) ? fromEnglish(url.pathname, o) : o, body);
 }
 
 async function api(method, url, token, o, body) {
@@ -535,7 +541,7 @@ async function api(method, url, token, o, body) {
   const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'update/later', 'about', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (box.old && !me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home'), ...(box.noLang ? {} : { lang: box.lang }), ...(box.noLive ? {} : { live: 1 }), ...(box.noServers ? {} : { servers: box.fewWords ? 1 : 2 }), ...(box.noFiles ? {} : { files: cabinet.state() }), ...(box.noBackup ? {} : { backup: 1 }), ...(box.noYoutube ? {} : { youtube: box.fewWords ? 1 : 2 }), ...(box.noNow ? {} : { now: onNow(), access: access().filter((x) => !x.ok).length }) }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE ? `${process.env.HERE.split('-')[0]}-${box.print}` : '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${idOf(box.secret)}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
+    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home'), ...(box.noLang ? {} : { lang: box.lang }), ...(box.noLive ? {} : { live: 1 }), ...(box.noServers ? {} : { servers: box.fewWords ? 1 : 2 }), ...(box.noFiles ? {} : { files: cabinet.state() }), ...(box.noBackup ? {} : { backup: 1 }), ...(box.noYoutube ? {} : { youtube: box.fewWords ? 1 : 2 }), ...(box.noNow ? {} : { now: onNow(), access: access().filter((x) => !x.ok).length }) }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE ? `${process.env.HERE.split('-')[0]}-${box.print}` : '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, installing: box.install === 'دارد نصب می‌شود', away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${idOf(box.secret)}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
     case 'GET /api/icon': { const i = icon(url.searchParams.get('pkg')); return i ? { status: 200, type: 'image/svg+xml', raw: i } : refuse(404, 'آیکون پیدا نشد'); }
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
@@ -733,7 +739,7 @@ const server = http.createServer((req, res) => {
       // a line that breaks: once before the piece was taken, once when only the answer was still missing
       if (backup.gone()) return req.socket.destroy();
       if (/^\/api\/(films|files|backup)\/(piece|take)$/.test(url.pathname) && box.cut > 0) { if (--box.cut % 2 === 0) await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body); return req.socket.destroy(); }
-      const r = (req.headers['x-far'] && onlyAtHome(url.pathname, body)) || await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body);
+      const r = spoken(url, (req.headers['x-far'] && onlyAtHome(url.pathname, body)) || await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body));
       return send(r.status, r.type || 'application/json', r.raw || JSON.stringify(r.out));
     }
     const name = url.pathname === '/l' ? 'link.html' : url.pathname.slice(1) || 'index.html';

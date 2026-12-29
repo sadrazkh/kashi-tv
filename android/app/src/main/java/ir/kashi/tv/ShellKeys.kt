@@ -63,7 +63,7 @@ class ShellKeys(private val dir: File, private val apk: String, private val pkg:
             refused = 0; pressed = 0
             allowed.createNewFile()
             null
-        } catch (e: ConnectException) { tx("ADB این باکس روشن نیست. در تنظیمات تلویزیون «USB debugging» را روشن کن.", "ADB is off on this box. Turn on USB debugging in the TV's settings.") }
+        } catch (e: ConnectException) { tx("ADB این باکس روشن نیست. در تنظیمات تلویزیون «USB debugging» را روشن کن.", "ADB is off on this box. Turn on USB debugging in the TV’s settings.") }
         catch (e: Exception) {
             Log.w(TAG, "adb", e)
             close()

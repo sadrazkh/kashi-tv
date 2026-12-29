@@ -69,11 +69,11 @@ object Filing {
     }
 
     /** What is to be moved, renamed or thrown away: never the top of the place. */
-    fun at(root: File, path: String): File = (Folder.find(root, path) ?: throw No(Folder.GONE)).also { if (it == root.canonicalFile) throw No(Words("خود این حافظه را نمی‌شود", "This can't be done to the storage itself")) }
+    fun at(root: File, path: String): File = (Folder.find(root, path) ?: throw No(Folder.GONE)).also { if (it == root.canonicalFile) throw No(Words("خود این حافظه را نمی‌شود", "This can’t be done to the storage itself")) }
     fun folderAt(root: File, path: String): File = Folder.find(root, path)?.takeIf { it.isDirectory } ?: throw No(Words("این پوشه دیگر نیست", "This folder is gone"))
 
     private fun free(dir: File, name: String, but: File? = null) {
-        if (name.isEmpty()) throw No(Words("این اسم نمی‌شود. با حرف یا عدد بنویس.", "This name won't do. Use letters or numbers."))
+        if (name.isEmpty()) throw No(Words("این اسم نمی‌شود. با حرف یا عدد بنویس.", "This name won’t do. Use letters or numbers."))
         if (!Folder.shows(File(name))) throw No(Words("این اسم مال خود تلویزیون است. اسم دیگری بنویس.", "The TV uses this name itself. Choose another one."))
         if (dir.list().orEmpty().any { it.equals(name, true) && it != but?.name }) throw No { tx("${quoted(name)} این‌جا هست. اسم دیگری بنویس.", "${quoted(name)} is already here. Choose another name.") }
     }
@@ -105,6 +105,6 @@ object Filing {
 
     fun quoted(name: String) = if (Tongue.english) "“\u2068$name\u2069”" else "«\u2068$name\u2069»"
 
-    val SHUT = Words("این پوشه باز نشد", "This folder didn't open")
+    val SHUT = Words("این پوشه باز نشد", "This folder didn’t open")
     val NOT_HERE = Words("این‌جا نمی‌شود چیزی را عوض کرد", "Nothing can be changed here")
 }

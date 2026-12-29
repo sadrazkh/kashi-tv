@@ -20,13 +20,13 @@ class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
     /** {id} once it is on its way, {choose} of a page, or {error}. */
     fun begin(url: String, keep: String, place: String): JSONObject {
         fun no(why: String) = JSONObject().put("error", why)
-        if (Links.isYoutube(url)) return no(tx("این لینک یوتیوب است و دانلود نمی‌شود. خودش را روی تلویزیون باز کن.", "This is a YouTube link and can't be downloaded. Open it on the TV instead."))
-        var trouble = tx("به این سایت نرسیدم. لینک یا اینترنت باکس را نگاه کن.", "I couldn't reach this site. Check the link or the box's internet.")
+        if (Links.isYoutube(url)) return no(tx("این لینک یوتیوب است و دانلود نمی‌شود. خودش را روی تلویزیون باز کن.", "This is a YouTube link and can’t be downloaded. Open it on the TV instead."))
+        var trouble = tx("به این سایت نرسیدم. لینک یا اینترنت باکس را نگاه کن.", "I couldn’t reach this site. Check the link or the box’s internet.")
         for (way in ways()) {
             val f = try { look(url, way) } catch (e: Refused) { trouble = e.why.toString(); continue } catch (e: Exception) { continue }
             if (f.links.isNotEmpty()) return JSONObject().put("choose", JSONArray(f.links.map { JSONObject().put("url", it.first).put("name", it.second) }))
             if (f.name.isEmpty()) { trouble = tx("در این صفحه لینک فیلم پیدا نشد. لینک خود فایل را بده.", "There is no film link on this page. Give the link of the file itself."); continue }
-            if (Names.ending(f.name) == "m3u8") return no(tx("این پخش زنده است و دانلود نمی‌شود. «همین حالا پخش کن» را بزن.", "This is a live stream and can't be downloaded. Tap “Play it now”."))
+            if (Names.ending(f.name) == "m3u8") return no(tx("این پخش زنده است و دانلود نمی‌شود. «همین حالا پخش کن» را بزن.", "This is a live stream and can’t be downloaded. Tap “Play it now”."))
             if (!Names.plays(f.name)) { trouble = tx("این فیلم یا آهنگ نیست: ${f.name}", "This is not a film or a song: ${f.name}"); continue }
             val (film, inTheWay) = films.add(f.name, f.size, Films.LINK, url, keep, place)
             return if (film != null) JSONObject().put("id", film.id) else no(inTheWay!!)
@@ -140,7 +140,7 @@ class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
         private val PAGES = setOf("text/html", "application/xhtml+xml")
 
         private fun refusal(code: Int): Words = Names.both { when (code) {
-            401, 403 -> tx("سایت این فایل را نمی‌دهد (${Names.digits(code)}). شاید لینک کهنه شده یا ورود می‌خواهد.", "The site won't give this file (${Names.digits(code)}). The link may be old, or it needs a login.")
+            401, 403 -> tx("سایت این فایل را نمی‌دهد (${Names.digits(code)}). شاید لینک کهنه شده یا ورود می‌خواهد.", "The site won’t give this file (${Names.digits(code)}). The link may be old, or it needs a login.")
             404, 410 -> tx("این لینک دیگر کار نمی‌کند (${Names.digits(code)}).", "This link no longer works (${Names.digits(code)}).")
             else -> tx("سایت جواب درستی نداد (${Names.digits(code)}).", "The site gave no proper answer (${Names.digits(code)}).")
         } }
