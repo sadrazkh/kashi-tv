@@ -9,6 +9,7 @@ Kashi was written in Persian and speaks English where that is chosen: the TV has
   (a flow, a field, a job's trouble) is `Words("فارسی", "English")`, read with `toString()` each time: `Words.kt`.
   A phone is answered in its own language, the TV in its own, by the same line of code.
 - Phone: ``tr`${n} شبکه` `` in the scripts, plain Persian in the pages; the English in `web/remote/en-*.js`: `words.js`.
+  These fill one table. Where the same Persian means something else in the page than in the scripts, its element has `data-en`.
 - Numbers, dates and sizes through the helpers (`Names.digits`, `Names.size`, `fa()`; `digits()`, `LOCALE`), never by hand.
   English has Latin digits and the Gregorian calendar, Persian its own digits and the solar one.
 - What a person wrote (a tile's name, a phone's name, a message, a file) is never translated. What Kashi itself named

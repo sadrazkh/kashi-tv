@@ -22,7 +22,7 @@ function tr(parts, ...values) {
 
 /**
  * What stands in the page itself: its texts, and what a screen reader or an empty field says. What is marked lang="fa" stays
- * as it is; data-en is the English of one whose Persian means something else in another place.
+ * as it is; data-en is the English of one whose Persian means something else in the scripts: there is one EN for all of them.
  */
 function inEnglish(root = document.documentElement) {
   if (!ENGLISH) return;

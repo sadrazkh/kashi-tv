@@ -601,3 +601,14 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 :root[dir=ltr] :is(.rows button, .tile)::after, :root[dir=ltr] #crumbs button + button::before { transform: scaleX(-1) rotate(45deg); }
 :root[dir=ltr] #sheetKeys { direction: ltr; }                 /* the channels' too are read that way there (now.js) */
 :root[dir=ltr] #steps h2 small { display: none; }             /* the English name beside the Persian one */
+:root[dir=ltr] [data-page=tonguePage] b { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: .3em; }
+/* its words are longer: they take a second line, or are a little smaller on a small phone */
+:root[dir=ltr] #topName { font-size: 1.1rem; line-height: 1.2; white-space: normal; }
+:root[dir=ltr] .rows small { white-space: normal; }
+:root[dir=ltr] .small { padding-block: 4px; line-height: 1.35; } :root[dir=ltr] .row > .small { flex: none; }
+:root[dir=ltr] :is(#aboutList, #backupList) { grid-template-columns: fit-content(46%) minmax(0, 1fr); }
+@media (max-width: 360px) {
+  :root[dir=ltr] :is(#airKeys, .deckKeys, #playKeys) button { font-size: .76rem; } :root[dir=ltr] #ways button { gap: 8px; font-size: 1rem; }
+  :root[dir=ltr] #channelFind::placeholder { font-size: .76rem; } :root[dir=ltr] #films li select { padding-inline: 10px 4px; font-size: .88rem; }
+  :root[dir=ltr] #themes button { font-size: .72rem; }
+}

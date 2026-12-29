@@ -1,6 +1,6 @@
 'use strict';
 // Every sentence has its twin: what is Persian in the code stands in tx("…", "…") or Words("…", "…") on the TV (Words.kt), and in
-// tr`…` or in the page itself on the phones, where the en-*.js have its English (web/remote/words.js). Says what has none.
+// tr`…` or in the page itself on the phones, where the en-*.js have its English, or the page its own in data-en (web/remote/words.js). Says what has none.
 //   node tests/words.js [the beginning of a path]...
 // A line that is Persian in both languages (a name, a letter that is looked for) says so at its end: // fa
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -91,7 +91,7 @@ for (const f of [...list('web/remote', '.html'), ...list('web/app', '.html')]) {
   const page = read(f).replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, ' ')), where = (at) => `${f}:${lineOf(page, at)}`, mine = wanted(f);
   const found = (s, at) => { const key = s.trim().replace(/\s+/g, ' '); if (PERSIAN.test(key)) { if (mine) known(key, where(at)); else used.add(key); } };
   for (const m of page.matchAll(/<[^>]*>|[^<]+/g)) {
-    if (m[0][0] !== '<') { if (!/lang="fa">$/.test(page.slice(0, m.index))) found(m[0], m.index); }
+    if (m[0][0] !== '<') { if (!/<[^<>]*\s(lang="fa"|data-en="[^"]+"[^<>]*)>$/.test(page.slice(0, m.index))) found(m[0], m.index); }
     else for (const a of m[0].matchAll(/\s([\w-]+)="([^"]*)"/g)) if (PERSIAN.test(a[2])) { if (/^(aria-label|placeholder|alt|title|content)$/.test(a[1])) found(a[2], m.index); else if (mine) problems.push(`${where(m.index)}: ${a[1]} is not put into English`); }
   }
 }
