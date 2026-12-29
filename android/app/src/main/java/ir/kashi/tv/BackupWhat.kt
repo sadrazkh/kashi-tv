@@ -29,12 +29,16 @@ object BackupWhat {
     private const val MAX_FILES = 5_000
     private const val MAX_WHAT = 16 shl 20
 
+    /** Where kashi-live has the packs of channels that the viewer chose, beside what it noted of its last look for new ones. */
+    private const val PACKS = "satellite-list-v1"
+
     /** Of this one box or moment: its Wi-Fi, what was measured or looked for, what is downloaded or being recorded. */
-    private val STAYS = setOf("wifi", "care", "irnf-service", "irnf-diag", "source_health", "probe", "guide-check", "stream-check", "satellite-list-v1", "static-v1", "record_index", "online-list", "live-hd")
+    private val STAYS = setOf("wifi", "care", "irnf-service", "irnf-diag", "source_health", "probe", "guide-check", "stream-check", "static-v1", "record_index", "online-list", "live-hd")
     private val STAY = mapOf(
         "kashi" to Regex("clock|start|inFront|lookedForNew|updateLater|vpnBack|films|had|backupAt"),
         "irnetfree" to Regex("update(CheckedAt|Latest|Url|Dismissed)|notifAsked|batteryCardDismissed"),
         "recorder" to Regex("folder"),
+        PACKS to Regex("etag|checked|attempt|next"),
         "supplemental-guides" to Regex("due\\d+"))
     fun stays(file: String, key: String = ""): Boolean = file in STAYS || STAY[file]?.matches(key) == true
 
@@ -54,6 +58,7 @@ object BackupWhat {
         "recorder" to mapOf("budget" to 'l', "clean" to 'b'),
         "supplemental-guides" to TEXTS, "preferred_sources" to TEXTS, "reminders" to TEXTS, "video" to TEXTS,
         "sports" to mapOf("teams" to 'S'), "kashi-live-ui" to TEXTS, "live_record_defaults" to mapOf("minutes" to 'i'),
+        PACKS to mapOf("packs" to 'S'),
         "tracks-v1" to mapOf("autoFa" to 'b', "offset" to 'i')
     ).mapValues { (_, k) -> k.map { (key, kind) -> Regex(key) to kind } }
     /** Null: the file is not known here, and what is in it neither. */
@@ -105,7 +110,11 @@ object BackupWhat {
     }
 
     /** What a file is to hold on the box a backup comes to: the backup's, and of its own only what never goes along. */
-    fun placed(file: String, mine: Map<String, *>, theirs: Map<String, Any>?): Map<String, Any?> = mine.filterKeys { stays(file, it) } + theirs.orEmpty()
+    fun placed(file: String, mine: Map<String, *>, theirs: Map<String, Any>?): Map<String, Any?> {
+        val stay = mine.filterKeys { stays(file, it) } + theirs.orEmpty()
+        // other packs than this box has are not fetched while its last look is thought good for: the same two that kashi-live forgets when they are chosen
+        return if (file == PACKS && mine["packs"] != theirs?.get("packs")) stay - "etag" - "next" else stay
+    }
 
     // ---- all of it
 

@@ -27,7 +27,8 @@ const HOUR = 36e5, MINUTE = 6e4, DAY = 24 * HOUR;
 async function byTheBox() {
   const A = await new Tv(PORT, 'ab'.repeat(32)).start('http://localhost:1/kashi-tv/'), { token } = A; kids.push(A.sim);
   const open = (w, h, lang = 'fa', before = '') => chrome.page(w, h, 2, true, `${A.box}/#k=${token}`, `localStorage.setItem('token', '${token}'); localStorage.setItem('kashi-lang', '${lang}'); window.asked = []; window.yes = true; window.calls = []; window.confirm = (t) => { asked.push(t); return yes; };
-    document.addEventListener('DOMContentLoaded', () => { const go = way.request.bind(way); way.request = (p, o) => { calls.push(p.split('?')[0]); return go(p, o); }; });` + before);
+    document.addEventListener('DOMContentLoaded', () => { const go = way.request.bind(way); way.request = (p, o) => { calls.push(p.split('?')[0]); return p === 'clock' ? Promise.resolve(new Response('{"ok":true}', { headers: { 'Content-Type': 'application/json' } })) : go(p, o); }; });` + before);
+  // (a phone puts the clock of its box right by itself: not here, where a wrong one is looked at)
   const P = await open(390, 844), text = (id, p = P) => p.js(`$('${id}').textContent`), says = (id, t, p = P) => p.sees(`$('${id}').checkVisibility() && $('${id}').textContent.includes(${JSON.stringify(t)})`), news = (p = P) => p.js(`[...$('careNews').children].map((l) => l.innerText.replace(/\\n/g, ' | ')).join('\\n')`);
   const size = (p, w, h) => p.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
 
