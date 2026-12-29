@@ -85,7 +85,7 @@ window.way = new class {
     this.#change(this.#print, { state, away: state.away?.url || '', ...(print === this.#print && ips.length && { ips }) });
     // Safari's address is what an iPhone's icon will be made with
     const at = this.address(this.token);
-    if (navigator.standalone === false && location.hash !== at) history.replaceState(history.state, '', location.pathname + at);
+    if (navigator.standalone === false && location.hash !== at) { history.replaceState(history.state, '', location.pathname + at); window.iconHas?.(); }
   }
 
   /** Opens a TV this phone knows; without one named, the last. */

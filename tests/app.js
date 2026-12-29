@@ -314,9 +314,13 @@ function serve() {
   const S = await phone('safari', '', `Object.defineProperty(navigator, 'standalone', { value: false }); if (!localStorage.getItem('kashi-tvs')) { localStorage.setItem('kashi-token', '${token}'); localStorage.setItem('kashi-box', '${JSON.stringify({ ip: home, print: A.print })}'); }`);
   check('what 0.3 kept is taken over', await S.sees(`${on(A)} && !localStorage.getItem('kashi-token')`, 15));
   check('Safari carries it in the address, with the relay', await S.sees(`location.hash === '${ICON}'`), await S.js(`location.hash.slice(-90)`));
-  check('and says how to keep the app', await S.sees(`!document.getElementById('install').hidden && !document.getElementById('installIos').hidden && !document.querySelector('link[rel=manifest]')`)); await S.shot('app-iphone.png');
+  check('and says how to keep the app', await S.sees(`!document.getElementById('install').hidden && !document.getElementById('installIos').hidden`)); await S.shot('app-iphone.png');
+  // iOS sends news to an icon with a manifest only, and opens it at the address that stands in there
+  const icon = async () => { const { url, errors, data } = (await S.cdp('Page.getAppManifest')).result, m = JSON.parse(data || '{}'); return { ok: url.startsWith('data:') && !errors.length && m.display === 'standalone' && m.start_url === await S.js('location.href') && m.scope === app('safari') && m.icons.every((i) => i.src.startsWith(app('safari'))), at: String(m.start_url).slice(-60), errors }; };
+  const made = await until(async () => { const i = await icon(); return i.ok && i; }, 8); check('its icon has a manifest, with this phone\'s key in the address', made && made.at.endsWith(ICON.slice(-60)), JSON.stringify(made || await icon()));
   await take(S, await B.square()); await pair(S, { phoneName: 'صدرا' });
   check('always that of the open TV', await S.sees(`${on(B)} && location.hash === '#k=' + way.token + '-${B.at}-${B.print}'`, 15) && await S.js(`openTv('${A.print}'); location.hash === '${ICON}'`));
+  check('and so in the icon\'s', (await icon()).ok, JSON.stringify(await icon()));
   const S2 = await phone('safari'); await S2.js(`way.remove('${A.print}')`); check('a TV taken off in another tab is gone here too', await S.sees(`${on(B)} && way.tvs.length === 1`, 15)); await S2.close();
   await S.js(`forget()`); check('and none without a key', await S.sees(`${LOST} && document.getElementById('pair').hidden && location.hash === ''`)); await S.close();
 
