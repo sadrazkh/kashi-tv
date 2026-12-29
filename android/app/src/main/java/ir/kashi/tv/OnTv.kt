@@ -132,6 +132,17 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         JSONObject().put("from", from).put("pkg", pkg).put("app", name(pkg)).put("title", title).put("by", by).put("state", state).put("at", at).put("length", length).put("can", JSONArray(can))
     }
 
+    /**
+     * The app in front, for the phones to offer its page: the live TV says it of itself, playing or not. Any other is looked for
+     * only while nothing plays ([quiet]), as that look is work for the app in front. Null: Kashi is, or it is not known.
+     */
+    fun front(quiet: Boolean): String? = when {
+        HomeActivity.live != null -> null
+        liveNow.get()?.optBoolean("open") == true -> LiveWay.PKG
+        quiet -> front.get()?.takeIf { it != ctx.packageName }
+        else -> null
+    }
+
     /** [pkg]: what the phone showed. A button that was pressed for one thing is not to hit another. */
     fun act(what: String, ms: Long, pkg: String): String? {
         val on = on(wait = true) ?: return tx("الان چیزی روی تلویزیون پخش نمی‌شود", "Nothing is playing on the TV right now")

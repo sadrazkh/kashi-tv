@@ -245,7 +245,7 @@ const TUBE = 'https://www.youtube.com/', resultsOf = (q) => TUBE + (q ? 'results
 async function onTheTV(url) {
   const was = tab;
   if (!await tell('link', { url }, tr`روی تلویزیون باز شد. با جهت‌نما یکی را انتخاب کن.`)) return false;
-  if (tab === was) go('keys');
+  if (tab === was) goOnThere();
   return true;
 }
 /** Looks for these words: here where the box can, else on the TV itself. From the page's own box and from the one at home. A link is no words. */

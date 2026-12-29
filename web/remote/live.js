@@ -101,7 +101,7 @@ $('airToggle').onclick = () => {
 };
 $('airFav').onclick = () => favour(air.channel, !air.channel.fav);
 /** What goes on on the TV itself, and is steered with the arrows. */
-const onScreen = (what, done) => async () => { if (await act('live/do', { what }, done) && tab === 'channels') go('keys'); };
+const onScreen = (what, done) => async () => { if (await act('live/do', { what }, done) && tab === 'channels') goOnThere(); };
 $('airRecord').onclick = onScreen('record', tr`تلویزیون درباره‌ی ضبط می‌پرسد. از همین‌جا جواب بده.`);
 $('liveRecordings').onclick = onScreen('recordings', tr`ضبط‌ها روی تلویزیون باز شد`);
 $('liveGuide').onclick = onScreen('guide', tr`جدول پخش روی تلویزیون باز شد`);
@@ -173,6 +173,7 @@ function otherLive() {
   air = tuned = groups = listed = null; onItsWayThere = gathering = refused = anyFav = false; acts++; words = inGroup = ''; strips.clear(); showGuide(null);
   $('channelFind').value = ''; $('airLogo').dataset.id = '';
   for (const id of ['groups', 'channelList']) $(id).replaceChildren();
+  drawEnd();
   sayList(''); drawAir();
 }
 function sayList(text, again = false) { sayIn($('listSaid'), text); $('listAgain').hidden = !again; }
@@ -237,7 +238,7 @@ async function fill() {
     try { const r = await ask(listPath(want, 0), null, 30); if (asked === token) drawChannels(want, r); }
     catch (e) {
       if (asked !== token || anew || isListed(want)) continue;      // the list that is there stays
-      listed = null; strips.clear(); $('channelList').replaceChildren(); sayList(why(e), true);
+      listed = null; strips.clear(); $('channelList').replaceChildren(); sayList(why(e), true); drawEnd();
     }
   }
   filling = false; $('channelList').removeAttribute('aria-busy');
@@ -256,16 +257,24 @@ function addRows(channels, more) {
   for (const c of fresh) strips.set(c.id, strip(c, l));
   $('channelList').append(...fresh.map((c) => strips.get(c.id).node));
   l.from += channels.length; l.more = more && !!channels.length;
-  if (l.more) for (const n of [-8, -1]) moreAt([...$('channelList').children].slice(n)[0], l);
+  drawEnd(); requestAnimationFrame(moreNear);
 }
-/** The next part of the list, before the finger is at its end; or there, where one jump went past that row. */
-const moreAt = (row, l) => whenSeen(row, async () => {
-  if (l !== listed || l.asks) return;
-  l.asks = true;
-  try { const r = await ask(listPath(l, l.from), null, 30); if (l === listed) addRows(r.channels, r.more); }
-  catch { await nap(2000); if (l === listed) moreAt($('channelList').lastChild, l); }
-  l.asks = false;
-});
+/** Under the list: its next part, which comes by itself before the finger is there, and can be asked for; or that this was all of it. */
+function drawEnd() {
+  const l = listed; $('listMore').hidden = !l?.more; $('listMore').toggleAttribute('aria-busy', !!l?.asks);
+  sayIn($('listMore'), l?.asks ? tr`بقیه دارند می‌آیند…` : l?.wrong ? tr`نیامد. دوباره بزن` : tr`شبکه‌های بیشتر`);
+  sayIn($('listEnd'), l && !l.more && strips.size > 20 ? tr`همه‌اش همین بود: ${number(strips.size)} شبکه` : '');
+}
+async function moreOf(l) {
+  if (!l?.more || l.asks) return;
+  l.asks = true; l.wrong = false; drawEnd();
+  try { const r = await ask(listPath(l, l.from), null, 30); l.asks = false; if (l === listed) addRows(r.channels, r.more); }
+  catch { l.asks = false; l.wrong = true; if (l === listed) { drawEnd(); setTimeout(moreNear, 2000); } }
+}
+$('listMore').onclick = () => moreOf(listed);
+/** Whichever it is that scrolls: on a low phone it is not the page but all of it. */
+function moreNear() { if (tab === 'channels' && listed?.more && $('listMore').getBoundingClientRect().top < innerHeight + 700) moreOf(listed); }
+document.addEventListener('scroll', moreNear, { passive: true, capture: true });
 
 /** One channel. Its row stays as it is while the words on it change. */
 function strip(c, list) {

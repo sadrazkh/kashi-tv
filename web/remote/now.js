@@ -35,7 +35,7 @@ $('sheetBack').onclick = () => nowBy(-10000);
 $('sheetOn').onclick = () => nowBy(10000);
 $('sheetPrev').onclick = () => skip('prev');
 $('sheetNext').onclick = () => skip('next');
-$('sheetMute').onclick = () => { if (acting > 1) return; navigator.vibrate?.(12); muted = !muted; drawSheet(); act('key', { key: 'mute' }); };
+$('sheetMute').onclick = $('handMute').onclick = () => { if (acting > 1) return; navigator.vibrate?.(12); muted = !muted; drawSheet(); drawHere(); act('key', { key: 'mute' }); };
 
 /* ---------- the bar ---------- */
 function drawToggle(b) {
@@ -44,14 +44,47 @@ function drawToggle(b) {
 }
 const nameNow = (node, text) => { sayIn(node, text); node.dir = /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr'; };
 function drawNow() {
-  const steers = !!on?.can.includes('toggle');
+  const steers = !!on?.can.includes('toggle'), here = drawHere();
   $('strip').classList.toggle('on', !!on); $('loud').disabled = !tells();
-  $('nowOpen').hidden = !on; $('nowToggle').hidden = !steers; $('nowKey').hidden = steers;
+  $('nowOpen').hidden = !on || here; $('nowToggle').hidden = !steers; $('nowKey').hidden = steers || (here && tells());
   if (on) { nameNow($('nowTitle'), on.title || on.app); sayIn($('nowApp'), on.state === 'loading' ? tr`دارد باز می‌شود…` : on.title ? on.app : tr`روی تلویزیون`); }
   if (steers) drawToggle($('nowToggle'));
   if (!$('large').hidden) drawSheet();
   if (tab === 'youtube') drawDeck();
 }
+
+/* ---------- the page of what is open on the TV: a tab of its own, and on it the TV's own Back and arrows ---------- */
+ICONS.aerial = '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M8 3l4 5 4-5"/>';
+const HERE = { channels: ['aerial', tr`زنده`], youtube: ['video', tr`یوتیوب`], films: ['reel', tr`فیلم`] };
+ICONS.reel = '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 9.500h5M3 14.500h5M16 9.500h5M16 14.500h5"/>';
+/** The one of them that was here last: where nothing plays, or the box does not say what is in front, the way back to it stays. */
+let lately = null;
+const inFront = () => (!state?.front ? null : state.front === LIVE ? 'channels' : isTube(state.front) ? 'youtube' : null);
+/** The page that tab leads to; null: there is none, and no tab. */
+const hereIs = () => [STAGES.includes(tab) && tab, inFront(), pageOf(on), lately].find((p) => p && may(p)) || null;
+/** True: the bar has the Back and the arrows. What is on stands at the top of that page already. Not where something else is on: there the bar says what. */
+function drawHere() {
+  if (STAGES.includes(tab)) lately = tab; else hand(false);
+  const page = state && hereIs(), b = $('hereTab'), here = STAGES.includes(tab) && (!$('hand').hidden || (inFront() ? inFront() === tab : !on || pageOf(on) === tab));
+  b.hidden = !page;
+  if (page && b.dataset.page !== page) { b.dataset.page = page; b.replaceChildren(drawing(HERE[page][0]).firstChild, HERE[page][1]); }
+  $('strip').classList.toggle('stage', here); $('stripBack').hidden = $('stripHand').hidden = !here;
+  $('handMute').hidden = !tells(); $('handMute').setAttribute('aria-pressed', String(muted));
+  return here;
+}
+/** The arrows over that page's bar. They are those of the remote's page: one pad, wherever it is. The phone's own back puts them away first. */
+function hand(open) {
+  if (open === !$('hand').hidden) return;
+  if (open && matchMedia('(max-height: 480px)').matches) return toKeys();         // no room for both
+  $('hand').hidden = !open; $('stripHand').setAttribute('aria-expanded', String(open));
+  if (open) { $('pad').hidden = false; $('hand').prepend($('pad')); } else { $('actions').before($('pad')); arrange(); }
+  lay('hand', open); drawNow();
+}
+OVER.hand = hand;
+$('stripHand').onclick = () => hand($('hand').hidden);
+$('handSee').onclick = toKeys;
+/** What was just opened on the TV is gone on with there, with the arrows: beside the page one is on, where it has them. */
+function goOnThere() { if (STAGES.includes(tab)) hand(true); else go('keys'); }
 
 /* ---------- the sheet ---------- */
 let slidingNow = false, opener = null;
@@ -123,4 +156,4 @@ $('sheet').onpointerup = $('sheet').onpointercancel = (e) => {
 };
 
 /** The app goes over to another box. */
-function otherNow() { on = drawnIcon = null; settled = 0; if (!$('large').hidden) { lay('now', false); OVER.now(false); } drawNow(); }
+function otherNow() { on = drawnIcon = lately = null; hand(false); settled = 0; if (!$('large').hidden) { lay('now', false); OVER.now(false); } drawNow(); }

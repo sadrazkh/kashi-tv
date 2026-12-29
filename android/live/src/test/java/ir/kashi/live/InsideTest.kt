@@ -24,7 +24,7 @@ class InsideTest {
             .map { it.groupValues[1] to Words(it.groupValues[2], it.groupValues[3]) }.toList()
         assertTrue("none found", own.size > 10)
         assertEquals(own, Lists.GROUPS)
-        assertEquals("lists that are none of these and are made anew each time", ChannelGroups.availability.keys + ChannelGroups.sourceFilters.keys, Lists.ANEW)
+        assertEquals("lists of its own that are none of these", ChannelGroups.availability.keys + ChannelGroups.sourceFilters.keys, Lists.ANEW)
     }
 
     /** Kashi's language is told to it by its own preference, and then by what its own choice of a language does (Phone.speak). */
@@ -99,5 +99,5 @@ class InsideTest {
         assertEquals(listOf("playing", "paused", "stopped", "loading", "loading"), listOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_PAUSED, PlaybackState.STATE_ERROR, PlaybackState.STATE_BUFFERING, null).map(Phone::state))
     }
 
-    private companion object { const val ROWS = "68f92caaf2e0882a" }
+    private companion object { const val ROWS = "b42e7053ed4f80c5" }
 }

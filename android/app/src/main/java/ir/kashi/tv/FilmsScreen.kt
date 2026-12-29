@@ -213,10 +213,15 @@ private fun cardsOf(cinema: Cinema, place: String, path: String): List<Card> {
     }
 }
 
+/** Free and all of it; null while Android has taken it away, as it does with its own storage for a moment when a flash comes or goes. */
+private fun roomOf(p: Places.Place) = (p.root.usableSpace to p.root.totalSpace).takeIf { it.second > 0 }
+
 /** How full a place is. */
 @Composable private fun Room(p: Places.Place) {
     val look = LocalLook.current
-    val (free, total) = remember(p) { p.root.usableSpace to maxOf(1, p.root.totalSpace) }
+    var room by remember(p) { mutableStateOf(roomOf(p)) }
+    LaunchedEffect(p) { while (true) { delay(5_000); room = roomOf(p) } }
+    val (free, total) = room ?: return
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Say(tx("${Names.size(free)} خالی از ${Names.size(total)}", "${Names.size(free)} free of ${Names.size(total)}"), 16)
         Track(1f - free.toFloat() / total, Modifier.width(190.dp).height(8.dp), look.header)

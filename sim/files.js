@@ -40,7 +40,7 @@ module.exports = (box, { shelf, placeList, inside, kindOf }) => {
   return {
     state: () => ({ n: n * 10 + (box.flash === 'read' ? 4 : box.flash ? 1 : 0) + (box.may ? 2 : 0), job: job && (({ copy, name, done, total, to, said }) => ({ copy, name, done, total, to, said }))(job) }),
     /** [fill]: more files, by their place; [job]: one that is there already, as after a power cut. */
-    set(o) { if (o.anew) { turn++; job = null; bin = []; parcels = {}; } const { anew, job: j, fill, ...rest } = o; for (const [k, v] of Object.entries(fill || {})) Object.assign(shelf[k], v); Object.assign(conf, rest); if (j !== undefined) { turn++; job = j; } n++; },
+    set(o) { if (o.anew) { turn++; job = null; bin = []; parcels = {}; } const { anew, job: j, fill, ...rest } = o; for (const [k, v] of Object.entries(fill || {})) Object.assign(shelf[k], v); Object.assign(conf, rest); if (j !== undefined) { turn++; job = j; } if (Object.keys(o).some((k) => !['wait', 'speed'].includes(k))) n++; },
     see: () => ({ box: shelf.box, flash: shelf.flash, bin: bin.map((x) => x.id), job, bytes: Object.fromEntries([...bytes].map(([k, b]) => [k, crypto.createHash('md5').update(b).digest('hex')])) }),
     throwAway(id, path) {
       const t = thing(id, path); if (!t) return no('این فایل دیگر نیست', 404);

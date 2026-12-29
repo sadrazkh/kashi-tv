@@ -73,8 +73,9 @@ let busy = 0;
 async function press(key) {
   if (busy > 1) return;                 // a slow line must not go on moving after the finger is gone
   // in a place to write in, OK opens the TV's own keyboard and Back wipes the words: neither is for who writes here
-  if (field && key === 'ok') { if ($('text').value) written(); else { writing(true); $('text').focus(); } return; }
-  if (field && key === 'back' && $('text').value && !$('textForm').hidden) { $('text').blur(); writing(false); return; }
+  const writes = field && tab === 'keys';
+  if (writes && key === 'ok') { if ($('text').value) written(); else { writing(true); $('text').focus(); } return; }
+  if (writes && key === 'back' && $('text').value && !$('textForm').hidden) { $('text').blur(); writing(false); return; }
   busy++;
   try { await sent(); await tell('key', { key }); } finally { busy--; }
 }
@@ -301,7 +302,9 @@ function picture(path) {
 }
 const icon = (pkg) => picture('icon?pkg=' + encodeURIComponent(pkg));
 /** Fetched when it is about to be seen: some lists are long, and each picture is work for the box. */
-const whenSeen = (node, f) => new IntersectionObserver((seen, watch) => { if (seen.some((s) => s.isIntersecting)) { watch.disconnect(); f(); } }).observe(node);
+const whenSeen = (node, f) => { const w = new IntersectionObserver((seen, watch) => { if (seen.some((s) => s.isIntersecting)) { watch.disconnect(); eyes.delete(node); f(); } }); eyes.set(node, w); w.observe(node); };
+/** Held as long as what they look at: Safari may drop one that nothing else holds (WebKit bug 190235), and then it never tells. */
+const eyes = new WeakMap();
 
 /* ---------- drawing ---------- */
 /** This phone's language, and the TV's: a box from before 0.13 has Persian only. */
@@ -911,6 +914,8 @@ $('hideMore').onclick = () => { localStorage.setItem('kashi-plain', '1'); drawTa
 $('showMore').onclick = () => { localStorage.removeItem('kashi-plain'); drawTabs(); go('more'); };
 
 const TABS = ['home', 'keys', 'more'];
+/** The pages of what can be open on the TV: they share one tab (drawHere in now.js). [INNER]: what one of them has in it, with a way back of its own. */
+const STAGES = ['channels', 'youtube', 'films'], INNER = ['tubeFound', 'tubeChannel'];
 /** What a page asks the box for when it is opened, and what it does when it is left. */
 const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => loadLive(), sayPage: () => readReminders().catch((e) => toast(why(e))), photosPage: () => fetchFor('photos', (r) => { photos = r.photos; drawPhotos(); }),
   accessPage: () => watchAccess(), netPage: () => { if ('wifi' in state) lookForWifi(); }, appsPage: () => fetchFor('apps', (r) => { apps = r.apps; drawApps(); }), phonesPage: () => { loadPhones(); fetchFor('links', (r) => drawLinks(r.links)); } };
@@ -948,11 +953,11 @@ function turn(anew) {
   if (was !== tab) LEAVES[was]?.();
   $('masthead').hidden = !state || plain() || misses >= 2;
   for (const m of document.querySelectorAll('#app > main')) m.hidden = m.id !== tab;
-  const under = trail.filter((p) => TABS.includes(p)).pop();
+  const under = STAGES.includes(tab) ? 'here' : trail.filter((p) => TABS.includes(p)).pop();
   for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === under);
-  $('top').hidden = TABS.includes(tab); $('topName').textContent = { films: tr`فیلم`, channels: tr`زنده`, youtube: tr`یوتیوب` }[tab] || rowOf(tab)?.querySelector('b').textContent || '';
+  $('top').hidden = TABS.includes(tab) || (STAGES.includes(tab) && !trail.some((p) => INNER.includes(p))); $('topName').textContent = { films: tr`فیلم`, channels: tr`زنده`, youtube: tr`یوتیوب` }[tab] || rowOf(tab)?.querySelector('b').textContent || '';
   showLive(); drawNow();
-  if (was !== tab) { if (rowOf(tab)) $(tab).scrollTop = 0; (rowOf(was) && tab === 'more' ? rowOf(was) : $('topName')).focus({ preventScroll: true }); }
+  if (was !== tab) { if (rowOf(tab)) $(tab).scrollTop = 0; (rowOf(was) && tab === 'more' ? rowOf(was) : $('top').hidden && STAGES.includes(tab) ? $(tab) : $('topName')).focus({ preventScroll: true }); }
   if (was !== tab || anew) OPENS[tab]?.();
   settle();
 }
@@ -975,7 +980,16 @@ window.addEventListener('popstate', (e) => {
 });
 $('topBack').onclick = back;
 $('more').onclick = (e) => { const b = e.target.closest('[data-page]'); if (b) go(b.dataset.page); };
-document.querySelector('nav').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { trail = b.dataset.tab === 'home' ? ['home'] : ['home', b.dataset.tab]; turn(true); } };
+/** To the arrows and the picture, from a page of what is on the TV: the way back leads to it, as it was left. */
+function toKeys() { trail = [...trail.filter((p) => p !== 'keys' && (!OVER[p] || INNER.includes(p))), 'keys']; turn(true); }
+document.querySelector('nav').onclick = (e) => {
+  const b = e.target.closest('[data-tab]'); if (!b) return;
+  const page = b.dataset.tab === 'here' ? hereIs() : b.dataset.tab, last = trail.length - 1;
+  if (page === 'keys' && STAGES.includes(tab)) return toKeys();
+  if (page === tab && trail[last] === page) $(page).scrollTo({ top: 0, behavior: 'smooth' });
+  trail = trail[last] === 'keys' && STAGES.includes(page) && trail.includes(page) ? trail.slice(0, last) : page === 'home' ? ['home'] : ['home', page];
+  turn(true);
+};
 /** The long pages need the room of the masthead. */
 const plain = () => !['home', 'keys'].includes(tab);
 
