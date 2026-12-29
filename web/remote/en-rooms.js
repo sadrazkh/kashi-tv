@@ -61,9 +61,9 @@
     'بعد از این {} فایل دیگر می‌رود.': (n) => `${many(n, 'more file')} will go after this one.`,
 
     // ---- the films on the TV
-    'یادش ماند': 'It will remember',
+    'یادش ماند': 'The TV remembers it',
     'پخش': 'Play',
-    'از اول': 'From the start',
+    'از اول': 'Start over',
     'ادامه‌ی فرستادن': 'Continue sending',
     'دوباره': 'Try again',
     'دوباره امتحان می‌کند': 'Trying again',
@@ -80,7 +80,7 @@
     'همان فایل را دوباره انتخاب کن: \u2068{}': 'Choose the same file again: \u2068{}',
     '«{}» از تلویزیون پاک شود؟': 'Delete “{}” from the TV?',
     'پاک شد': 'Deleted',
-    'این فلش دیگر وصل نیست': 'This USB drive is no longer connected',
+    'این فلش دیگر وصل نیست': 'This USB drive is no longer plugged in',
     'روی تلویزیون اجازه بده': 'Allow it on the TV',
     'پوشه': 'Folder',
     'آهنگ': 'Song',
