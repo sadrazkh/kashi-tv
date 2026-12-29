@@ -339,9 +339,8 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 .logo img { width: 100%; height: 100%; padding: 4px; object-fit: contain; background: #fff; }
 #channelList .star { flex: none; display: grid; place-items: center; width: 52px; min-height: 60px; padding: 0; border-radius: 14px; background: none; color: var(--soft); }
 #app .star .drawing svg { width: 28px; height: 28px; }
-#onLive { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
-#onLive h2 { grid-column: 1 / -1; font-size: 1rem; }
-#onLive .small { min-height: 50px; padding: 2px 4px; line-height: 1.35; }
+#onLive { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }      /* above the channels: under them it went on down with each part of the list that came */
+#onLive .small { min-height: 48px; padding: 2px 4px; line-height: 1.35; }
 /* beside a phone's keyboard: only what is found */
 [data-finding] #app { height: var(--room); }
 [data-finding] :is(#strip, nav) { display: none; }

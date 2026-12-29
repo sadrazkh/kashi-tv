@@ -489,6 +489,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
       await L.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await sleep(300);
       const poor = await L.js(`[...document.querySelectorAll('#channels :is(button, input, select)')].filter((b) => b.offsetParent && getComputedStyle(b).visibility !== 'hidden').filter((b) => { const r = b.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5 || (b.tagName === 'BUTTON' && b.scrollWidth > b.clientWidth + 1); }).map((b) => (b.id || b.className || b.textContent) + ' ' + b.getBoundingClientRect().width + '×' + b.getBoundingClientRect().height).join()`);
       check(`its buttons are for a finger, and nothing is wider than ${w} pixels`, !poor && await L.js(`document.documentElement.scrollWidth <= innerWidth && $('channels').scrollWidth <= $('channels').clientWidth`), poor);
+      if (h > 500) { const low = await L.js(`$('channels').scrollTo(0, 0); $('liveRecordings').getBoundingClientRect().bottom - Math.min(document.querySelector('nav').getBoundingClientRect().top, $('findForm').getBoundingClientRect().top)`); check(`the recordings are at hand on ${w}×${h}, however long the list is`, low <= 0, low); }
       await L.shot(`live-${w}.png`, process.env.SHOTS);
     }
     await L.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
