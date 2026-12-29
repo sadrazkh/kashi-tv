@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -94,14 +95,15 @@ class ControlService : Service() {
             val updated = start.by == Intent.ACTION_MY_PACKAGE_REPLACED
             if (updated && !parts.inFront) continue
             if (!updated) {
-                parts.starts.told(start.by, start.at, start.quick)
+                parts.starts.told(start.by, start.at, start.quick, Process.getStartElapsedRealtime())
+                if (start.by == Intent.ACTION_BOOT_COMPLETED) parts.starts.booted(start.at)
                 if (HomeActivity.live != null) parts.starts.came("open")
             }
-            val keeper = HomeKeeper()
+            val keeper = HomeKeeper(fresh = !updated && !start.quick && start.at < HomeKeeper.FRESH_MS)
             while (true) {
                 try {
-                    val step = keeper.next(parts.box.seen(SystemClock.elapsedRealtime() - start.at))
-                    if (!updated) parts.starts.covered(keeper.covered)
+                    val now = parts.box.seen(start); val step = keeper.next(now)
+                    if (!updated) parts.starts.run { covered(keeper.covered); waits(keeper.wait?.name?.lowercase(), now.front.name.lowercase()) }
                     if (step == HomeKeeper.Step.DONE) break
                     if (step == HomeKeeper.Step.COME) parts.box.toFront(once = true)?.let { Log.i(TAG, "home: $it") }
                 } catch (e: Exception) { Log.w(TAG, "home", e) }
@@ -193,9 +195,15 @@ class ControlService : Service() {
         }
     }
 
+    /** What can wait stands back at a start until Kashi's picture is there: a slow box has enough to do for that one alone. */
+    private suspend fun pictureFirst() {
+        if (SystemClock.elapsedRealtime() < Starts.EARLY_MS) withTimeoutOrNull(15_000) { while (HomeActivity.comes == 0) delay(250); delay(1_500) }
+    }
+
     /** The straight line for the phones' app, for as long as this service is there. */
     private suspend fun keepLink() {
         val link = Kashi.of(this).link
+        pictureFirst()
         // on Wi-Fi Android keeps what is sent to all from an app that did not ask for it, and by that a phone asks for the box's name
         runCatching { applicationContext.getSystemService(WifiManager::class.java).createMulticastLock("kashi").apply { setReferenceCounted(false); acquire() } }
         while (true) {
@@ -215,6 +223,7 @@ class ControlService : Service() {
     /** Whether a phone here can open the app's page: the QR code leads there or to this box's own. */
     private suspend fun keepSite() {
         val link = Kashi.of(this).link
+        pictureFirst()
         while (true) {
             if (AndroidBox.hasNetwork(this)) link.lookForSite()
             delay(if (link.site) 1_800_000 else 30_000)
@@ -234,6 +243,7 @@ class ControlService : Service() {
     /** A flash that comes and goes, and the films whose time has come. */
     private suspend fun keepFilms() {
         val cinema = Kashi.of(this).cinema; val cabinet = Kashi.of(this).box.cabinet
+        pictureFirst()
         while (true) {
             runCatching { cinema.look(); cabinet.look() }.onFailure { Log.w(TAG, "films", it) }
             delay(3_000)
@@ -243,6 +253,7 @@ class ControlService : Service() {
     /** The films from links, on with it after a power cut too. */
     private suspend fun keepFetching() {
         val cinema = Kashi.of(this).cinema
+        pictureFirst()
         while (true) delay(maxOf(500L, runCatching { cinema.work() }.onFailure { Log.w(TAG, "fetching", it) }.getOrDefault(10_000L)))
     }
 
@@ -265,7 +276,7 @@ class ControlService : Service() {
     }
 }
 
-/** After a start of the box, an update of Kashi and a backup brought back. As the home screen it is started anyway; this is for where it is not. */
+/** After a start of the box, an update of Kashi and a backup brought back. As the home screen it is started anyway, and by the services that Android binds (Kashi.early); this is for where it is not. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val what = intent.action ?: return

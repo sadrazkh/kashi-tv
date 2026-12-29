@@ -281,15 +281,19 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         return start(Intent(page).setData(Uri.parse("package:${ctx.packageName}")), by)?.let { start(page, by) }?.let { if (it == NOT_ALLOWED) it else NO_PAGE }
     }
 
-    /** What HomeKeeper goes by, [ms] after the start. The ADB line may put a question on the TV: where the key service is given, it has a while to come first. */
-    fun seen(ms: Long) = HomeKeeper.Now(ms, front(), Kashi.left || Kashi.used, audio.isMusicActive,
-        starter() != null || isHome() || (parts.shell.known && (ms > 15_000 || !RemoteKeys.given(ctx))), HomeActivity.comes)
+    /** What HomeKeeper goes by after [start]. The ADB line may put a question on the TV: where the key service is given, it has a while to come first. */
+    fun seen(start: Kashi.Start): HomeKeeper.Now {
+        val ms = SystemClock.elapsedRealtime() - start.at
+        return HomeKeeper.Now(ms, front(), Kashi.left || Kashi.used, audio.isMusicActive,
+            starter() != null || isHome() || (parts.shell.known && (ms > 15_000 || !RemoteKeys.given(ctx))), HomeActivity.comes, start.heard - start.at)
+    }
 
     private fun front(): HomeKeeper.Front {
         if (HomeActivity.live != null) return HomeKeeper.Front.KASHI
         if (HomeActivity.shown) return HomeKeeper.Front.QUESTION
         val homes = otherHomes().map { it.activityInfo.packageName }
-        RemoteKeys.live?.shown()?.let { return if (it in homes) HomeKeeper.Front.LAUNCHER else HomeKeeper.Front.APP }
+        // where no home screen is chosen for always, a start ends at Android's question for it, which is nobody's app
+        RemoteKeys.live?.shown()?.let { return if (it in homes || it == ASKS && home() == ASKS) HomeKeeper.Front.LAUNCHER else HomeKeeper.Front.APP }
         // without the key service Android tells an app of its own tasks alone, and up to Android 11 of the home screen's too, the last one used first
         @Suppress("DEPRECATION")
         val first = runCatching { ctx.getSystemService(ActivityManager::class.java).getRunningTasks(1).firstOrNull()?.topActivity?.packageName }.getOrNull()

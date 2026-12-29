@@ -16,7 +16,7 @@ private const val SAME = 30_000L
 /**
  * Kashi's own clock: a phone may set it right where the box's is wrong. Many boxes have no battery for
  * theirs: after a power cut they wake in the past, and in Iran the time servers are often not reached.
- * [boot] counts the box's starts, [elapsed] the ms since this one. A phone's time is good until the next.
+ * [boot] is another one for each start of the box, [elapsed] the ms since this one. A phone's time is good until the next.
  */
 class BoxClock(stored: String?, private val save: (String) -> Unit, private val boot: Int, private val elapsed: () -> Long,
                private val system: () -> Long = System::currentTimeMillis, private val systemZone: () -> String = { TimeZone.getDefault().id }) {
