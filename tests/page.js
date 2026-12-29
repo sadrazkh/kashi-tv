@@ -701,7 +701,11 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('a link is made', /\/b\/[0-9a-f]{32}\/l#[0-9a-f]{32}$/.test(link), link);
   await O.js(`go('phonesPage'); document.getElementById('linkMaker').scrollIntoView()`); await O.shot('phone-links.png');
   await post('/api/key', { key: 'home' }, token); await post('/api/vpn', { on: false }, token);
-  const G = await page(390, 844, 2, true, link, `localStorage.clear()`);
+  const phoneOf = (language) => `localStorage.clear(); Object.defineProperty(navigator, 'language', { get: () => '${language}' })`;
+  const foreign = await page(390, 844, 2, true, link, phoneOf('es-ES'));
+  check('a phone that is not Persian gets it in English', await foreign.sees(`document.documentElement.lang === 'en' && document.getElementById('said').textContent === 'This button does this on the TV:' && document.getElementById('do').textContent === 'دیدن سریال'`), await foreign.js(`document.body.innerText`));
+  check('and keeps no language of its own by that', await foreign.js(`localStorage.getItem('kashi-lang')`) === null);
+  const G = await page(390, 844, 2, true, link, phoneOf('fa-IR'));
   check('it shows one button with its name', await G.sees(`!document.getElementById('do').hidden && document.getElementById('do').textContent === 'دیدن سریال'`));
   check('and has done nothing yet', (await tv()).showing === null); await G.shot('phone-one-tap.png');
   await G.press('#do');
