@@ -263,8 +263,8 @@ let films = null, looksFor = null, lookAgain = false;
 async function loadFilms() {
   if (!hasFilms() || tab !== 'films') return;
   if (looksFor === token) { lookAgain = true; return; }
-  const asked = looksFor = token, n = state.films.n;
-  try { const r = await ask('films'); if (asked === token) { films = Object.assign(r, { n }); sawPlaying(r.playing); drawFilms(); } } catch { /* the page says it when the TV is gone */ }
+  const asked = looksFor = token, before = acts, n = state.films.n;
+  try { const r = await ask('films'); if (asked === token) { films = Object.assign(r, { n }); if (!acting && before === acts) sawPlaying(r.playing); drawFilms(); } } catch { /* the page says it when the TV is gone */ }
   if (looksFor === asked) looksFor = null;
   if (lookAgain) { lookAgain = false; loadFilms(); }
 }
