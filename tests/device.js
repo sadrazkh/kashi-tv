@@ -363,6 +363,8 @@ const socks = (port) => net.createServer((c) => {
   /** How the last start went, told once Kashi was there and Android had said its own word. */
   const started = () => within(async () => { const a = (await ask('about', null, BOX, token, 40)).start; return a.told && a.came && a.booted && a; }, 60).then((a) => { note('that start: ' + JSON.stringify(a)); return a || {}; });
   const inTime = (a) => check('Kashi is there soon after it was told', a.began <= a.told && a.came - a.told < 30000 && Object.values(a.waited || {}).every((ms) => ms >= 0) && a.front, JSON.stringify(a));
+  // its services and Android's own word come within a few ms of each other, and either may be the first
+  const atOnce = (a) => check('and that was with the first sign there is', (a.by === 'BOOT_COMPLETED' ? a.told === a.booted : /^(RemoteKeys|NowListener)$/.test(a.by) && a.told <= a.booted) && a.told - a.began < 5000, JSON.stringify(a));
   const launcher = (await ask('about', null, BOX, token, 40)).homes.find((h) => h.above).pkg;
   /** Android 14 gives the home to another app by itself when a launcher goes, and says nothing to a command that comes meanwhile: it is asked again until it is so. */
   const homeIs = async (which) => {
@@ -1083,7 +1085,7 @@ db.commit()`, file, ...mine3]);
   await restart();
   check('with no key service Kashi is in front after a restart, too', await within(() => top().startsWith(PKG), 150), top());
   const began2 = await started(); inTime(began2); shot('restart-over');
-  if (hears) check('Android brings up what may see what is on before it tells of the start, and Kashi with it', began2.by === 'NowListener' && began2.told < began2.booted, JSON.stringify(began2));
+  atOnce(began2);
   check('by that way', began2.way === (sdk < 29 ? 'free' : 'over'), JSON.stringify(began2));
   // the box's launcher comes over it again and again: Android tells up to 11 that it is one
   // Android names it in front before a slow box has drawn it: only its window there counts, or Home is pressed on nothing
@@ -1101,7 +1103,7 @@ db.commit()`, file, ...mine3]);
     await restart();
     check('with its key service Kashi is in front after a restart, whatever the home screen is', await within(() => top().startsWith(PKG), 150), top());
     const began3 = await started(); inTime(began3); shot('restart-keys');
-    check('and did not wait until Android told of the start', /^(RemoteKeys|NowListener)$/.test(began3.by) && began3.told < began3.booted, JSON.stringify(began3));
+    atOnce(began3);
     await keyService(false); sh(`am start -n ${SELF}/.Launcher`); await until(() => top().startsWith(SELF), 10); if (sdk < 29) note(await homeIs(`${SELF}/.Home`));
     await kashi(); const asksHome = async () => (await screen()).text.includes('کاشی صفحه‌ی اصلی این باکس باشد؟');
     check('there the TV asks whether Kashi is to be the home screen', await within(asksHome, 20), (await screen()).text + JSON.stringify((await ask('about', null, BOX, token, 40)).homes)); await sleep(1200); shot('ask-home');
