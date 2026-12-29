@@ -36,7 +36,9 @@ jobs:
           xcrun simctl boot "${id%% *}"
       - name: Build the link
         working-directory: link
-        run: go build -o ../kashilink .
+        run: |
+          for i in 1 2 3 4; do go mod download && break; echo "::notice::the libraries did not come, try $i"; sleep 15; done
+          go build -o ../kashilink .
       - name: Wait for it
         run: xcrun simctl bootstatus "$PHONE" -b
       - name: Safari
