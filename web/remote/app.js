@@ -924,7 +924,7 @@ const LEAVES = { keys: () => writing(false), netPage: () => leaveWifi() };
 const OVER = { full: (on) => grow(on) }, lies = new Set();
 /** Besides a film on its way, what a page would lose if it were loaded anew: each says whether it has such a thing. */
 const UNSAVED = [], unsaved = () => onItsWay() || UNSAVED.some((f) => f());
-const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
+const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'carePage' ? hasCare() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
 const rowOf = (page) => document.querySelector(`#more [data-page="${page}"]`);
 
 /**
@@ -1001,7 +1001,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
@@ -1022,7 +1022,7 @@ async function refresh() {
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTongue(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
-    sawTube(); sawFiles(); sawBackup(sent);
+    sawTube(); sawFiles(); sawBackup(sent); sawCare();
     // who sent one waits for its «دیدم»
     if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();
@@ -1031,7 +1031,7 @@ async function refresh() {
     if (e instanceof Refused || asked !== token || Date.now() - way.woke < 1000) return;
     if (++misses >= 2) grow(false);
     if (APP) return way.lost(true);
-    if (misses < 2) return;
+    if (misses < 2 || stillStarts()) return;
     $('status').textContent = way.away ? tr`به تلویزیون نمی‌رسم. شاید باکس خاموش است یا اینترنت ندارد.` : tr`به تلویزیون وصل نیستم. گوشی باید به وای‌فای خانه وصل باشد. اگر وصل است، دوباره QR تلویزیون را اسکن کن.`;
   }
   $('status').hidden = !$('status').textContent;

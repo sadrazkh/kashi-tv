@@ -20,8 +20,9 @@ window.way = new class {
   woke = 0;
   /** This phone is not where the TV is: requests go by the line from afar, or by the relay. */
   away = false;
-  /** The relay answers, and says the box is not there. */
+  /** The relay answers, and says the box is not there. [goneAt]: the last it heard of it, by this phone's clock; 0: it does not say. */
   off = false;
+  goneAt = 0;
 
   /** The open TV; each tab has its own. */
   #print;
@@ -58,8 +59,8 @@ window.way = new class {
   /* ---------- the TVs of this phone ---------- */
   /**
    * What the phone keeps: { open, came, tvs }. [came]: the keys that came in an address. A TV is known by its
-   * certificate: { print, name, ips, away, token, state }, the last being its own last word. Read each time,
-   * as another tab of the app writes here too.
+   * certificate: { print, name, ips, away, token, state, bell }: its own last word, and what it was given to send news to
+   * this phone (bell.js). Read each time, as another tab of the app writes here too.
    */
   #kept() { return JSON.parse(localStorage.getItem('kashi-tvs')); }
   #keep(k) { localStorage.setItem('kashi-tvs', JSON.stringify(k)); }
@@ -102,8 +103,14 @@ window.way = new class {
     this.#leave(); if (box.token) this.#add(box); else this.#fresh = box;
     this.#dial().catch(() => {});
   }
+  given(print, bell) { this.#change(print, { bell }); }
   rename(print, name) { if (this.#fresh?.print === print) this.#fresh.name = name; else this.#change(print, { name }); }
   remove(print) { const k = this.#kept(); k.tvs = k.tvs.filter((b) => b.print !== print); this.#keep(k); if (print === this.#print) this.open(k.tvs[0]?.print || null); }
+  /** The last word to a TV that is taken off this phone, by ways of its own: those of the open one close with it. */
+  async part({ print, ips, away, token }, path, body) {
+    const opts = { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) };
+    await Promise.allSettled([Line.open({ hosts: ips, port: 8766, print }, 6, opts.signal).then((l) => l.call('api/' + path, opts).finally(() => l.close())), away && fetch(away + 'api/' + path, opts)]);
+  }
   /**
    * The open TV is about to be another one by a backup (backup.js), known by [print] and with [away] at its relay; with null, it
    * is not after all. Until it is seen as that, or becomes() is told, it is looked for as both in turn: also when this page is
@@ -231,7 +238,10 @@ window.way = new class {
       if (tells) this.off = false;
       const r = await fetch(relay + 'api/' + path, { ...opts, signal: ctl.signal }), body = await r.blob();
       // the relay's own word, not the box's: there is no way to the TV
-      if (tells && r.status >= 502) { this.off = r.status > 502; throw new Error('the box is not there'); }
+      if (tells && r.status >= 502) {
+        const { since } = await body.text().then((t) => JSON.parse(t) || {}).catch(() => ({}));
+        this.off = r.status > 502; this.goneAt = since > 0 ? Date.now() - since : 0; throw new Error('the box is not there');
+      }
       if (next && r.ok) this.becomes();
       return new Response(body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
     } finally { for (const s of ends) s?.removeEventListener('abort', stop); }

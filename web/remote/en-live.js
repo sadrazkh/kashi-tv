@@ -202,6 +202,10 @@
     'تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.': 'The TV is installing the new version. Wait a minute.',
     'این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.': 'This phone isn’t on any network. Turn on its Wi-Fi.',
     'باکس خاموش است یا اینترنت ندارد.': 'The box is off or has no internet.',
+    'باکس دارد از نو روشن می‌شود. یکی دو دقیقه صبر کن.': 'The box is restarting. Wait a minute or two.',
+    'از ساعت {} خبری ازش نیست.': 'Nothing heard from it since {}.',
+    'از {} خبری ازش نیست.': 'Nothing heard from it since {}.',
+    'اگر کسی خاموشش نکرده باشد، وقتی برگردد به این گوشی خبر می‌دهد.': 'Unless somebody turned it off, this phone is told when it’s back.',
     'نه در خانه پیدایش کردم، نه از راه دور. اینترنت این گوشی را نگاه کن.': 'I couldn’t find it at home or from afar. Check this phone’s internet.',
     'این گوشی الان به وای‌فای وصل نیست. به وای‌فای خانه‌ی تلویزیون وصلش کن.': 'This phone isn’t on Wi-Fi right now. Connect it to the Wi-Fi of the TV’s home.',
     'وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد. اگر هست و باکس هم روشن است، مربع روی تلویزیون را دوباره اسکن کن.': 'This phone has to be on the same Wi-Fi as the TV. If it is, and the box is on, scan the square on the TV again.',
@@ -213,6 +217,14 @@
     'روی تلویزیون «کنترل با گوشی» را بزن و مربعش را اسکن کن. اگر کنارش نیستی، از کسی که گوشی‌اش وصل است لینک دعوت بخواه.': 'Press “Phone remote” on the TV and scan its square. If you’re not near it, ask somebody whose phone is connected for an invitation link.',
     'دارم می‌گردم…': 'Looking for it…',
     'دوباره امتحان کن': 'Try again',
+
+    // ---- news of the TV on this phone (bell.js)
+    'این مرورگر نمی‌تواند خبر بدهد. کاشی را در {} باز کن.': 'This browser can’t bring news. Open Kashi in {}.',
+    'این آیفون هنوز نمی‌تواند خبر بگیرد. {} آن باید ۱۶٫۴ یا تازه‌تر باشد: {}، {}، {}.': 'This iPhone can’t get news yet. It needs {} 16.4 or newer: {}, {}, {}.',
+    'آیفون فقط به برنامه‌ای خبر می‌دهد که روی صفحه‌ی اصلی‌اش باشد. دکمه‌ی اشتراک‌گذاری را بزن، بعد {}. از آیکونش که بازش کردی، همین‌جا روشنش کن.': 'An iPhone gives news only to an app on its home screen. Tap the Share button, then {}. Open it from its icon and turn this on here.',
+    'اعلان‌های این برنامه روی گوشی بسته است. در {}، {}، این برنامه را پیدا کن و {} را روشن کن.': 'Notifications of this app are off on the phone. In {}, {}, find this app and turn on {}.',
+    'اعلان‌های این برنامه روی گوشی بسته است. انگشتت را روی آیکونش نگه دار، «اطلاعات برنامه» ({}) را بزن و اعلان‌ها ({}) را روشن کن.': 'Notifications of this app are off on the phone. Hold your finger on its icon, tap {} and turn on {}.',
+    'اعلان‌های این صفحه بسته است. نشان کنار آدرس بالای صفحه را بزن، بعد «مجوزها» ({})، و اعلان‌ها ({}) را روشن کن.': 'Notifications of this page are off. Tap the sign beside its address at the top, then {}, and turn on {}.',
 
     // ---- what another app shares, on the TV
     'در چیزی که فرستادی لینکی پیدا نکردم. خود ویدیو یا صفحه را از همان برنامه بفرست.': 'I found no link in what you shared. Share the video or the page itself from that app.',

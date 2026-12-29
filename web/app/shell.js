@@ -151,7 +151,7 @@ $('pasteForm').onsubmit = (e) => {
 function openTv(print) { $('code').value = ''; way.open(print); bareAddress(); goOver(); }
 function removeTv(b) {
   if (!confirm(tr`«${tvCalled(b)}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`)) return false;
-  way.remove(b.print); return true;
+  way.remove(b.print); way.bell.leaves(b); return true;
 }
 /** With one TV this only says its name; the list behind it is for who looks for it. */
 function drawWhich() {
@@ -185,7 +185,7 @@ $('lostTvs').onclick = () => go('own');
 let noWay = false, spoke = 0;
 way.lost = (lost) => {
   noWay = lost; if (!lost) { spoke = Date.now(); $('code').value = ''; }         // its key is good: what the square said is of no more use
-  if (!token || !$('scan').hidden || !$('tvs').hidden || (lost && stillTurns())) return;       // the hand is on something else
+  if (!token || !$('scan').hidden || !$('tvs').hidden || (lost && (stillTurns() || stillStarts()))) return;       // the hand is on something else
   if (lost) { if ($('lost').hidden) drawLost(); $('lostWhy').textContent = whyLost(); }
   else if (!$('lost').hidden) { ownScreen(null); $('app').hidden = false; }
 };
@@ -194,12 +194,19 @@ const installs = () => state?.installing ?? /^(دارد نصب می‌شود|Ins
 /** What may be in the way, as far as a phone can tell. */
 function whyLost() {
   if (turning) return tr`تلویزیون دارد با پشتیبان از نو بالا می‌آید. یکی دو دقیقه صبر کن.`;
+  if (starting && !starting.late) return tr`باکس دارد از نو روشن می‌شود. یکی دو دقیقه صبر کن.`;
   if (installs()) return tr`تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.`;
   if (!navigator.onLine) return tr`این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.`;
-  if (way.off) return tr`باکس خاموش است یا اینترنت ندارد.`;
+  if (way.off) return tr`باکس خاموش است یا اینترنت ندارد.` + sinceGone();
   if (way.box?.away) return tr`نه در خانه پیدایش کردم، نه از راه دور. اینترنت این گوشی را نگاه کن.`;
   if (navigator.connection?.type === 'cellular') return tr`این گوشی الان به وای‌فای وصل نیست. به وای‌فای خانه‌ی تلویزیون وصلش کن.`;
   return tr`وای‌فای این گوشی باید همان وای‌فای تلویزیون باشد. اگر هست و باکس هم روشن است، مربع روی تلویزیون را دوباره اسکن کن.`;
+}
+/** Since when the relay has heard nothing of it. The news that it is back comes after ten minutes, and not where somebody turned it off (docs/api.md). */
+function sinceGone() {
+  const at = way.goneAt; if (!at) return '';
+  return ' ' + (isToday(at) ? tr`از ساعت ${clockOf(at)} خبری ازش نیست.` : tr`از ${whenWas(at)} خبری ازش نیست.`)
+    + (way.box?.bell && way.bell.rings(true) && Date.now() - at > 6e5 ? ' ' + tr`اگر کسی خاموشش نکرده باشد، وقتی برگردد به این گوشی خبر می‌دهد.` : '');
 }
 /** The TV that is open is out of reach, or no longer takes this phone. */
 function drawLost() {
@@ -267,9 +274,21 @@ async function bringOver(text) {
   tell('link', { url: link }, several ? tr`روی «${name}» باز شد` : tr`روی تلویزیون باز شد`);
 }
 
+/* ---------- a news that was tapped (sw.js) ---------- */
+/** [tv]: the first digits of the certificate of the one it tells of. One that is no more on this phone opens nothing but the app. */
+function tapped(tv) {
+  const b = /^[0-9a-f]{8}$/.test(tv) && way.tvs.find((x) => x.print.startsWith(tv));
+  if (!b || !b.token) return;
+  if (b.print !== way.box?.print) openTv(b.print); else if (!$('tvs').hidden || !$('scan').hidden) goBack();
+  toCare();
+}
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.news) tapped(e.data.news); });
+
 /* ---------- the start ---------- */
 /** Takes what this page's address says, if it is news. */
 function arrived() {
+  const tv = /#care=(\w+)$/.exec(location.href)?.[1];
+  if (tv) { history.replaceState(history.state, '', location.pathname); if ($('app').hidden && $('lost').hidden) goOver(); tapped(tv); return true; }
   const p = way.read(location.href);
   if (!p || p.page || (p.token && !way.news(p.token))) return false;
   take(p); return true;
