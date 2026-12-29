@@ -51,6 +51,8 @@
 #masthead span::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #49dfa2; box-shadow: 0 0 0 4px #31c68326; }
 :root[data-theme="1"] #masthead { height: 100px; align-items: center; padding-top: 0; }
 :root:is([data-theme="3"], [data-theme="6"], [data-theme="9"]) #masthead { flex-direction: column; justify-content: center; padding-top: 0; }
+/* what is drawn there stands on the left in either language */
+:root[dir=ltr]:is([data-theme="3"], [data-theme="6"], [data-theme="9"]) #masthead { align-items: flex-end; }
 :root:is([data-theme="2"], [data-theme="4"], [data-theme="5"], [data-theme="8"]) #masthead { color: #fff; text-shadow: 0 1px 5px #172139; }
 :root[data-theme="8"] #masthead { background-color: #332e59; }
 :root:is([data-theme="3"], [data-theme="6"], [data-theme="7"]) #masthead span::before { background: #008453; }
