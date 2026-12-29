@@ -136,9 +136,10 @@
 
         <!-- Not LOCKED_BOOT_COMPLETED: Kashi's settings cannot be read before a box is unlocked. One with no lock does that
              by itself, moments before the first of these, and shows no home screen until then. The last two come from boxes
-             that only sleep when they are switched off. -->
+             that only sleep when they are switched off. Android tells one app after the other, and starts each for it: with the
+             highest priority an app may have, Kashi does not wait for all the others. -->
         <receiver android:name=".BootReceiver" android:exported="true">
-            <intent-filter>
+            <intent-filter android:priority="999">
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />

@@ -41,6 +41,7 @@ class RemoteKeys : AccessibilityService() {
         others = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
             .map { it.activityInfo.packageName }.toSet() - packageName - SETTINGS          // Android's stand-in while it starts is in its settings
         onward()                        // after a start the other launcher may have come before this service
+        Kashi.early(this, "RemoteKeys")
     }
     override fun onUnbind(intent: Intent?): Boolean { live = null; return super.onUnbind(intent) }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { if (event?.packageName?.toString() in others) onward() }

@@ -25,7 +25,7 @@ import kotlin.concurrent.thread
  * as soon as it is up, and then sends it none; from Android 12 on the manifest says as well that none is wanted.
  */
 class NowListener : NotificationListenerService() {
-    override fun onListenerConnected() { runCatching { requestUnbind() } }
+    override fun onListenerConnected() { Kashi.early(this, "NowListener"); runCatching { requestUnbind() } }
 
     companion object {
         /** Where Android 8.0 keeps them; later ones only write there what they hold elsewhere. */

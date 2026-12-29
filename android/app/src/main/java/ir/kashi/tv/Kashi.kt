@@ -19,6 +19,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
+import kotlin.concurrent.thread
 
 /** What the process has one of: the settings, the paired phones, and what the home screen shows. */
 object Kashi {
@@ -51,17 +52,38 @@ object Kashi {
     /** Something else was opened with Kashi since the box was started: somebody is there. */
     @Volatile var used = false
 
-    /** The box was started, or Kashi updated: [by] tells so, at this moment of [SystemClock.elapsedRealtime]. [quick]: it had only slept. */
-    class Start(val by: String, val at: Long, val quick: Boolean)
+    /** The box was started, or Kashi updated: [by] tells so, at this moment of [SystemClock.elapsedRealtime]. [quick]: it had only slept. [early]: Android itself has not said so yet. */
+    class Start(val by: String, val at: Long, val quick: Boolean, val early: Boolean = false) {
+        /** When Android said it, after an earlier sign: a launcher may come as late as after that. */
+        @Volatile var heard = at
+    }
     val start = MutableStateFlow<Start?>(null)
 
-    fun told(by: String) {
+    /**
+     * [by], one of our services that Android binds by itself, is there. At a start of the box it does that as soon as somebody could use
+     * the box, and only then tells its apps of the start, one after the other. At any other time it means that somebody turned [by] on.
+     */
+    fun early(ctx: Context, by: String) {
+        if (start.value != null || HomeActivity.comes > 0 || !of(ctx).starts.early) return
+        told(by, early = true)
+        runCatching { ControlService.start(ctx) }.onFailure { Log.w("Kashi", by, it) }          // BOOT_COMPLETED may, and does it then
+    }
+
+    fun told(by: String, early: Boolean = false) {
         val now = SystemClock.elapsedRealtime(); val before = start.value
-        if (before != null && now - before.at < 120_000) return              // some boxes say it in two ways
+        if (by == Intent.ACTION_BOOT_COMPLETED) {
+            made?.starts?.booted(now)
+            if (before != null && before.early) {                               // the same start, however long this took
+                before.heard = now
+                made?.run { thread(name = "access") { runCatching { access.started() } } }           // a box may take a permission back on its way here
+                return
+            }
+        }
+        if (before != null && now - before.heard < 120_000) return              // some boxes say it in two ways
         // the boxes that send one of these after a real start too have only just started this process
         val quick = by in BootReceiver.QUICK && now - Process.getStartElapsedRealtime() > 120_000
         if (quick) { left = false; used = false }
-        start.value = Start(by, now, quick)
+        start.value = Start(by, now, quick, early)
     }
 
     /** Why the question about the home screen led nowhere; null: it did not. */
@@ -144,11 +166,10 @@ object Kashi {
             get() = prefs.getBoolean("inFront", false)
             set(v) { if (v != inFront) prefs.edit().putBoolean("inFront", v).apply() }
 
-        private val boot = Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0)
-        // Android counts a start only when it is over, with Kashi long there as the home screen; the kernel's name for it is there from its beginning
-        val starts = Starts(prefs.getString("start", null), { prefs.edit().putString("start", it).apply() },
-            runCatching { File("/proc/sys/kernel/random/boot_id").readText().trim() }.getOrDefault("$boot"), SystemClock::elapsedRealtime)
-        val clock = BoxClock(prefs.getString("clock", null), { prefs.edit().putString("clock", it).apply() }, boot, SystemClock::elapsedRealtime)
+        // Android counts a start only when it is over, with Kashi long there; the kernel's name for it is there from its beginning
+        private val boot = runCatching { File("/proc/sys/kernel/random/boot_id").readText().trim() }.getOrElse { "${Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0)}" }
+        val starts = Starts(prefs.getString("start", null), { prefs.edit().putString("start", it).apply() }, boot, SystemClock::elapsedRealtime)
+        val clock = BoxClock(prefs.getString("clock", null), { prefs.edit().putString("clock", it).apply() }, boot.hashCode(), SystemClock::elapsedRealtime)
         val news = NewVersion(prefs.getLong("updateLater", 0), { prefs.edit().putLong("updateLater", it).commit() }, clock::ms, SystemClock::elapsedRealtime)
         val pairing = Pairing(prefs.getString("devices", null), { prefs.edit().putString("devices", it).apply() }, clock::ms)
         val reminders = Reminders(prefs.getString("reminders", null)) { prefs.edit().putString("reminders", it).apply() }
