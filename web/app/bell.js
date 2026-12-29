@@ -54,16 +54,17 @@ way.bell = new class {
     const b = way.box;
     return !!b?.bell && !this.#busy && this.#may && Date.now() > this.#rests && (this.#heard !== token || Date.now() - this.#heardAt > 36e5 || !b.bell.endsWith(this.#word(b, '')));
   }
-  /** What the box says to it: [push] in GET care. Was it lost there, or is it another one by now, it is given again. */
+  /** What the box says to it: [push] in GET care. Was it lost there, or this phone's key here, or is it another one by now, it is given again; true then. */
   async heard(push) {
     const b = way.box, asked = token;
     if (this.#busy || !this.#may || !(b.bell || push) || Date.now() < this.#rests) return;
-    this.#busy = true;
+    this.#busy = true; let gave = false;
     try {
       const had = await (await this.#worker()).pushManager.getSubscription();
-      if (asked === token && !(push && had && b.bell === this.#word(b, had.endpoint))) await this.#give();
+      if (asked === token && !(push && had && localStorage.getItem('kashi-bell') && b.bell === this.#word(b, had.endpoint))) { await this.#give(); gave = true; }
       this.#heard = asked; this.#heardAt = Date.now();
     } catch { this.#rests = Date.now() + 6e5; } finally { this.#busy = false; }
+    return gave;
   }
 
   /** All that a box is told anew when it changes. */

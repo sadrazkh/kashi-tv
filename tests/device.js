@@ -734,7 +734,7 @@ const socks = (port) => net.createServer((c) => {
     const log = quiet(() => adb('logcat', '-d')), leaks = ['endpoint', 'p256dh', 'auth', 'd', 'pub'].filter((k) => log.includes(right[k])); check('nothing of its address and keys is in the log', log.length > 1000 && !leaks.length, leaks.join() || 'the log is empty');
 
     if (standin) {
-      adb('install', '-r', standin); await cover(SELF); const runs = pidOf(SELF), own = pidOf(PKG), shut = await ask('care/close', { pkg: SELF });
+      adb('install', '-r', standin); await cover(SELF); const runs = await until(() => pidOf(SELF), 10), own = pidOf(PKG), shut = await ask('care/close', { pkg: SELF });
       check('an app is closed from afar', runs && shut.status === 200 && await until(() => !pidOf(SELF), 10), JSON.stringify([runs, shut, pidOf(SELF)])); check('and the TV is at home', await until(() => top().endsWith('.HomeActivity'), 15), top());
       const not = []; for (const pkg of [PKG, launcher, 'com.android.systemui', 'nobody.has.this', 'a.b;reboot', '$(reboot).b', '../x', '']) not.push((await ask('care/close', { pkg })).status);
       check('but not Kashi, the home screen, Android\'s own, or what is no app', not.join() === '409,409,409,409,400,400,400,400' && pidOf(PKG) === own, `${not} ${own} ${pidOf(PKG)}`); quiet(() => adb('uninstall', SELF));

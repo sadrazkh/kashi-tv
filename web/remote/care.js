@@ -51,7 +51,7 @@ async function askCare() {
     const r = await ask('care'), came = Date.now(); if (asked !== token) return;
     // in whole minutes, as the news are said: the moments that the answer took would make 21:39 of 21:40, and another time at each look
     cared = { ...r, off: Math.round((r.now - (sent + came) / 2) / 6e4) * 6e4, came }; caredFor = n;
-    if (!bellWaits) way.bell?.heard(r.push).then(() => { if (asked === token) drawCare(); });
+    if (!bellWaits) way.bell?.heard(r.push).then((gave) => { if (asked !== token) return; if (gave && cared) cared.push = true; drawCare(); });
   } catch (e) { if (asked === token && !cared) $('careNews').replaceChildren(el('li', { textContent: why(e) })); } finally { askingCare = false; }
   if (asked === token) drawCare();
 }

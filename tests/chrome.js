@@ -47,7 +47,8 @@ async function browser(debug, pictures, ...flags) {
       press: (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`),
       async shot(name, ...to) { const dir = to.length ? to[0] : pictures; if (!dir) return; await js('document.fonts.ready.then(() => 1)'); if (/^phone-/.test(name)) await js(`(t => { if (t) t.hidden = true; })(document.getElementById('toast'))`); await sleep(300); const r = await cdp('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(dir, name), Buffer.from(r.result.data, 'base64')); },
       async files(selector, files) { const { result } = await cdp('Runtime.evaluate', { expression: `document.querySelector('${selector}')` }); await cdp('DOM.setFileInputFiles', { files, objectId: result.result.objectId }); },
-      cdp, close: () => cdp('Page.close')
+      // now and then the answer to it is lost with the tab: that the tab is gone is the answer
+      cdp, close: () => new Promise((r) => { ws.onclose = r; cdp('Page.close').then(r, r); })
     };
   }
   return { page, profile, name: 'Chrome ' + String(version?.Browser).replace(/\D*(\d+).*/, '$1'), close() { child.kill(); } };
@@ -62,6 +63,6 @@ function done(title, end) {
   over = true;                                           // a page that asks its box once more while both are closed is no failure
   end(); console.log(failed ? `${failed} failed` : 'all passed');
   // Chrome is still letting go of its folder
-  setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-\d+-/.test(d) && !runs(d.split('-')[2]) && Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* the next run's */ } process.exit(failed ? 1 : 0); }, 700);
+  setTimeout(() => { for (const d of fs.readdirSync(os.tmpdir())) if (/^kashi-(chrome|page|line|app)-\d+-/.test(d) && !runs(d.split('-')[2])) try { if (Date.now() - fs.statSync(path.join(os.tmpdir(), d)).ctimeMs < 6e5) fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* another run's took it, or the next will */ } process.exit(failed ? 1 : 0); }, 700);
 }
 module.exports = { port, browser, check, done, sleep, until };

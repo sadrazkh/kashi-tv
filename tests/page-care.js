@@ -144,17 +144,22 @@ async function byTheApp() {
 
   if (runs(2)) {
   // ---- the switch
+  const were = (await A.care()).news;
   await toPage(); check('in the app there is a switch, and nothing is asked before it is touched', await isOn(false) && await P.js(`$('careHow').hidden`) && !await log() && !(await given(A)).length);
   for (const [watch, part] of [['none', 'یک رله می‌خواهد'], ['old', 'رله قدیمی است'], ['lost', 'الان جواب نمی‌دهد'], ['on', 'اگر ده دقیقه']]) { await A.care({ watch, news: [] }); check(`it is honest about what watches over the box (${watch})`, await says('careWatch', part) && await text('careBellSays') === (['none', 'old'].includes(watch) ? 'وقتی برق یا اینترنتش برگشت' : 'وقتی برق یا اینترنتش قطع شد، و وقتی برگشت'), await text('careWatch')); }
   await P.js(`fake.set('broken', true)`); await tap(); check('a phone that cannot make a subscription says so, and the switch stays off', await says('toast', 'گوشی نگذاشت') && await isOn(false)); await P.js(`fake.set('broken', false); fake.set('log', [])`);
   await tap(); check('while it is turned on it says to wait', await says('careBellSays', 'صبر کن')); check('the switch is on once the box has it', await isOn(true) && (await given(A)).length === 1, await log());
   check('the phone was asked in the tap itself', await log() === 'asked,subscribed', await log()); await P.shot('care-bell.png', SHOTS);
+  await A.care({ news: were.map((x) => ({ ...x, by: x.by && 'سارا' })) }); await says('careNews', 'برق'); await P.shot('phone-care.png', SHOTS); await A.care({ news: [] });          // the guide's picture
   const one = (await given(A))[0], mine = await P.js(`JSON.parse(localStorage.getItem('kashi-bell'))`);
   check('the box got the subscription, this phone\'s key, and what the TV is called here', one.endpoint.endsWith('/1') && one.d === mine.d && one.pub === mine.pub && one.name === 'مامان‌بزرگ' && one.tv === 'abababab' && one.sub === `http://care.localhost:${PORT}` && one.lang === 'fa' && Object.keys((await A.care()).push).length === 1, JSON.stringify({ ...one, d: '', pub: '' }));
   await anew(); await sleep(3500); check('opened again, all is as it was: nothing is given twice and nothing asked', (await given(A)).length === 1 && !await log(), await log());
 
   // ---- it is given again by itself
-  const again = async (what, f, looks) => { const n = (await given(A)).length; await f(); const r = await until(async () => { const g = await given(A); return g.length > n && g; }, 12); check(what, r && r.length === n + 1 && looks(r.at(-1)) && !(await log()).includes('asked') && await toPage() && await isOn(true), JSON.stringify({ ...r?.at(-1), d: '', pub: '' })); };
+  const again = async (what, f, looks) => { const n = (await given(A)).length; await f(); const r = await until(async () => { const g = await given(A); return g.length > n && g; }, 12);
+    // and the phone has kept what it gave: loaded anew before that it would give it once more, whatever the reason
+    const kept = r && await P.sees(`way.box.bell?.startsWith(${JSON.stringify(r.at(-1).endpoint + ' ')}) && way.box.bell.endsWith(${JSON.stringify(' ' + r.at(-1).name)}) && way.box.bell.includes(${JSON.stringify(` ${r.at(-1).lang}`)})`);
+    check(what, kept && r.length === n + 1 && looks(r.at(-1)) && !(await log()).includes('asked') && await toPage() && await isOn(true), JSON.stringify({ ...r?.at(-1), d: '', pub: '' })); };
   await again('called otherwise on this phone, the TV is told', () => P.js(`way.rename('${A.print}', 'خانه‌ی مامان‌بزرگ')`), (g) => g.name === 'خانه‌ی مامان‌بزرگ');
   await again('so it is when the phone speaks English from now on', async () => { await P.js(`localStorage.setItem('kashi-lang', 'en')`); await anew(); }, (g) => g.lang === 'en'); await P.shot('care-bell-en.png', SHOTS);
   check('all of the page is English then', !/[\u0600-\u06ff]/.test((await P.js(`$('carePage').innerText`)).replace(/صدرا/g, '')), await P.js(`$('carePage').innerText`));
