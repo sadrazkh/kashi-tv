@@ -8,6 +8,12 @@ const all = fs.readdirSync(__dirname).filter((f) => /^page(-.*)?\.js$/.test(f)).
   const parts = Math.max(0, ...[...fs.readFileSync(path.join(__dirname, f), 'utf8').matchAll(/\bif \(runs\((\d+)\)\)/g)].map((m) => Number(m[1])));
   return Array.from({ length: parts || 1 }, (_, i) => ({ f, part: parts ? i + 1 : 0, name: f.replace('.js', '') + (parts ? ' ' + (i + 1) : '') }));
 });
+// two with one port pass until they happen to run beside each other
+const owner = new Map();
+for (const { f, part, name } of all) for (const [, n] of fs.readFileSync(path.join(__dirname, f), 'utf8').matchAll(/ (?:PORT|DEBUG) = port\(([^()]+)\)/g)) {
+  const at = new Function('PART', `return ${n}`)(part), other = owner.get(at); if (other) { console.log(`${name} has the port ${at} of ${other}`); process.exit(1); }
+  owner.set(at, name);
+}
 const todo = all.filter((_, i) => i % of === mine - 1).filter((t) => t.name.startsWith(only));
 if (!todo.length) { console.log('no such test'); process.exit(1); }
 

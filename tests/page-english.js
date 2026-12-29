@@ -3,7 +3,7 @@
 // Every page is opened, and nothing Persian may stand on it but what people wrote themselves. SHOTS: a folder for its pictures.
 const { spawn } = require('child_process'), path = require('path');
 const { browser, check, done, sleep, until, port } = require('./chrome.js');
-const root = path.join(__dirname, '..'), PORT = port(8855), DEBUG = port(9451), BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS;
+const root = path.join(__dirname, '..'), PORT = port(8855), DEBUG = port(9461), BOX = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS;
 const post = (p, o, t) => fetch(BOX + p, { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {}, body: JSON.stringify(o) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
 const tv = () => fetch(BOX + '/sim/tv').then((r) => r.json()), set = (o) => fetch(BOX + '/sim/tv', { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());
 
