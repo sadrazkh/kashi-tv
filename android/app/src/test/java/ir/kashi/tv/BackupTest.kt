@@ -132,9 +132,9 @@ class BackupTest {
         assertEquals("what the old box never had goes", mapOf("clock" to "c", "films" to "f"), BackupWhat.placed("kashi", mine, null))
         // done twice it is the same
         // the packs of channels go along, and are fetched at once where they are others than this box had
-        val list = mapOf("etag" to "e", "next" to 5L, "checked" to "c", "packs" to setOf("europe")); val hers = mapOf("packs" to setOf("world", "europe"))
-        assertEquals(mapOf("checked" to "c") + hers, BackupWhat.placed("satellite-list-v1", list, hers)); assertEquals(list, BackupWhat.placed("satellite-list-v1", list, mapOf("packs" to setOf("europe"))))
-        assertEquals(mapOf("checked" to "c"), BackupWhat.placed("satellite-list-v1", list, null)); assertEquals(false, BackupWhat.stays("satellite-list-v1", "packs"))
+        val list = mapOf("etag" to "e", "next" to 5L, "generation" to 3, "packs" to setOf("europe")); val hers = mapOf("packs" to setOf("world", "europe"))
+        assertEquals(mapOf("generation" to 3) + hers, BackupWhat.placed("satellite-list-v1", list, hers)); assertEquals(list, BackupWhat.placed("satellite-list-v1", list, mapOf("packs" to setOf("europe"))))
+        assertEquals(mapOf("generation" to 3), BackupWhat.placed("satellite-list-v1", list, null)); assertEquals(false, BackupWhat.stays("satellite-list-v1", "packs"))
         val once = BackupWhat.placed("kashi", mine, mapOf("theme" to 8)); assertEquals(once, BackupWhat.placed("kashi", once, mapOf("theme" to 8)))
     }
 
@@ -178,7 +178,7 @@ class BackupTest {
     /** Settings are kept by three programs in this APK, and each may get new ones. What is no text has to be named in BackupWhat, or a backup with it cannot be made. */
     @Test fun everySettingIsKnownByItsKind() {
         val kinds = mapOf("Int" to 'i', "Long" to 'l', "Boolean" to 'b', "Float" to 'f', "StringSet" to 'S'); val files = listOf("kashi", "irnetfree", "appearance", "library", "playlist", "recorder", "supplemental-guides", "sports", "tracks-v1", "live_record_defaults", "satellite-list-v1")
-        val ofFilesThatStay = setOf("intl", "domestic", "persiana", "satellite", "next", "reviewed", "generation", "last", "stickyStreak", "stickyRestartAt", "due")
+        val ofFilesThatStay = setOf("intl", "domestic", "persiana", "satellite", "reviewed", "last", "stickyStreak", "stickyRestartAt", "due")
         val found = listOf("src/main/java", "../live/src/main/java", "../../live/app/src/main/java", "../../vpn/android/app/src/main/java").map(::File).onEach { assertTrue("$it", it.isDirectory) }
             .flatMap { it.walk().filter { f -> f.extension == "kt" }.toList() }.flatMap { it.readLines() }.filter { "edit()" in it }
             .flatMap { l -> Regex("put(Int|Long|Boolean|Float|StringSet)\\(\"([^\"]+)\"").findAll(l).map { it.groupValues[2].replace(Regex("\\$\\w+"), "1") to kinds.getValue(it.groupValues[1]) }.toList() }.toSet()

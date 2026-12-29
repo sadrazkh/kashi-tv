@@ -29,7 +29,7 @@ object BackupWhat {
     private const val MAX_FILES = 5_000
     private const val MAX_WHAT = 16 shl 20
 
-    /** Where kashi-live has the packs of channels that the viewer chose, beside what it noted of its last look for new ones. */
+    /** Where kashi-live has the packs of channels that the viewer chose, beside what it noted of its last look for new ones, and which of its own files the channels are in. */
     private const val PACKS = "satellite-list-v1"
 
     /** Of this one box or moment: its Wi-Fi, what was measured or looked for, what is downloaded or being recorded. */
@@ -38,7 +38,7 @@ object BackupWhat {
         "kashi" to Regex("clock|start|inFront|lookedForNew|updateLater|vpnBack|films|had|backupAt"),
         "irnetfree" to Regex("update(CheckedAt|Latest|Url|Dismissed)|notifAsked|batteryCardDismissed"),
         "recorder" to Regex("folder"),
-        PACKS to Regex("etag|checked|attempt|next"),
+        PACKS to Regex("etag|checked|attempt|next|generation"),
         "supplemental-guides" to Regex("due\\d+"))
     fun stays(file: String, key: String = ""): Boolean = file in STAYS || STAY[file]?.matches(key) == true
 
