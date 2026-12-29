@@ -614,7 +614,7 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 :is(#careNow, #careNews) .drawing { flex: none; color: var(--soft); } :is(#careNow, #careNews) .drawing svg { width: 26px; height: 26px; }
 :is(#careNow, #careNews) span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; } #careNow span { font-weight: 800; }
 #careNews b { line-height: 1.5; } #careNews small { color: var(--soft); font-size: .9rem; line-height: 1.5; }
-#careNow .bad, #careNow .bad .drawing, #careNews .still :is(.drawing, small) { color: var(--gold); }
+#careNow .bad, #careNow .bad .drawing, #careNews .lasts :is(.drawing, small) { color: var(--gold); }
 #careSaid { border: 2px solid var(--gold); font-weight: 800; } #careApp { display: grid; align-items: center; min-height: 44px; }
 
 /* ---------- in English ---------- */

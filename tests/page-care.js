@@ -49,6 +49,7 @@ async function byTheBox() {
   check('a power cut says when, by this phone\'s clock and zone, and how long', first.split('\n')[1] === 'برق باکس قطع شد | دیروز ۲۱:۴۰، ۳ ساعت و ۱۰ دقیقه', first);
   check('a name is a text and never a page', first.includes('<img src=x') && await P.js(`!$('careNews').querySelector('img') && !window.boomed`), first);
   check('what this page does not know is left out, and the older ones wait behind a button', !first.includes('spark') && first.split('\n').length === 4 && await P.js(`!$('careAll').hidden`), first);
+  check('one that still lasts is a row like the others', await P.js(`(() => { const [a, b] = $('careNews').children, at = (l) => l.querySelector('span').getBoundingClientRect(); return Math.abs(a.offsetHeight - b.offsetHeight) < 3 && at(a).right === at(b).right && at(a).width === at(b).width; })()`), await P.js(`[...$('careNews').children].map((l) => l.offsetWidth + '×' + l.offsetHeight).join(' ')`));
   await P.press('#careAll'); const all = await news(); check('a press shows them all', all.split('\n').length === 7 && await P.js(`$('careAll').hidden`), all);
   check('off and on again at once was a start anew, longer was off', all.split('\n')[3].startsWith('از خود تلویزیون خاموش شد') && all.split('\n')[4].startsWith('از خود تلویزیون از نو روشن شد'), all);
   check('and days are said as days', all.split('\n')[6].endsWith('۳ روز'), all);

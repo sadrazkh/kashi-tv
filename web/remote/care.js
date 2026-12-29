@@ -95,7 +95,7 @@ function drawNewsOf() {
   drawnNews = now;
   $('careNews').replaceChildren(...some.map((x) => {
     const { icon, is } = NEWS[x.what], when = whenWas(x.at - cared.off), still = x.ms === null;
-    return el('li', { className: still ? 'still' : '' }, drawing(icon), el('span', {}, el('b', { textContent: is(x) }), el('small', { textContent: still ? tr`از ${when} تا حالا` : x.ms < 6e4 ? when : tr`${when}، ${lasted(x.ms)}` })));
+    return el('li', { className: still ? 'lasts' : '' }, drawing(icon), el('span', {}, el('b', { textContent: is(x) }), el('small', { textContent: still ? tr`از ${when} تا حالا` : x.ms < 6e4 ? when : tr`${when}، ${lasted(x.ms)}` })));
   }));
   if (!some.length) $('careNews').replaceChildren(el('li', { textContent: tr`این چند روز همه چیز خوب بوده.` }));
 }
