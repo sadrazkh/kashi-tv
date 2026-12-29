@@ -88,9 +88,9 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
     /** The last final release's version; empty: there is none. */
     private fun newest(): String {
         val c = (URL("$RELEASES/latest").openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false; connectTimeout = 10_000; readTimeout = 10_000 }
-        val to = try { c.responseCode; c.getHeaderField("Location").orEmpty() } finally { c.disconnect() }
+        val (code, to) = try { c.responseCode to c.getHeaderField("Location").orEmpty() } finally { c.disconnect() }
         // a hotel's or a filter's own page leads elsewhere, and is no word about Kashi
-        return tagIn(to) ?: throw java.io.IOException("led to: ${to.take(80)}")
+        return tagIn(to) ?: throw java.io.IOException("$code led to: ${to.take(80)}")
     }
 
     private fun apkOf(tag: String) = "$RELEASES/download/v$tag/kashi-tv-${if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"}.apk"

@@ -248,7 +248,9 @@ const socks = (port) => net.createServer((c) => {
   }
   // ---- a newer Kashi: this one calls itself 0.1.0, and GitHub has a later one. It is asked about at once, and answered with the TV's own keys
   const asks = async () => { const t = (await screen()).text; return t.includes('نصب کن') && t.replace(/[\u2066-\u2069]/g, ''); };
-  const asked1 = await within(asks, 120); await sleep(1200); shot('newer');
+  // GitHub now and then has no answer: then Kashi asks again after two minutes, and that has to be seen as well
+  const deaf = () => sh('logcat -d -s Installer').includes('no word from GitHub');
+  let asked1 = await within(asks, 120); if (!asked1 && deaf()) { note('GitHub had no answer; Kashi has to ask again by itself'); asked1 = await within(asks, 260); } await sleep(1200); shot('newer');
   check('soon after the start the TV asks about the newer version', /نسخه‌ی \d+\.\d+\.\d+ کاشی آمده/.test(asked1) && asked1.includes('بعداً'), `${asked1 || (await screen()).text} ${quiet(() => sh('logcat -d -s Installer').slice(-300))}`);
   if (asked1) { sh('input keyevent DPAD_LEFT'); await sleep(500); sh('input keyevent DPAD_CENTER'); check('«بعداً» brings the tiles', await until(async () => !(await asks()) && (await screen()).text.includes('کنترل با گوشی'), 10)); }
   await sleep(2000); shot('home');
