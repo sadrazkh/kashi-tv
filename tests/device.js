@@ -676,7 +676,9 @@ const socks = (port) => net.createServer((c) => {
     // it is pulled out in the middle of the next one. Android may end Kashi for the files it had open there, and Android 11 takes its own storage away for a moment, too
     const before = pidOf(PKG), whole = () => quiet(() => sh('stat -c %s /sdcard/Large.bin')) === String(400 * 1048576);
     if (flash?.write) { sh('dd if=/dev/zero of=/sdcard/Large.bin bs=1048576 count=400'); await put('move', { place: 'box', paths: ['Large.bin'], to: uuid, into: '' }); const half = await until(async () => { const j = (await state()).files?.job; return j?.done > 0 && j; }, 10); note('pulled out at ' + JSON.stringify(half)); }
-    sh(`sm unmount ${vol}`); check('pulled out under a film, the film ends', await until(async () => !(await playing()), 15), JSON.stringify(await playing()));
+    // what it ended it brings back one after another, ten seconds between them: with the storage's own services before Kashi's that is half a minute
+    sh(`sm unmount ${vol}`); const wentAt = Date.now(), ended = flash?.write && pidOf(PKG) !== before;
+    check('pulled out under a film, the film ends', await within(async () => !(await playing()), ended ? 60 : 15), await playing().then(JSON.stringify, String)); if (ended) note(`Kashi was back ${Math.round((Date.now() - wentAt) / 1000)} s after Android had ended it`);
     if (flash?.write) {
       const job = await until(async () => (await state()).files?.job?.said, 40); check('and a move to it says so, and has lost nothing', job?.includes('گم نشده') && await until(whole, 40), JSON.stringify([job, (await state()).files, quiet(() => sh('ls -l /sdcard/')) + quiet(() => sh('logcat -d -s Files').slice(-900))]));
       await put('stop', {}); check('that can be put away', (await state()).files.job === null); quiet(() => sh('rm -f /sdcard/Large.bin'));

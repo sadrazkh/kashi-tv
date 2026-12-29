@@ -14,13 +14,14 @@ process.env.TELL = '1';                                  // the times too
 const tv = (o) => fetch(`http://127.0.0.1:${SIM}/sim/tv`, o && { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json());
 
 /** Runs in the page, with nothing but line.js there. Gives [[what, ok, more], …]. */
-async function trial(box, code, long) {
+async function trial(box, code, long, fresh) {
   const out = [], check = (what, ok, more = '') => out.push([what, !!ok, String(more)]);
   const attempt = async (what, f) => { const t = performance.now(); try { const more = await f(); check(what, true, (more || '') + ' ' + Math.round(performance.now() - t) + ' ms'); } catch (e) { check(what, false, `${e} ${e && e.stack || ''}`); } };      // Safari's stack is without the words
   const must = (ok, why) => { if (!ok) throw new Error(why); };
   let line, token;
   const ask = async (path, o, to = line) => { const r = await to.call('api/' + path, { method: o ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, ...(o && { 'Content-Type': 'application/json' }) }, body: o && JSON.stringify(o) }); return { status: r.status, ...(await r.json()) }; };
-  await attempt('the line opens', async () => { line = await Line.open(box, 15); });
+  // [fresh]: the first page of a simulator that has just started. It may not come to it in time once; the app asks again then, too
+  await attempt('the line opens', async () => { try { line = await Line.open(box, 15); } catch (e) { if (!fresh) throw e; line = await Line.open(box, 15); return `at the second try, after «${e.message}»,`; } });
   if (!line) return out;
   await attempt('the box answers on it', async () => { token = 'x'; const r = await ask('state'); must(r.status === 401 && /[آ-ی]/.test(r.error), JSON.stringify(r)); });
   await attempt('pairing', async () => { const r = await ask('pair', { code, name: 'آیفون' }); must(/^[0-9a-f]{64}$/.test(r.token), JSON.stringify(r)); token = r.token; });
@@ -91,7 +92,7 @@ const serve = async (req, res) => {
   if (q.has('token')) return res.end(`<!DOCTYPE html><meta charset="utf-8"><title>line</title><p>…</p><script>${source()}
     abroad(${q.get('box')}, '${q.get('token')}').then((r) => fetch('/', { method: 'POST', body: JSON.stringify(r) }));</script>`);
   res.end(q.has('box') ? `<!DOCTYPE html><meta charset="utf-8"><title>line</title><p>…</p><script>${source()}
-    trial(${q.get('box')}, ${JSON.stringify(code)}, ${q.get('long')}).catch((e) => [['the page', false, String(e)]]).then((r) => fetch('/?run=${q.get('run')}', { method: 'POST', body: JSON.stringify(r) }));</script>` : '');
+    trial(${q.get('box')}, ${JSON.stringify(code)}, ${q.get('long')}, ${q.get('fresh')}).catch((e) => [['the page', false, String(e)]]).then((r) => fetch('/?run=${q.get('run')}', { method: 'POST', body: JSON.stringify(r) }));</script>` : '');
 };
 /** The phone's page itself, with a script of ours behind it that tells how it went: what only that phone's own browser can show. */
 const watched = async (req, res) => {
@@ -155,7 +156,7 @@ const said = (where, list) => { if (!list) return check(where + ': the page said
   await asked('away', { url: `http://${home}:${RELAY}`, key: 'a-key-for-this-test' }); const relay = await until(async () => { const { away } = await asked('state'); return away.up && away.url; });
   check('the box has joined a relay', relay, relay);
   const fromAfar = `http://localhost:${PAGE}/?token=${token}&box=${encodeURIComponent(JSON.stringify({ relay, print }))}`;
-  const address = (base, long) => `${base}/?box=${encodeURIComponent(JSON.stringify(box))}&run=${run}&long=${long}`;
+  const address = (base, long) => `${base}/?box=${encodeURIComponent(JSON.stringify(box))}&run=${run}&long=${long}&fresh=${ios && run === 1}`;
 
   if (ios) {
     const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8' });
