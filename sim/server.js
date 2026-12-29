@@ -741,4 +741,5 @@ const server = http.createServer((req, res) => {
     send(200, TYPES[name.split('.').pop()] || 'text/plain', fs.readFileSync(path.join(WEB, name)));
   });
 });
+server.keepAliveTimeout = 150000;                          // the usual five seconds pass while a busy machine stands still, and the tests' next request finds its line gone
 server.listen(PORT, '127.0.0.1', () => console.log(`TV: http://localhost:${PORT}/tv   phone: http://localhost:${PORT}/`));
