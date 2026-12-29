@@ -173,7 +173,7 @@ class BackupTest {
 
     /** Settings are kept by three programs in this APK, and each may get new ones. What is no text has to be named in BackupWhat, or a backup with it cannot be made. */
     @Test fun everySettingIsKnownByItsKind() {
-        val kinds = mapOf("Int" to 'i', "Long" to 'l', "Boolean" to 'b', "Float" to 'f', "StringSet" to 'S'); val files = listOf("kashi", "irnetfree", "appearance", "library", "playlist", "recorder", "supplemental-guides", "sports", "tracks-v1")
+        val kinds = mapOf("Int" to 'i', "Long" to 'l', "Boolean" to 'b', "Float" to 'f', "StringSet" to 'S'); val files = listOf("kashi", "irnetfree", "appearance", "library", "playlist", "recorder", "supplemental-guides", "sports", "tracks-v1", "live_record_defaults")
         val ofFilesThatStay = setOf("intl", "domestic", "persiana", "satellite", "next", "reviewed", "generation", "last", "stickyStreak", "stickyRestartAt", "due")
         val found = listOf("src/main/java", "../live/src/main/java", "../../live/app/src/main/java", "../../vpn/android/app/src/main/java").map(::File).onEach { assertTrue("$it", it.isDirectory) }
             .flatMap { it.walk().filter { f -> f.extension == "kt" }.toList() }.flatMap { it.readLines() }.filter { "edit()" in it }
