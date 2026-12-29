@@ -2,7 +2,7 @@
 // node --test relay/test.js — a pretend box, a phone and the real relay between them.
 const test = require('node:test'), assert = require('node:assert'), http = require('http'), path = require('path'), crypto = require('crypto');
 const dgram = require('dgram');
-const { createRelay, createBridge, who } = require('./server');
+const { createRelay, createBridge, who, word } = require('./server');
 const KEY = 'a key of the relay', SECRET = crypto.randomBytes(32).toString('hex');
 const ID = crypto.createHash('sha256').update(SECRET).digest('hex').slice(0, 32);
 
@@ -87,14 +87,14 @@ test('outlives rude requests', async (t) => {
 
 test('says its version to a box, and to nobody else', async (t) => {
   const url = await relay(t, { version: '0.8.0' });
-  assert.deepEqual(await (await box(url, 'hello')).json(), { box: ID, raw: true, version: '0.8.0' });
+  assert.deepEqual(await (await box(url, 'hello')).json(), { box: ID, raw: true, watch: true, version: '0.8.0' });
   for (const path of ['/', '/version', `/b/${ID}/`, `/b/${ID}/version`]) assert.ok(!(await (await fetch(url + path)).text()).includes('0.8.0'), path);
   assert.ok(!(await (await fetch(`${url}/box/hello`, { method: 'POST', headers: { Authorization: 'Bearer wrong', 'X-Box': 'a'.repeat(64) } })).text()).includes('0.8.0'));
 });
 
 test('takes an answer as it is, and hands it on so', async (t) => {
   const url = await relay(t), bytes = Buffer.concat([Buffer.from('{"n":1}\n'), crypto.randomBytes(200000)]);
-  assert.deepEqual(await (await box(url, 'hello')).json(), { box: ID, raw: true });
+  assert.deepEqual(await (await box(url, 'hello')).json(), { box: ID, raw: true, watch: true });
   await living(t, url, () => [200, 'application/octet-stream', bytes]);
   const r = await fetch(`${url}/b/${ID}/api/screen?raw=1`);
   assert.equal(r.headers.get('content-type'), 'application/octet-stream'); assert.equal(r.headers.get('content-length'), String(bytes.length));
@@ -133,6 +133,75 @@ test('a box whose line broke is waited for a little, one that went off is not', 
   await raw(url, asks[0].id, 200, 'application/json', '{}'); assert.equal((await phone).status, 200);
   const at = Date.now(), r = await fetch(`${url}/b/${ID}/api/state`);
   assert.equal(r.status, 503); assert.match((await r.json()).error, /وصل نیست/); assert.ok(Date.now() - at < 1000);
+});
+
+const WORD = { url: 'https://web.push.apple.com/abc', headers: { Authorization: 'vapid t=a, k=b', TTL: '3600', Cookie: 'x' }, body: Buffer.from('locked').toString('base64') };
+/** A relay that notes what it would send, and how each was taken. */
+async function watching(t, says = () => 201, opts = {}) {
+  const sent = [], url = await relay(t, { hold: 60, gone: 100, tick: 20, least: 100, rest: 60, push: async (w) => { const s = says(w, sent.length); sent.push(w); return s; }, ...opts });
+  return { url, sent, watch: async (after, sends) => (await box(url, 'watch', { after, sends })) };
+}
+
+test('a box that went dark: its word goes out once, and it hears of that when it is back', async (t) => {
+  const { url, sent, watch } = await watching(t);
+  assert.deepEqual(await (await watch(200, [WORD])).json(), { told: null });
+  for (let i = 0; i < 6; i++) await box(url, 'poll');                  // there, for longer than that
+  assert.equal(sent.length, 0);
+  const at = Date.now(); while (!sent.length && Date.now() - at < 2000) await nap(10);
+  assert.ok(Date.now() - at >= 120, 'too early'); await nap(300);
+  assert.deepEqual(sent.map((w) => [w.url, w.headers, w.body.toString()]), [[WORD.url, { Authorization: 'vapid t=a, k=b', TTL: '3600' }, 'locked']]);
+  const off = await (await fetch(`${url}/b/${ID}/api/state`)).json(); assert.ok(off.since >= 400 && off.since < 3000, String(off.since));
+  await box(url, 'poll'); await nap(250); assert.equal(sent.length, 1, 'said again without a new word');
+  const { told } = await (await watch(200, [WORD])).json(); assert.ok(told >= 300 && told < 3000, String(told));
+  assert.deepEqual(await (await watch(200, [WORD])).json(), { told: null });
+});
+
+test('a word taken back is not sent, and one box has nothing to do with another', async (t) => {
+  const { url, sent, watch } = await watching(t);
+  await watch(100, [WORD]); assert.equal((await watch(0, [])).status, 200);
+  await box(url, 'watch', { after: 100, sends: [{ ...WORD, url: 'https://web.push.apple.com/other' }] }, KEY, crypto.randomBytes(32).toString('hex'));
+  await nap(400); assert.deepEqual(sent.map((w) => w.url), ['https://web.push.apple.com/other']);
+  assert.equal((await box(url, 'watch', { after: 100, sends: [WORD] }, 'wrong key here')).status, 401);
+  assert.equal((await fetch(`${url}/b/${ID}/api/state`).then((r) => r.json())).since > 0, true);
+  assert.equal('since' in await (await fetch(`${url}/b/${'0'.repeat(32)}/api/state`)).json(), false);
+});
+
+test('a word that did not get through is tried again while the box is away, a dead one is not', async (t) => {
+  const dead = { ...WORD, url: 'https://web.push.apple.com/dead' }, tries = {};
+  const { url, sent, watch } = await watching(t, (w) => { const n = tries[w.url] = (tries[w.url] || 0) + 1; if (w.url === dead.url) return 410; if (n === 1) throw new Error('no net'); return n === 2 ? 503 : 201; });
+  await watch(100, [WORD, dead]); await nap(700);
+  assert.deepEqual(tries, { [WORD.url]: 3, [dead.url]: 1 });
+  assert.ok((await (await watch(100, [])).json()).told > 0);
+  // back before it got through: then nobody is told
+  const lost = await watching(t, () => 0); await lost.watch(100, [WORD]); await nap(150);
+  const n = lost.sent.length; assert.ok(n >= 1);
+  for (let i = 0; i < 5; i++) await box(lost.url, 'poll');
+  assert.ok(lost.sent.length <= n + 1); assert.deepEqual(await (await lost.watch(100, [WORD])).json(), { told: null });
+});
+
+test('a word still on its way when the box is back counts as said', async (t) => {
+  let through; const { url, watch } = await watching(t, () => 201, { push: () => new Promise((r) => { through = r; }) });
+  await watch(100, [WORD]); while (!through) await nap(10);
+  await box(url, 'poll'); assert.ok((await (await watch(100, [WORD])).json()).told >= 0); through(201);
+});
+
+test('a standstill of its own is nobody else’s silence', async (t) => {
+  const { url, sent, watch } = await watching(t, undefined, { tick: 50 });
+  await watch(400, [WORD]);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);   // the whole server stands still
+  await nap(150); assert.equal(sent.length, 0);
+  await box(url, 'poll'); await nap(100); assert.equal(sent.length, 0);
+});
+
+test('it knocks at the push services only, and carries nothing else', async (t) => {
+  const ok = (url) => !!word({ ...WORD, url });
+  for (const u of ['https://fcm.googleapis.com/fcm/send/a:b', 'https://updates.push.services.mozilla.com/wpush/v2/a', 'https://db5p.notify.windows.com/w/?token=a']) assert.ok(ok(u), u);
+  for (const u of ['http://web.push.apple.com/a', 'https://web.push.apple.com:8443/a', 'https://a@web.push.apple.com/a', 'https://127.0.0.1/a', 'https://push.apple.com.example.com/a', 'https://evilpush.apple.com/a', 'https://example.com/web.push.apple.com', 'https://fcm.googleapis.com.example.com/', 'https://web.push.apple.com/' + 'a'.repeat(2048), 'nothing', undefined]) assert.ok(!ok(u), String(u));
+  assert.equal(word({ ...WORD, body: Buffer.alloc(4097).toString('base64') }), null); assert.equal(word({ ...WORD, body: '' }), null);
+  assert.equal(word({ ...WORD, headers: { TTL: '1\r\nX: y' } }), null);
+  const { watch } = await watching(t);
+  for (const [after, sends] of [[99, [WORD]], [86400001, [WORD]], ['x', [WORD]], [200, [{ ...WORD, url: 'https://example.com/' }]], [200, Array(21).fill(WORD)], [200, null], [200, [null]]]) assert.equal((await watch(after, sends)).status, 400, JSON.stringify([after]).slice(0, 80));
+  assert.equal((await watch(200, Array(20).fill({ ...WORD, body: Buffer.alloc(4096).toString('base64') }))).status, 200);
 });
 
 test('its own sentences are in the language of the phone, and the box is told of that too', async (t) => {

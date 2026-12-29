@@ -12,6 +12,9 @@
 // opens /b/<box>/ : the same page the box serves at home, from here, with its api/ carried to the box.
 // The box itself checks every phone's token. Nothing is stored and no request is logged.
 //
+// A box that went dark cannot say so itself. It leaves a word for its phones here (POST /box/watch), locked for each of
+// them and signed, and when nothing has been heard of it for a while that word goes out to Apple's or Google's push service.
+//
 // The phones' app does better: it asks here only to be introduced (POST /b/<box>/api/line), and then the two
 // speak straight with each other, from one country to another, or over the bridge below where their modems let
 // no such line through. That line is locked between the two of them, so this server cannot read it.
@@ -38,6 +41,25 @@ function who(req) {
 const LINES = 1000, LINES_OF_A_BOX = 16, QUIET = 60000, COOKIE = 0x2112a442;
 /** A line's name: new for each, and known only to the phone, its box and this relay. */
 const LINE = /^kashi[0-9a-z]{27}$/;
+
+const LEAST = 60000, MOST = 24 * 3600000, WORDS = 20, WORD = 4096, WATCH_BODY = 256 << 10, TICK = 15000, REST = 60000;
+/** Where a browser's push may live. A box names the address, and this server is to knock nowhere else for it. */
+const PUSH = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)+(push\.apple\.com|notify\.windows\.com))$/;
+const PUSH_SAYS = { authorization: 'Authorization', ttl: 'TTL', urgency: 'Urgency', topic: 'Topic', 'content-encoding': 'Content-Encoding', 'content-type': 'Content-Type' };
+/** One word as a box gave it, or null where it is not one to send. */
+function word(w) {
+  let url; try { url = new URL(w.url); } catch (e) { return null; }
+  const body = Buffer.from(String(w.body || ''), 'base64'), headers = {};
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.href.length > 2048 || !PUSH.test(url.hostname) || !body.length || body.length > WORD) return null;
+  for (const [k, v] of Object.entries(w.headers || {})) {
+    const name = PUSH_SAYS[k.toLowerCase()];
+    if (name) { if (!/^[ -~]{1,1024}$/.test(v)) return null; headers[name] = String(v); }
+  }
+  return { url: url.href, headers, body };
+}
+/** → its status; 0: it was not reached. */
+const post = (w) => fetch(w.url, { method: 'POST', headers: w.headers, body: w.body, redirect: 'manual', signal: AbortSignal.timeout(15000) })
+  .then((r) => { r.body?.cancel().catch(() => {}); return r.status; }, () => 0);
 
 /** What a STUN message says that matters here, or null: { asks, user, chosen, id }. */
 function stun(m) {
@@ -117,9 +139,9 @@ function createBridge() {
 }
 
 /** [version]: as its download has it (tools/version.js). Only a box with the key is told. */
-function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer = ANSWER, bridge = null, shown = 0 }) {
+function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer = ANSWER, bridge = null, shown = 0, least = LEAST, tick = TICK, rest = REST, push = post }) {
   if (String(key || '').length < 12) throw new Error('RELAY_KEY must be 12 characters or more');
-  const boxes = new Map();                  // id → { asks: [], poll: response | null, seen }
+  const boxes = new Map();                  // id → { asks: [], poll: response | null, seen, watch: { after, words, next, going, told } | null }
   const open = new Map();                   // request id → { box, done }
   const guesses = new Map();                // whose → { n, till }: wrong keys and codes of the last minutes, the oldest first
 
@@ -146,6 +168,30 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no); req.on('close', () => no(new Error('cut')));
   });
 
+  const boxOf = (id) => { if (!boxes.has(id)) boxes.set(id, { asks: [], poll: null, seen: 0, watch: null }); return boxes.get(id); };
+
+  // Silence counts only while this server was there to hear: after a sleep or a standstill of its own it begins anew
+  let there = Date.now(), last = there;
+  const silent = (b, now) => (b.poll ? 0 : now - Math.max(b.seen, there));
+  async function tell(b, w, now) {
+    w.next = now + rest; w.going = now;
+    const words = w.words;
+    await Promise.all(words.map(async (m) => {
+      const status = await push(m).catch(() => 0);
+      if (status >= 200 && status < 300) w.told ||= Date.now();
+      // what was not reached is tried again, for as long as the box stays away
+      if (status && status !== 429 && status < 500) w.words = w.words.filter((x) => x !== m);
+    }));
+    w.going = 0;
+  }
+  const watching = setInterval(() => {
+    const now = Date.now();
+    if (now - last > tick * 3) there = now;
+    last = now;
+    for (const b of boxes.values()) { const w = b.watch; if (w?.words.length && now >= w.next && silent(b, now) >= w.after) tell(b, w, now); }
+  }, tick);
+  watching.unref();
+
   /** Gives a waiting box what has come for it. */
   function hand(b) {
     if (!b.poll || !b.asks.length) return;
@@ -159,16 +205,22 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     // a box that has been here is let in whoever else guesses from its address: half a town may share one
     if (!boxes.has(id) && tired(whose)) return json(res, 429, { error: 'wait' });
     if (!crypto.timingSafeEqual(sha(given), sha(key)) || !/^[0-9a-f]{64}$/.test(secret)) { wrong(whose); return json(res, 401, { error: 'key' }); }
-    const raw = req.headers['x-ask'], sent = await read(req, BOX_BODY), body = raw ? {} : JSON.parse(sent.toString('utf8') || '{}');
-    if (what === 'hello') return json(res, 200, { box: id, raw: true, ...(version && { version }) });
+    const raw = req.headers['x-ask'], sent = await read(req, what === 'watch' ? WATCH_BODY : BOX_BODY), body = raw ? {} : JSON.parse(sent.toString('utf8') || '{}');
+    if (what === 'hello') return json(res, 200, { box: id, raw: true, watch: true, ...(version && { version }) });
     if (what === 'answer') {
       const w = open.get(raw || body.id);
       if (w?.box === id) { if (raw) w.done(Number(req.headers['x-status']), req.headers['content-type'], sent); else w.done(body.status, body.type, Buffer.from(body.body || '', 'base64')); }
       return json(res, 200, {});
     }
+    if (what === 'watch') {
+      const { after, sends } = body, words = Array.isArray(sends) && sends.length <= WORDS ? sends.map(word) : [null];
+      if (words.includes(null) || (words.length && !(after >= least && after <= MOST))) return json(res, 400, { error: 'watch' });
+      const b = boxOf(id), told = b.watch?.told || b.watch?.going;       // one on its way may still arrive
+      b.seen = Date.now(); b.watch = words.length ? { after, words, next: 0, going: 0, told: 0 } : null;
+      return json(res, 200, { told: told ? Date.now() - told : null });
+    }
     if (what !== 'poll') return json(res, 404, {});
-    let b = boxes.get(id);
-    if (!b) boxes.set(id, b = { asks: [], poll: null, seen: 0 });
+    const b = boxOf(id);
     if (b.poll) json(b.poll, 200, { asks: [] });          // an older wait of the same box, its line gone
     b.poll = res; b.seen = Date.now();
     const timer = setTimeout(() => { if (b.poll === res) { b.poll = null; b.seen = Date.now(); json(res, 200, { asks: [] }); } }, hold);
@@ -188,12 +240,13 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     res.setHeader('Access-Control-Allow-Origin', '*');
     if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', { 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' });
     if (req.method !== 'GET' && req.method !== 'POST') return json(res, 405, {});
-    const tx = inTongue(url), off = JSON.stringify({ error: tx('تلویزیون الان به اینترنت وصل نیست', 'The TV isn’t connected to the internet right now') });
+    const tx = inTongue(url);
+    const off = () => JSON.stringify({ error: tx('تلویزیون الان به اینترنت وصل نیست', 'The TV isn’t connected to the internet right now'), ...(boxes.get(id)?.seen && { since: Date.now() - boxes.get(id).seen }) });
     // these two are open to whoever has a code; no paired phone is ever stopped here
     const whose = /^api\/(pair|go)$/.test(name) && who(req), guess = whose && id + whose;
     if (guess && tired(guess)) return json(res, 429, { error: tx('این کد چند بار اشتباه بود. ده دقیقه صبر کن.', 'The code was wrong a few times. Wait ten minutes.') });
     const b = boxes.get(id);
-    if (!b || (!b.poll && Date.now() - b.seen > gone)) return send(res, 503, 'application/json', off);
+    if (!b || (!b.poll && Date.now() - b.seen > gone)) return send(res, 503, 'application/json', off());
     if (b.asks.length >= WAITING) return json(res, 503, { error: tx('تلویزیون سرش شلوغ است، کمی صبر کن', 'The TV is busy, wait a moment') });
     const body = await read(req, PHONE_BODY), query = Object.fromEntries(url.searchParams);
     if (name === 'api/line') {
@@ -209,7 +262,7 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     const ask = crypto.randomBytes(12).toString('hex');
     const late = setTimeout(() => w.done(504, 'application/json', JSON.stringify({ error: tx('تلویزیون جواب نداد', 'The TV didn’t answer') })), answer);
     // nobody has come for it: the box went off after its last wait
-    const left = setTimeout(() => { if (b.asks.some((a) => a.id === ask)) w.done(503, 'application/json', off); }, gone);
+    const left = setTimeout(() => { if (b.asks.some((a) => a.id === ask)) w.done(503, 'application/json', off()); }, gone);
     const forget = () => { clearTimeout(late); clearTimeout(left); b.asks = b.asks.filter((a) => a.id !== ask); open.delete(ask); };
     const w = { box: id, done: (status, type, out) => {
       forget();
@@ -231,11 +284,12 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
       : Promise.resolve(send(res, url.pathname === '/' ? 200 : 404, 'text/plain; charset=utf-8', url.pathname === '/' ? 'Kashi relay' : 'not found'));
     work.catch((e) => { if (!res.headersSent) json(res, e.status || 400, { error: e.status ? inTongue(url)('این فایل برای فرستادن از راه دور بزرگ است', 'This file is too large to send from afar') : inTongue(url)('درخواست خوانا نبود', 'The request could not be read') }); });
   });
+  server.on('close', () => clearInterval(watching));
   // longer than Caddy keeps an idle line (two minutes), or now and then a key press goes into one just closed
   server.keepAliveTimeout = 150000;
   return server;
 }
-module.exports = { createRelay, createBridge, who };
+module.exports = { createRelay, createBridge, who, word };
 
 if (require.main === module) {
   // beside this file in the relay's own download, in web/remote in the repository
