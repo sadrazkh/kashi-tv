@@ -828,7 +828,7 @@ db.commit()`, file, ...mine3]);
     const said = [await ask('link', wrong), await english('link', wrong)]; check('it begins in Persian, and answers each phone in that phone\'s language', (await state()).lang === 'fa' && FA.test(said[0].error) && said[1].status === 400 && !FA.test(said[1].error), JSON.stringify(said));
     check('a third language is refused', (await ask('language', { lang: 'de' })).status === 400 && (await state()).lang === 'fa');
     const now = await ask('language', { lang: 'en' }); let texts = [], left = [];
-    const read = async () => { texts = (await screen()).nodes.map((d) => d.text || d['content-desc']).filter(Boolean); left = texts.filter((t) => FA.test(t) && !theirs.includes(t) && t !== 'کاشی' && t !== 'فارسی'); return texts.join(' | '); };
+    const read = async () => { texts = (await screen()).nodes.map((d) => d.text || d['content-desc']).filter(Boolean); left = texts.filter((t) => FA.test(t) && !theirs.includes(t) && !['کاشی', 'Kashi کاشی', 'فارسی'].includes(t)); return texts.join(' | '); };
     check('the TV is in English at once', now.status === 200 && await until(async () => /Phone remote/.test(await read()), 15) && !left.length, texts.join(' | ')); shot('english-home');
     check('a Persian phone is still answered in Persian', (await state()).lang === 'en' && FA.test((await ask('link', wrong)).error));
     await tap(/^Phone remote$/); check('so is the page that a phone scans, which offers Persian', await until(async () => { const t = await read(); return /فارسی/.test(t) && /Leave Kashi/.test(t); }, 15) && !left.length, texts.join(' | ')); shot('english-pair');

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Kashi's name in every language. kashi-live has an English one for its own, and on a box in English that would be Kashi's -->
-    <string name="app_name">کاشی</string>
+    <!-- Android's own language may be another than Kashi's: whoever reads either of the two finds it in Android's lists -->
+    <string name="app_name">Kashi کاشی</string>
     <string name="keys_label">Kashi buttons</string>
     <string name="now_label">Kashi: what is playing now</string>
     <string name="keys_description">So that the phone can press Up, Down, OK and Back in place of the remote.</string>
