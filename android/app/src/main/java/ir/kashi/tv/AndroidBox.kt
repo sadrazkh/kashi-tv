@@ -424,7 +424,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override fun vpnUp(seconds: Int): Boolean {
         repeat(seconds * 2) { if (VpnState.state.value == ConnState.CONNECTED) return true; Thread.sleep(500) }
-        return false
+        return VpnState.state.value == ConnState.CONNECTED
     }
 
     fun connect(): String? = Kashi.onMain {

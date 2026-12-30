@@ -42,7 +42,7 @@ class ControlService : Service() {
     private val ends = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             val then = goAsync()
-            thread(name = "care") { try { Kashi.of(ctx).care.heard(intent.action) } catch (e: Exception) { Log.w(TAG, "care: ${e.javaClass.simpleName}") } finally { then.finish() } }
+            thread(name = "care") { try { Kashi.of(ctx).run { if (intent.action != Intent.ACTION_SHUTDOWN) daily.screen(intent.action == Intent.ACTION_SCREEN_ON); care.heard(intent.action) } } catch (e: Exception) { Log.w(TAG, "care: ${e.javaClass.simpleName}") } finally { then.finish() } }
         }
     }
 

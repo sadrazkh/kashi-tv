@@ -44,7 +44,8 @@ async function all() {
 
   // the box has it, and only the answer is lost
   await P.js(`window.real = ask; ask = async (path, ...o) => { const r = await real(path, ...o); if (path === 'voice/new') throw new TypeError('gone'); return r; }; $('say').value = 'فردا می‌آییم'`); await P.press('#sayNow'); check('without an answer the sentence stays in its field', await says('toast', 'جواب نمی‌دهد') && await P.js(`$('say').value === 'فردا می‌آییم'`));
-  await P.js(`ask = real`); await P.sees(`!$('sayNow').disabled`); await P.press('#sayNow'); check('and sent again it is not there twice', await says('toast', 'می‌ماند') && await P.js(`$('say').value === ''`) && (await tv()).voice.all.filter((m) => m.text === 'فردا می‌آییم').length === 1, JSON.stringify((await tv()).voice.all));
+  await P.js(`$('toast').textContent = ''; ask = async (path, ...o) => { if (path === 'voice') throw Object.assign(new Refused('later'), { status: 503 }); return real(path, ...o); }`); await P.sees(`!$('sayNow').disabled`); await P.press('#sayNow'); check('nor does a relay that has no line to the TV make it forget that it went', await P.sees(`$('toast').textContent && !$('sayNow').disabled`) && await P.js(`$('say').value === 'فردا می‌آییم' && wrote?.text === 'فردا می‌آییم'`));
+  await P.js(`ask = real`); await P.press('#sayNow'); check('and sent again it is not there twice', await says('toast', 'می‌ماند') && await P.js(`$('say').value === ''`) && (await tv()).voice.all.filter((m) => m.text === 'فردا می‌آییم').length === 1, JSON.stringify((await tv()).voice.all));
   await P.js(`$('say').value = 'فردا می‌آییم'`); await P.press('#sayNow'); check('but who means it twice may say it twice', await until(async () => (await tv()).voice.all.filter((m) => m.text === 'فردا می‌آییم').length === 2)); await tv({ voice: { put: [] } });
 
   // ---- a reminder that nobody saw

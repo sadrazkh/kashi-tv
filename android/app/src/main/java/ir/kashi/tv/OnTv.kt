@@ -155,7 +155,8 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
     /** The channel that is on, or the video of YouTube that was opened by Kashi. */
     fun whole(): Last.On? {
         liveNow.fresh().takeIf { it.optBoolean("open") && it.optString("state") == Heard.PLAYING }?.let { o -> return o.optJSONObject("channel")?.let { Last.On(Daily.LIVE, it.optString("id"), it.optString("name")) } }
-        val h = Heard.choose(heard().map { it.first }, RemoteKeys.live?.shown(), ctx.packageName, SystemClock.elapsedRealtime())?.takeIf { it.state == Heard.PLAYING && it.title.isNotEmpty() } ?: return null
+        val all = heard().map { it.first }; if (all.none { it.state == Heard.PLAYING }) return null
+        val h = Heard.choose(all, if (all.size == 1) null else RemoteKeys.live?.shown(), ctx.packageName, SystemClock.elapsedRealtime())?.takeIf { it.state == Heard.PLAYING && it.title.isNotEmpty() } ?: return null
         return parts.box.youtube.seen(h.title)?.let { Last.On(Daily.VIDEO, it, h.title) }
     }
 

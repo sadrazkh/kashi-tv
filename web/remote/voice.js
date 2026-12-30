@@ -192,7 +192,7 @@ window.addEventListener('pagehide', hush);
 /** The phone would sleep in the middle of it, and with the page out of sight the recording ends. A page on plain http is not given this. */
 let voiceLock = null;
 function stayOn() {
-  const on = () => tape?.step === 'on' || parcels.some((p) => p.token === token && !p.said);
+  const on = () => tape?.step === 'on' || parcels.some((p) => p.token === token && !p.said && !p.bin);
   if (!on()) { voiceLock?.release().catch(() => {}); voiceLock = null; } else if ((!voiceLock || voiceLock.released) && !document.hidden) navigator.wakeLock?.request('screen').then((l) => { if (on() && (!voiceLock || voiceLock.released)) voiceLock = l; else l.release(); }).catch(() => {});
 }
 

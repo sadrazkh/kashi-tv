@@ -35,8 +35,25 @@ class LastTest {
         a.look(50 * min, news); assertEquals(0L, box("2").asks(50 * min - 1_000)!!.second); assertNull(box("2").asks(40 * min))
     }
 
+    @Test fun aTvThatWasSwitchedOffStaysQuiet() {
+        val a = box("1"); a.look(10 * min, news); a.off(); assertNull(saved); assertNull(box("2").asks(11 * min)); a.look(12 * min, film); assertEquals(film, box("2").asks(13 * min)!!.first)
+        // off in the minute after a start, before anybody was asked: the TV that comes back with the box may do so
+        val b = box("2"); b.off(); assertEquals(film, b.asks(13 * min)!!.first); assertEquals(film, box("3").asks(13 * min)!!.first)
+    }
+
+    @Test fun whatBringsTheBoxDownIsNotStartedForEver() {
+        box("1").look(10 * min, film)
+        val b = box("2"); b.asks(12 * min); assertEquals(false, b.again); b.done(12 * min); assertNull(saved); b.look(12 * min + 15_000, film)
+        val c = box("3"); assertEquals(film, c.asks(14 * min)!!.first); assertEquals("two minutes later the box was off again", true, c.again); c.done(); c.look(15 * min, film); assertEquals("somebody said yes", false, box("4").again)
+        // it was on for a good while after it had gone on by itself
+        val d = box("4"); d.done(16 * min); d.look(16 * min, film); d.look(21 * min, film); assertEquals(true, box("5").again); d.look(26 * min, film); assertEquals(false, box("5").again)
+        // Kashi alone was started anew meanwhile
+        val e = box("5"); e.done(30 * min); e.look(30 * min, film); box("5").look(35 * min, film); assertEquals(true, box("6").again)
+    }
+
     @Test fun notWithinOneStart() {
-        box("1").look(10 * min, news); assertNull("Kashi alone was started anew", box("1").asks(11 * min))
+        box("1").look(10 * min, news); val same = box("1"); assertNull("Kashi alone was started anew", same.asks(11 * min))
+        assertEquals("and before it has looked", news, box("2").asks(11 * min)!!.first); same.look(11 * min, null); same.look(12 * min, null); assertNull("it was no longer on", saved); box("1").look(10 * min, news)
         // something else is on by now
         val b = box("2"); b.look(12 * min, film); assertNull(b.asks(12 * min)); assertEquals(film, box("3").asks(12 * min)!!.first)
         for (broken in listOf("", "{", "{}", """{"boot":"9","kind":"live"}""")) assertNull(Last(broken, {}, "1").asks(0))
