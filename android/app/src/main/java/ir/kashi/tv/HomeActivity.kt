@@ -132,8 +132,6 @@ class HomeActivity : ComponentActivity() {
             // all of it anew in another language: a sentence is read where it is said, and no screen has to watch for it
             val language by Tongue.tv.collectAsState()
             key(language) { Home(parts, turn.intValue) }
-            // Home paints all of the screen itself: what the window has under it would be painted beneath each picture, and a weak box is slow at just that
-            LaunchedEffect(Unit) { repeat(2) { withFrameNanos { } }; window.setBackgroundDrawable(null) }
         }
         coming(intent)
         came(intent)
