@@ -165,10 +165,10 @@ const fromAfar = (relay, print) => onPhone(`if (!window.ownPeers) { const own = 
 
 /** How much internet it says it has used these days: {what: [past the VPN, by it]}, in MB. */
 const spent = async () => Object.fromEntries(((await ask('usage')).sums?.['7'] || []).map((x) => [x.id, [x.direct / 1048576, x.vpn / 1048576]]));
-/** How much more it is after [bring], once it has counted: every ten seconds. */
-async function costs(bring) {
+/** How much more it is after [bring], once it has counted: every ten seconds. [again]: and has looked once more, which is when it knows what the VPN had been holding. */
+async function costs(bring, again) {
   await sleep(11000); const before = await spent(); await bring(); let now = {}; const sum = (o) => Object.values(o).reduce((a, [d, v]) => a + d + v, 0);
-  await until(async () => { now = await spent(); return sum(now) - sum(before) > BIG.length / 1048576 * .97; }, 24);
+  await until(async () => { now = await spent(); return sum(now) - sum(before) > BIG.length / 1048576 * .97; }, 24); if (again) { await sleep(11000); now = await spent(); }
   return Object.fromEntries(Object.entries(now).map(([k, v]) => [k, v.map((n, i) => Math.round((n - (before[k]?.[i] || 0)) * 10) / 10)]).filter(([, v]) => v[0] || v[1]));
 }
 /** The 24 MB, and how many bytes came. nc of Android 9 reads once more when the other end hangs up, and drops the rest that has come (pollinate() of toybox, mended later): it is nc that leaves, when nothing came for four seconds (-q). */
@@ -1023,7 +1023,7 @@ db.commit()`, file, ...mine3]);
   if (up) {
     const got = () => shLater(`printf 'GET / HTTP/1.0\\r\\nHost: kashi.test\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`);
     check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from kashi.test'), 15), reached.slice(-5).join());
-    let big = ''; await cover(app.pkg); const byIt = await costs(async () => { big = await bigBy('198.51.100.7', 80); });
+    let big = ''; await cover(app.pkg); const byIt = await costs(async () => { big = await bigBy('198.51.100.7', 80); }, true);
     check('and is counted as that, once', Number(big) > BIG.length && about24(byIt[app.pkg]?.[1]) && Object.values(byIt).reduce((a, [d, v]) => a + d + v, 0) < 31, JSON.stringify([big, byIt])); note(`24 MB by the VPN: ${JSON.stringify(byIt)}`);
     await ask('key', { key: 'home' }); await until(atHome, 15);
     // Kashi's own traffic stays outside of the tunnel, and the live TV is a part of Kashi: it goes in by the VPN's own door

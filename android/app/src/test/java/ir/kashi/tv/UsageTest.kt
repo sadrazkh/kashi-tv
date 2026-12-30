@@ -65,6 +65,20 @@ class UsageTest {
         on = "tv.c"; tun = null; look(); tun = 10 * MB; uses(11); tun = 20 * MB; uses(11); assertTrue(sums().toString(), "tv.c 0+22" in sums())
     }
 
+    /** A look in the middle of a download: some of it is on the box's line already, and not out of the VPN yet. */
+    @Test fun whatTheVpnWasHolding() {
+        fun both(real: Int, inside: Int) { tun = tun!! + inside * MB; uses(real) }
+        open(); look(); tun = 0; look(); both(26, 22); assertEquals("nobody can know yet", listOf("tv.a 0+24", "rest 1+0"), sums()); both(0, 3); assertEquals("and now it is known", listOf("tv.a 0+26"), sums()); assertEquals(26 * MB, u.sofar)
+        // it had hardly begun, and the first of it looked like an app that goes past the VPN
+        on = "tv.b"; both(6, 1); assertTrue(sums().toString(), "tv.b 4+1" in sums()); both(20, 24); assertEquals(setOf("tv.a 0+26", "tv.b 0+26"), sums().toSet())
+        // what did go past it stays so, whatever comes by the VPN afterwards
+        on = "tv.c"; both(50, 0); repeat(5) { both(21, 20) }; assertEquals("tv.c 50+105", sums()[0])
+        // with the VPN off nothing is held any more, and yesterday is over
+        on = "tv.d"; both(9, 1); tun = null; look(); tun = 0; look(); both(1, 7); assertEquals("tv.d 7+2", sums().first { "tv.d" in it })
+        on = "tv.e"; both(9, 1); now += 24 * HOUR; both(0, 7); assertEquals(emptyList<String>(), sums()); assertTrue("tv.e 7+1" in sums(7))
+        assertEquals("nothing came twice, or was lost", (26 + 26 + 155 + 10 + 9) * MB, all().getJSONObject("sums").getJSONArray("7").let { a -> List(a.length()) { a.getJSONObject(it) } }.sumOf { it.getLong("direct") + it.getLong("vpn") })
+    }
+
     @Test fun whatIsKnownByItself() {
         open(); look()
         u.home(100 * MB); uses(104); assertEquals("a phone at home is no internet", emptyList<String>(), sums())
