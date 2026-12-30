@@ -51,13 +51,13 @@ exports.light = ({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG }) => 
   async function moves(what, keys = 60) {
     quiet(() => sh(`dumpsys gfxinfo ${PKG} reset`)); const way = ['left', 'down', 'right', 'down', 'left', 'up', 'right', 'up'];
     for (let i = 0; i < keys; i++) { await ask('key', { key: way[i % way.length] }); await sleep(120); }
-    const x = quiet(() => sh(`dumpsys gfxinfo ${PKG} framestats`)), n = (re) => (x.match(re) || [])[1], all = [], own = [];
+    const x = quiet(() => sh(`dumpsys gfxinfo ${PKG} framestats`)), n = (re) => (x.match(re) || [])[1], all = [], own = [], steps = [['waits', 'IntendedVsync', 'HandleInputStart'], ['is handed over', 'SyncQueued', 'IssueDrawCommandsStart'], ['is drawn', 'IssueDrawCommandsStart', 'SwapBuffers'], ['is finished', 'SwapBuffers', 'FrameCompleted']], took = steps.map(() => []);
     for (const part of x.split('---PROFILEDATA---').filter((_, i) => i % 2)) {
       const [head, ...lines] = part.trim().split('\n').map((l) => l.split(',')); const col = Object.fromEntries(head.map((h, i) => [h.trim(), i]));
-      for (const l of lines) if (l[0] === '0') { all.push((l[col.FrameCompleted] - l[col.IntendedVsync]) / 1e6); own.push((l[col.SyncQueued] - l[col.HandleInputStart]) / 1e6); }
+      for (const l of lines) if (l[0] === '0') { all.push((l[col.FrameCompleted] - l[col.IntendedVsync]) / 1e6); own.push((l[col.SyncQueued] - l[col.HandleInputStart]) / 1e6); steps.forEach(([, a, b], i) => took[i].push((l[col[b]] - l[col[a]]) / 1e6)); }
     }
     const say = (a) => a.length ? `${at(a, .5).toFixed(1)} / ${at(a, .9).toFixed(1)} / ${Math.max(...a).toFixed(1)} ms` : 'not told';
-    note(`light: ${what}: ${n(/Total frames rendered: (\d+)/)} pictures, late ${n(/Janky frames: (\d+ \([\d.]+%\))/)}; each (half, nine of ten, longest) ${say(all)}, of it Kashi's own work ${say(own)}`);
+    note(`light: ${what}: ${n(/Total frames rendered: (\d+)/)} pictures, late ${n(/Janky frames: (\d+ \([\d.]+%\))/)}; each (half, nine of ten, longest) ${say(all)}, of it Kashi's own work ${say(own)}; the rest, half of them: ${all.length ? steps.map(([what], i) => `${what} ${at(took[i], .5).toFixed(1)}`).join(', ') : 'not told'}; ${(x.match(/\d+ views, [\d.]+ kB[^\r\n]*/g) || []).join(' and ')}`);
   }
 
   /** The phones' page as a browser brings it: the first time, and the next one with what it has kept of it. */

@@ -33,15 +33,6 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.thread
 
-/**
- * The loops here wait to the next whole 2, 3, 5 or 10 seconds of the box's own clock, so those that are due wake it together, once. Each at a moment
- * of its own they woke it more than a hundred times in half a minute, and that alone was a good part of all a resting box had to do.
- */
-internal object Beat {
-    /** Never more than a tenth later than [ms]; one that has only just been is not due again. */
-    fun wait(now: Long, ms: Long): Long { val left = ms - now % ms; return if (left < ms / 10) left + ms else left }
-}
-
 /** Always on: the phones' web server, the relay's line, the reminders, and after a power cut the VPN (VpnKeeper) and Kashi's own screen (HomeKeeper) brought back. */
 class ControlService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -98,8 +89,6 @@ class ControlService : Service() {
         web?.stop()
         super.onDestroy()
     }
-
-    private suspend fun beat(ms: Long) = delay(Beat.wait(SystemClock.elapsedRealtime(), ms))
 
     private suspend fun serve() {
         val parts = Kashi.of(this)
@@ -173,7 +162,7 @@ class ControlService : Service() {
                     parts.box.connect()?.let { Log.w(TAG, "vpn: $it") }
                 }
             } catch (e: Exception) { Log.w(TAG, "vpn keeper", e) }
-            beat(3_000)
+            delay(3_000)
         }
     }
 
@@ -201,7 +190,7 @@ class ControlService : Service() {
         var rest = 2_000L
         while (true) {
             val place = parts.place
-            if (place == null) { parts.away.up = false; beat(2_000); continue }
+            if (place == null) { parts.away.up = false; delay(2_000); continue }
             try { parts.away.wait(place); rest = 2_000L } catch (e: Exception) {
                 delay(rest)
                 rest = minOf(rest * 2, 30_000L)
@@ -221,7 +210,7 @@ class ControlService : Service() {
                 if (!RemoteKeys.REAL_KEYS && parts.shell.known && !parts.shell.up) parts.shell.connect(setUp = false)
                 runCatching { parts.access.keep() }.onFailure { Log.w(TAG, "access", it) }
             }
-            beat(5_000)
+            delay(5_000)
         }
     }
 
@@ -248,7 +237,7 @@ class ControlService : Service() {
         pictureFirst()
         while (true) {
             runCatching { parts.usage.look() }.onFailure { Log.w(TAG, "usage", it) }
-            beat(10_000)
+            delay(10_000)
         }
     }
 
@@ -256,7 +245,7 @@ class ControlService : Service() {
         while (true) {
             val state = VpnState.state.value
             runCatching { LiveWay.tell(this) }.onFailure { Log.w(TAG, "live", it) }
-            withTimeoutOrNull(Beat.wait(SystemClock.elapsedRealtime(), 2_000)) { VpnState.state.first { it != state } }
+            withTimeoutOrNull(2_000) { VpnState.state.first { it != state } }
         }
     }
 
@@ -276,7 +265,7 @@ class ControlService : Service() {
         delay(10_000)
         while (true) {
             runCatching { box.keepNew() }.onFailure { Log.w(TAG, "new version", it) }
-            beat(5_000)
+            delay(5_000)
         }
     }
 
@@ -286,7 +275,7 @@ class ControlService : Service() {
         pictureFirst()
         while (true) {
             runCatching { cinema.look(); cabinet.look() }.onFailure { Log.w(TAG, "films", it) }
-            beat(3_000)
+            delay(3_000)
         }
     }
 
@@ -294,16 +283,13 @@ class ControlService : Service() {
     private suspend fun keepFetching() {
         val cinema = Kashi.of(this).cinema
         pictureFirst()
-        while (true) {
-            val rest = runCatching { cinema.work() }.onFailure { Log.w(TAG, "fetching", it) }.getOrDefault(10_000L)
-            if (rest == 2_000L) beat(rest) else delay(maxOf(500L, rest))        // two seconds: there is nothing to bring
-        }
+        while (true) delay(maxOf(500L, runCatching { cinema.work() }.onFailure { Log.w(TAG, "fetching", it) }.getOrDefault(10_000L)))
     }
 
     /** Back onto a Wi-Fi it knows, when it is on nothing. */
     private suspend fun keepWifi() {
         val wifi = Kashi.of(this).wifi
-        while (true) { beat(5_000); runCatching { wifi.keep() }.onFailure { Log.w(TAG, "wifi", it) } }
+        while (true) { delay(5_000); runCatching { wifi.keep() }.onFailure { Log.w(TAG, "wifi", it) } }
     }
 
     /** What happens to the box, and who is told of it. A trouble with that is told by its kind alone: its words may hold an address. */
@@ -311,7 +297,7 @@ class ControlService : Service() {
         val care = Kashi.of(this).care
         while (true) {
             runCatching { runInterruptible { care.what() } }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "care: ${it.javaClass.simpleName}") }
-            beat(5_000)
+            delay(5_000)
         }
     }
 

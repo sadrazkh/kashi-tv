@@ -167,8 +167,6 @@ object KeyShell {
         val input = InputManager::class.java.getDeclaredMethod("getInstance").invoke(null)
         val inject = InputManager::class.java.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
         println("ready")
-        // it stands here as long as the box is on and makes hardly anything new, so Android would never clear away what its start left behind
-        System.gc()
         while (true) {
             val n = (readLine() ?: return).trim().split(' ').map { it.toIntOrNull() ?: 0 }
             if (n.size == 2) {
