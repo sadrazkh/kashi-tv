@@ -122,7 +122,7 @@ function ask4(what) {
     $('newSub').replaceChildren(...of.map((f) => named('option', f.title, { value: f.id })));
   }
   if (files) $('newWhat').replaceChildren(shows.length > 1 ? tr`${number(shows.length)} فایل` : named('b', (shows[0] || subs[0]).name), ...(onlySubs ? [] : [el('small', { textContent: subs.length ? tr`${size(all)}، با زیرنویس` : size(all) })]));
-  $('newGo').textContent = files ? tr`بفرست` : tr`دانلود کن`;
+  $('newGo').textContent = files ? tr`بفرست` : smart() ? tr`اضافه کن` : tr`دانلود کن`;
   const kept = localStorage.getItem('kashi-keep');
   for (const r of $('newFilm').querySelectorAll('[name=keep]')) r.checked = r.value === (kept in KEEP ? kept : 'seen');
   const places = onlySubs ? [] : (films?.places || []).filter((p) => p.write), fits = places.find((p) => p.free > all) || places[0];
@@ -160,7 +160,7 @@ async function fetchFilm(what) {
   try {
     const r = await ask('films/link', what, 35);
     if (r.choose) return choose(r.choose, what);
-    ask4(null); toast(tr`دارد دانلود می‌شود. این صفحه را می‌توانی ببندی.`); await refresh(); loadFilms();
+    ask4(null); toast(smart() ? tr`به فهرست اضافه شد` : tr`دارد دانلود می‌شود. این صفحه را می‌توانی ببندی.`); await refresh(); loadFilms();
   } catch (e) { $('newSaid').textContent = why(e); $('choose').hidden = true; $('newFilm').hidden = !coming; } finally { $('newGo').disabled = false; }
 }
 function choose(all, what) {
@@ -324,7 +324,7 @@ function filmRow(f) {
   node.dataset.film = f.id;
   const tellHow = (now) => {
     when.textContent = goes(now);
-    if (ready) { refill(bar, now.length && (now.seen ? 1 : now.at / now.length)); bar.hidden = !now.length || !(now.seen || now.at > 6e4); said.textContent = [now.seen ? tr`دیده شده` : now.at > 6e4 && now.length ? tr`${about(now.length - now.at)} مانده` : now.length ? about(now.length) : size(now.size), now.subs && tr`زیرنویس دارد`, !boxHas(now) && tr`روی فلش`].filter(Boolean).join(tr`، `); return; }
+    if (ready) { refill(bar, now.length && (now.seen ? 1 : now.at / now.length)); bar.hidden = !now.length || !(now.seen || now.at > 6e4); said.textContent = [now.seen ? tr`دیده شده` : now.at > 6e4 && now.length ? tr`${about(now.length - now.at)} مانده` : now.length ? about(now.length) : smart() ? tr`با لینک` : size(now.size), now.subs && tr`زیرنویس دارد`, !boxHas(now) && tr`روی فلش`].filter(Boolean).join(tr`، `); return; }
     const much = now.size ? partOf(now.got, now.size) : now.got ? tr`${size(now.got)} رسیده` : '';
     bar.hidden = !now.size; refill(bar, now.size && now.got / now.size);
     said.textContent = f.state === 'stopped' ? now.said || tr`نشد` : (half ? tr`نیمه‌کاره مانده` : f.state !== 'coming' ? now.said || tr`در نوبت است` : f.from === 'phone' ? tr`دارد از گوشی می‌رسد` : tr`دارد دانلود می‌شود`)

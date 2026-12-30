@@ -321,6 +321,14 @@
     'اینترنت این گوشی وصل نیست. وصل کن و صفحه را دوباره باز کن.': 'This phone has no internet. Connect it and open the page again.',
     'صبر کن، دارد انجام می‌شود…': 'Wait, it’s being done…',
     'انجام شد. تلویزیون را نگاه کن.': 'Done. Look at the TV.',
-    'نشد. دوباره بزن.': 'It didn’t work. Tap it again.'
+    'نشد. دوباره بزن.': 'It didn’t work. Tap it again.',
+
+    // a Samsung or an LG TV
+    'برنامه‌ی دیگری روی تلویزیون باز است. «خانه» را بزن تا کاشی برگردد.': 'Another app is open on the TV. Press Home to come back to Kashi.',
+    'هنوز فیلمی نیست. لینکش را بده.': 'No films yet. Give the link of one.',
+    'لینک خود فیلم': 'Link of the film itself',
+    'درباره': 'About',
+    'کنترل از شهر دیگر': 'Control from another city',
+    'به فهرست اضافه شد': 'Added to the list'
   });
 }

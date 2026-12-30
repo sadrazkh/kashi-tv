@@ -421,6 +421,7 @@ async function loadApps() {
 
 function trouble() {
   const v = state.vpn;
+  if (state.asleep) return tr`برنامه‌ی دیگری روی تلویزیون باز است. «خانه» را بزن تا کاشی برگردد.`;
   if (!state.network) return tr`تلویزیون به اینترنت وصل نیست`;
   if (v.wanted && v.config && !v.allowed) return tr`فیلترشکن روی تلویزیون یک اجازه می‌خواهد. در «بیشتر»، «فیلترشکن» روشنش کن و روی تلویزیون تأیید کن.`;
   if (v.wanted && v.state === 'connecting') return tr`اینترنت آزاد دارد وصل می‌شود`;
@@ -460,6 +461,19 @@ function drawMore() {
   $('setup').replaceChildren(...needs, ...fixed);
 }
 
+/** A Samsung or an LG lets Kashi do less than an Android box does: what it cannot is not shown (.smart in style.css), and these say it as it is there. */
+const smart = () => !!state?.smart;
+const OTHERWISE = [[() => $('noFilms').firstChild, tr`هنوز فیلمی نیست. لینکش را بده.`], [() => $('filmUrlRow').firstChild, tr`لینک خود فیلم`], [() => rowOf('appsPage').querySelector('b').firstChild, tr`برنامه‌های تلویزیون`],
+  [() => rowOf('aboutPage').querySelector('b').firstChild, tr`درباره`]];
+let dressed = false;
+function drawKind() {
+  if (!APP && state.near) way.away = false;                // the TV's own page has the same path as the relay's
+  if (smart() === dressed) return;
+  dressed = smart(); $('app').classList.toggle('smart', dressed);
+  for (const o of OTHERWISE) { const n = o[0](), was = n.data; n.data = o[1]; o[1] = was; }
+  for (const o of $('makeKind').options) if (['vpn', 'photos'].includes(o.value)) o.hidden = o.disabled = dressed;
+}
+
 const toggle = (label, on, onclick) => { const b = el('button', { className: 'small', textContent: label, onclick }); b.setAttribute('aria-pressed', String(on)); return b; };
 
 /** What a page shows is asked for each time it is opened. */
@@ -476,7 +490,7 @@ function drawApps() {
     return el('li', {}, el('span', { textContent: a.label }),
       el('button', { className: 'small', textContent: tr`باز کن`, onclick: () => tell('open', { pkg: a.pkg }) }),
       toggle(tr`روی صفحه`, onHome, () => putOnHome(a, !onHome)),
-      toggle(tr`بدون فیلترشکن`, a.bypass, async () => { if (await tell('vpn/bypass', { pkg: a.pkg, bypass: !a.bypass })) { a.bypass = !a.bypass; drawApps(); } }));
+      ...(smart() ? [] : [toggle(tr`بدون فیلترشکن`, a.bypass, async () => { if (await tell('vpn/bypass', { pkg: a.pkg, bypass: !a.bypass })) { a.bypass = !a.bypass; drawApps(); } })]));
   }));
 }
 
@@ -607,7 +621,7 @@ function readClock(sent) {
   ahead = now < sent ? now - sent : now > came ? now - came : 0;
   // a phone too old to know that Iran has no summer time any more is often put an hour off by hand
   const old = /Tehran|Iran/.test(ZONE) && new Date().getTimezoneOffset() !== -210;
-  if (!wrongClock() || old || came - clockSent < 3e5) return;
+  if (!wrongClock() || old || smart() || came - clockSent < 3e5) return;
   clockSent = came; ask('clock', { now: came }, 20).then(refresh, () => {});
 }
 function drawClock() {
@@ -834,7 +848,7 @@ function drawAway() {
   else $('awayText').textContent = !w.url ? tr`با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.`
     : !w.up ? tr`رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.` : way.away ? tr`رله وصل است و این گوشی همین حالا از همان راه وصل است.` : tr`رله وصل است. از شهر دیگر هم کار می‌کند.`;
   $('awayVersion').hidden = !('version' in w) || !w.up; $('awayVersion').textContent = tr`نسخه‌ی رله: ${relayIs()}`;
-  $('awayNow').textContent = w.url ? (w.up ? tr`رله وصل است` : tr`رله جواب نمی‌دهد`) : tr`دعوت گوشی دیگر، کنترل از شهر دیگر`;
+  $('awayNow').textContent = w.url ? (w.up ? tr`رله وصل است` : tr`رله جواب نمی‌دهد`) : smart() ? tr`کنترل از شهر دیگر` : tr`دعوت گوشی دیگر، کنترل از شهر دیگر`;
   $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url;
   $('fromPhone').hidden = way.away && !way.line?.up;     // too large for the relay itself
   const a = state.app || {};
@@ -1020,7 +1034,7 @@ async function refresh() {
     misses = 0;
     if (newer()) readClock(sent);
     if (APP) { way.saw(state); way.lost(false); }
-    drawTheme(); drawTongue(); drawTiles(); drawWays(); drawMore(); loadApps();
+    drawKind(); drawTheme(); drawTongue(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
     sawTube(); sawFiles(); sawBackup(sent); sawCare();
     // who sent one waits for its «دیدم»

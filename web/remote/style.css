@@ -634,3 +634,7 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
   :root[dir=ltr] #channelFind::placeholder { font-size: .76rem; } :root[dir=ltr] #films li select { padding-inline: 10px 4px; font-size: .88rem; }
   :root[dir=ltr] #themes button { font-size: .72rem; }
 }
+
+/* ---------- a Samsung or an LG TV: what it lets no page do is not offered (drawKind() in app.js) ---------- */
+.smart :is(#setup, #more [data-page=photosPage], #more [data-page=vpnPage], #more [data-page=netPage], #more [data-page=appsPage] small, #sayAbroad, #appsPage section:first-child, #appsPage .hint,
+  #versions .row, #leaving, #makeVpnRow, #airRecord, #airGuide, #onLive, #filmFromPhone, #sendNot, #newKeep, #newPlace, #mayNot, #films section:last-child h2, #filmList select) { display: none !important; }
