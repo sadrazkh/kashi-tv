@@ -249,6 +249,15 @@ const socks = (port) => net.createServer((c) => {
   forward();
   if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
 
+  // what the last release brings, as a release says it (whatsnew.json). It is put there by root, before the start, which not every emulator lends: the last one may be from before it was said
+  let brings = false;
+  try {
+    const last = (await fetch('https://github.com/sadrazkh/kashi-tv/releases/latest', { redirect: 'manual' })).headers.get('location').split('/tag/v')[1], own = `/data/data/${PKG}`, there = '/data/local/tmp/whatsnew.json', file = path.join(shots, 'whatsnew.json');
+    fs.writeFileSync(file, JSON.stringify({ [last]: { fa: ['خط تازه‌ی یک', 'خط تازه‌ی دو'], en: ['new line one', 'new line two'] } })); adb('push', file, there); fs.rmSync(file);
+    const whose = sh(`su 0 stat -c %u:%g ${own}`), label = /\S*:object_r:\S+/.exec(sh(`su 0 ls -Zd ${own}`))[0];
+    sh(`su 0 mkdir -p ${own}/files && su 0 cp ${there} ${own}/files/whatsnew.json && su 0 chown -R ${whose} ${own}/files && su 0 chmod 700 ${own}/files && su 0 chcon -R ${label} ${own}/files && su 0 rm -f ${there}`); brings = true;
+  } catch (e) { note('what a version brings is not put there: ' + String(e.stderr || e.message).slice(0, 200)); }
+
   // ---- opens, and a phone pairs
   sh(`am start -W -n ${PKG}/.HomeActivity`);
   check('the web server answers', await until(async () => (await fetch(BOX + '/')).ok, 40), quiet(() => adb('logcat', '-d', '-t', '80', '*:E')));
@@ -272,6 +281,13 @@ const socks = (port) => net.createServer((c) => {
   const deaf = () => sh('logcat -d -s Installer').includes('no word from GitHub');
   let asked1 = await within(asks, 120); if (!asked1 && deaf()) { note('GitHub had no answer; Kashi has to ask again by itself'); asked1 = await within(asks, 260); } await sleep(1200); shot('newer');
   check('soon after the start the TV asks about the newer version', /نسخه‌ی \d+\.\d+\.\d+ کاشی آمده/.test(asked1) && asked1.includes('بعداً'), `${asked1 || (await screen()).text} ${quiet(() => sh('logcat -d -s Installer').slice(-300))}`);
+  if (asked1) check('and says which one is here now', asked1.includes('الان 0.1.0 را داری'), asked1);
+  if (asked1 && brings) {
+    check('what it brings waits behind a button', asked1.includes('چی تازه شده؟') && !asked1.includes('خط تازه'), asked1);
+    for (const k of ['DPAD_LEFT', 'DPAD_LEFT', 'DPAD_CENTER']) { sh('input keyevent ' + k); await sleep(500); }
+    const told = await within(async () => { const t = (await screen()).text; return t.includes('خط تازه‌ی یک') && t; }, 15); await sleep(800); shot('newer-brings'); check('which shows it in a few lines', told && told.includes('خط تازه‌ی دو') && told.includes('نصب کن'), told || (await screen()).text);
+    sh('input keyevent BACK'); check('and one is back at the question', await within(async () => { const t = await asks(); return t && t.includes('بعداً') && !t.includes('خط تازه'); }, 15), (await screen()).text); await sleep(800);
+  }
   if (asked1) { sh('input keyevent DPAD_LEFT'); await sleep(500); sh('input keyevent DPAD_CENTER'); check('«بعداً» brings the tiles', await until(async () => !(await asks()) && (await screen()).text.includes('کنترل با گوشی'), 10)); }
   await sleep(2000); shot('home');
   const first = await screen();
@@ -732,7 +748,14 @@ const socks = (port) => net.createServer((c) => {
     await until(async () => (await playing())?.at > 500, 15); await ask('player', { do: 'seek', to: 70000 }); await sleep(2500); await ask('player', { do: 'stop' }); const later = await houseOf(), [one, two] = later.seasons?.[0]?.parts || [];
     check('it knows how far each was seen', one?.seen === true && two?.at >= 60000 && !two.seen && later.next === two.id, JSON.stringify(later));
     await ask('key', { key: 'home' }); await sleep(1000); await tap(/^آرشیو من$/); const offers = await until(async () => { const t = (await screen()).text; return t.includes('ادامه بده') && t; }, 20); await sleep(1200); shot('archive-on'); check('and the TV offers to go on with it', offers && offers.includes('قسمت ۲'), offers || (await screen()).text);
-    await ask('key', { key: 'ok' }); const went = await until(async () => { const p = await playing(); return p && p.at > 60000 && p; }, 20); check('from where it was left', went?.id === two?.id, JSON.stringify(went)); await ask('player', { do: 'stop' });
+    await ask('key', { key: 'ok' }); const went = await until(async () => { const p = await playing(); return p && p.at > 60000 && p; }, 20); check('from where it was left', went?.id === two?.id, JSON.stringify(went));
+    await ask('player', { do: 'seek', to: 89000 }); await until(async () => (await playing())?.at >= 89000, 10); await sleep(3000); shot('archive-goes-on'); check('nobody presses anything, and the next season begins by itself', !!await until(async () => (await playing())?.title === 'سریال خانه · فصل ۲ · قسمت ۱', 30), JSON.stringify(await playing())); await ask('player', { do: 'stop' });
+
+    // ---- kept on the box, a film of it plays with nobody asked for it
+    const rainOf = () => ask('archive/item?id=' + encodeURIComponent(rain.id)); check('one can be kept on the box', (await rainOf()).keeps === true && (await rainOf()).kept === null && (await ask('archive/keep', { id: rain.id })).added === 1); const stays = await until(async () => { const x = (await rainOf()).kept; return x?.state === 'ready' && x; }, 40); check('and it comes', !!stays, JSON.stringify((await rainOf()).kept)); const stands2 = (await films()).find((f) => f.id === stays?.film); check('it stands with the films of the box', stands2?.title === 'فیلم بارانی' && stands2.from === 'archive' && stands2.keep === 'seen' && stands2.size === FILM.length, JSON.stringify(stands2));
+    site.asked.length = 0; await ask('films/play', { id: rain.id, start: true }); const kept1 = await until(async () => { const p = await playing(); return p && p.at > 500 && p; }, 20); check('it plays from there, and its site is not asked', kept1?.id === rain.id && !site.asked.some((u) => u.includes('rain.mkv')), JSON.stringify([kept1, site.asked])); await ask('films/play', { id: stays?.film, start: true }); check('from the list of the films it is the same one', !!await until(async () => { const p = await playing(); return p?.id === rain.id && p.at > 500; }, 20), JSON.stringify(await playing()));
+    check('deleted while it plays, it ends', (await ask('films/remove', { id: stays?.film })).status === 200 && !!await until(async () => !(await playing()), 10) && (await rainOf()).kept === null, JSON.stringify([await playing(), (await rainOf()).kept]));
+    const season = await ask('archive/keep', { id: one?.id, season: 0 }), both = async () => (await houseOf()).seasons[0].parts.map((p) => p.kept?.state); check('a season comes one after another', season.added >= 1 && !!await until(async () => (await both()).filter((s) => s === 'ready').length === season.added, 60), JSON.stringify([season, await both()])); for (const f of (await films()).filter((x) => x.from === 'archive')) await ask('films/remove', { id: f.id });
     check('taken away it is gone from the box', (await ask('archive', { url: '' })).status === 200 && (await state()).films.archive === null && !(await ask('archive')).set); await ask('tiles', { tiles: (await state()).tiles.filter((t) => t.target !== 'archive') });
   }
   await ask('key', { key: 'home' });

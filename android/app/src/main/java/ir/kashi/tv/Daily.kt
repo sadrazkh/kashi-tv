@@ -178,6 +178,8 @@ class Alone(private val after: Long = 3 * 3_600_000L) {
     private var since: Long? = null
     private var volume = 0
     @Synchronized fun began(now: Long, volume: Int) { since = now; this.volume = volume }
+    /** One more came after another by itself: it counts from the first of them. */
+    @Synchronized fun wentOn(now: Long, volume: Int) { if (since == null) began(now, volume) }
     /** Somebody pressed something, on the TV or on a phone. */
     @Synchronized fun somebody() { since = null }
     /** What plays came by itself, and nobody has been seen since: the next one may take its place. */

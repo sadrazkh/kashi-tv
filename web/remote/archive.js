@@ -7,6 +7,7 @@ const ARCHIVE = { pkg: 'archive', label: 'آرشیو من' };  // fa
 /** A box from before 0.23 does not say it. Null: it knows of archives, and was given none. */
 const hasArchive = () => state?.films?.archive !== undefined, archiveGiven = () => !!state?.films?.archive;
 const mayArchive = () => hasArchive() && (archiveGiven() || settings());
+ICONS.cross = '<path d="M6 6l12 12M18 6L6 18"/>'; ICONS.anew = '<path d="M19 12a7 7 0 1 1-2.200-5.100M19 3v4.500h-4.500"/>';
 ICONS.series = '<rect x="3" y="7" width="14" height="12" rx="2"/><path d="M7 4h12a2 2 0 0 1 2 2v9M8.500 10.500l4 2.500-4 2.500z"/>';
 
 /* ---------- what the box has ---------- */
@@ -46,8 +47,9 @@ async function moreArchive() {
 function sawArchive() {
   if (!archiveGiven() && (archive || onShelf || picked)) forgetArchive();
   if (!['films', 'archive'].includes(tab)) return;
-  drawArchive(); if (!archiveGiven() || archiveOf === state.films.archive.n) return;
-  readArchive(); if (archivePane === 'archiveItem') readArchived();
+  drawArchive(); if (!archiveGiven()) return;
+  const other = archiveOf !== state.films.archive.n; if (other) readArchive();
+  if (archivePane === 'archiveItem' && (other || keepsGoing())) readArchived();
 }
 function loadArchive() { drawArchive(); readArchive(); }
 OPENS.archive = () => { loadArchive(); if (archivePane === 'archiveItem') readArchived(); };
@@ -173,7 +175,7 @@ OVER.archiveItem = OVER.archiveSet = drawArchivePane;
 
 function openArchived(x) { picked = { id: x.id, x, full: null, wrong: '', season: null, turn: 0 }; drawnParts = ''; go('archiveItem'); drawArchived(); readArchived(); }
 async function readArchived() {
-  const mine = picked, turn = ++mine.turn; let full = null, wrong = '';
+  const mine = picked, turn = ++mine.turn; let full = null, wrong = ''; mine.films = state?.films?.n;
   try { full = await ask('archive/item?id=' + encodeURIComponent(mine.id), null, 15); } catch (e) { wrong = why(e); if (e.status === 404) mine.full = null; }
   if (mine !== picked || turn !== mine.turn) return;
   mine.wrong = wrong; if (full) { mine.full = full; mine.x = full; } drawArchived();
@@ -199,18 +201,61 @@ function drawArchived() {
   $('archiveDo').classList.toggle('long', $('archivePlayWord').textContent.length > 32);   // a season, a part and a time, or a part with a long name: a line of its own
   $('archiveAnew').hidden = !now || !begunIn(now) || b.hidden; $('archiveAnew').onclick = () => playArchived({ id: now.id, start: true }, $('archiveAnew'));
   const said = full?.about || ''; sayIn($('archiveAbout'), said); $('archiveAbout').dir = /[\u0600-\u06ff]/.test(said) ? 'rtl' : 'ltr';
-  drawArchiveParts(full, due);
+  drawKept(full); drawArchiveParts(full, due);
 }
 function drawArchiveParts(full, due) {
-  const all = full?.seasons || [], at = Math.min(picked.season ?? Math.max(0, all.indexOf(due?.s)), all.length - 1), is = JSON.stringify([full?.id, all, at, due?.p.id, state.films.playing?.id]);
-  if (is === drawnParts) return; drawnParts = is; const had = document.activeElement?.dataset.part;
+  const all = full?.seasons || [], at = Math.min(picked.season ?? Math.max(0, all.indexOf(due?.s)), all.length - 1), is = JSON.stringify([full?.id, all, at, due?.p.id, state.films.playing?.id], (k, v) => (k === 'kept' && v ? v.state : v));
+  drawKeepAll(all, at); if (is === drawnParts) return tellParts(all[at]?.parts || []); drawnParts = is; const by = document.activeElement?.dataset || {}, had = by.part || by.keep, kept = !!by.keep;
   $('archiveSeasons').hidden = all.length < 2;
   $('archiveSeasons').replaceChildren(...all.map((s, i) => { const b = named('button', s.name, { onclick: () => { picked.season = i; drawArchived(); alongTo($('archiveSeasons'), 'smooth'); } }); b.setAttribute('aria-pressed', String(i === at)); return b; })); alongTo($('archiveSeasons'));
   $('archiveParts').replaceChildren(...(all[at]?.parts || []).map((p) => {
-    const here = isOnNow(p.id), b = el('button', { className: 'part', onclick: () => playArchived({ id: p.id }, b) }, drawing('play'), el('span', { className: 'words' }, named('b', p.title), el('small', { textContent: here ? tr`روی تلویزیون` : farIn(p) }), ...(begunIn(p) && p.length ? [meter(p.at / p.length)] : [])));
-    b.dataset.part = p.id; if (here) b.setAttribute('aria-current', 'true'); b.classList.toggle('due', p.id === due?.p.id); b.classList.toggle('seen', p.seen); return el('li', {}, b);
-  }));
-  if (had) [...$('archiveParts').querySelectorAll('.part')].find((b) => b.dataset.part === had)?.focus({ preventScroll: true });
+    const here = isOnNow(p.id), b = el('button', { className: 'part', onclick: () => playArchived({ id: p.id }, b) }, drawing('play'), el('span', { className: 'words' }, named('b', p.title), el('small'), ...(begunIn(p) && p.length ? [meter(p.at / p.length)] : [])));
+    b.dataset.part = p.id; if (here) b.setAttribute('aria-current', 'true'); b.classList.toggle('due', p.id === due?.p.id); b.classList.toggle('seen', p.seen); return el('li', {}, b, ...(p.keeps || p.kept ? [keeper(p)] : []));
+  })); tellParts(all[at]?.parts || []);
+  if (had) [...$('archiveParts').querySelectorAll('button')].find((b) => (b.dataset.part || b.dataset.keep) === had && !!b.dataset.keep === kept)?.focus({ preventScroll: true });
+}
+const tellParts = (parts) => parts.forEach((p, i) => sayIn($('archiveParts').children[i].querySelector('small'), [isOnNow(p.id) ? tr`روی تلویزیون` : farIn(p), keptSaid(p)].filter(Boolean).join(tr`، `)));
+
+/* ---------- kept on the box ---------- */
+/** A film or a part of it that plays with no internet, and goes once it was watched. A box from before 0.25 does not say that it [keeps] any. */
+const keptOf = (full) => (full.kind === 'series' ? full.seasons.flatMap((s) => s.parts) : [full]), comesIn = (x) => ['coming', 'waiting'].includes(x.kept?.state);
+/** Something of the one that is open comes in, or what is on the box is not what it was. */
+const keepsGoing = () => !!picked?.full && keptOf(picked.full).some((x) => x.keeps || x.kept) && (picked.films !== state.films.n || keptOf(picked.full).some(comesIn));
+function keptSaid({ kept: k }) {
+  if (!k) return ''; if (k.state === 'ready') return tr`روی باکس است`; if (k.state === 'stopped') return k.said || tr`نشد`;
+  return k.state !== 'coming' ? k.said || tr`در نوبت است` : k.size ? tr`دارد می‌آید: ${number(percent(k.got, k.size))}٪` : tr`دارد می‌آید`;
+}
+/** What a tap does with it: its drawing, its word, and the doing. */
+function keptDo(x) {
+  const k = x.kept, off = (sure, said) => async () => { if (confirm(sure)) await tell('films/remove', { id: k.film }, said); };
+  const take = () => tell('archive/keep', { id: x.id }, tr`می‌آید روی باکس`);
+  return !k ? ['app', tr`روی باکس نگه دار`, take] : k.state === 'ready' ? ['bin', tr`از روی باکس پاک کن`, off(tr`از روی باکس پاک شود؟ در آرشیو می‌ماند.`, tr`پاک شد`)]
+    : k.state === 'stopped' ? ['anew', tr`دوباره`, take] : ['cross', tr`نمی‌خواهم`, off(tr`دیگر روی باکس نیاید؟`, tr`نمی‌آید`)];
+}
+async function keptNow(b, act) {
+  if (b.ariaBusy === 'true') return; navigator.vibrate?.(12);
+  b.ariaBusy = 'true'; try { await act(); await readArchived(); } finally { b.ariaBusy = null; }
+}
+function keeper(p) {
+  const [icon, word, act] = keptDo(p), b = el('button', { className: 'keep', ariaLabel: `${word}: ${p.title}`, onclick: () => keptNow(b, act) }, drawing(icon)); b.dataset.keep = p.id; return b;
+}
+let drawnKept = '';
+/** Of a film; and for both, what it is good for, once there is something of it. */
+function drawKept(full) {
+  const film = full && full.kind !== 'series' && (full.keeps || full.kept) ? full : null, b = $('archiveKeep'); $('archiveKeepRow').hidden = !film; $('archiveKeepHint').hidden = !full || !keptOf(full).some((x) => x.kept);
+  if (!film) return;
+  const [icon, word, act] = keptDo(film); if (drawnKept !== icon + word) { drawnKept = icon + word; b.replaceChildren(drawing(icon), word); }
+  sayIn($('archiveKeptSaid'), keptSaid(film)); b.onclick = () => keptNow(b, act);
+}
+/** What of this season the box would take: what is not seen yet, or all of it where all was. While some of it is on its way, no more of it is wanted by the same button. */
+function drawKeepAll(all, at) {
+  const parts = (all[at]?.parts || []).filter((p) => p.keeps), left = (parts.some((p) => !p.seen) ? parts.filter((p) => !p.seen) : parts).filter((p) => !p.kept), going = parts.filter(comesIn), b = $('archiveKeepAll');
+  b.hidden = parts.length < 2 || (going.length < 2 && left.length < 2); if (b.hidden) return;
+  sayIn(b, going.length > 1 ? tr`بقیه‌ی دانلودها را نمی‌خواهم` : left.length === parts.length ? tr`همه‌ی این فصل را روی باکس نگه دار` : tr`${number(left.length)} قسمت مانده را روی باکس نگه دار`);
+  b.onclick = () => keptNow(b, async () => {
+    if (going.length > 1) { if (confirm(tr`${number(going.length)} قسمتی که هنوز نرسیده دیگر نیاید؟`)) { let ok = true; for (const p of going) ok = ok && await tell('films/remove', { id: p.kept.film }); if (ok) toast(tr`نمی‌آید`); } }
+    else if (confirm(tr`${number(left.length)} قسمت یکی‌یکی روی باکس دانلود شود؟`)) await tell('archive/keep', { id: left[0].id, season: at }, tr`یکی‌یکی می‌آیند روی باکس`);
+  });
 }
 $('archiveRetry').onclick = () => { picked.wrong = ''; drawArchived(); readArchived(); };
 

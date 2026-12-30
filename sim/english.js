@@ -50,6 +50,7 @@ const SAID = {
   // ---- one's own archive
   'این نشانی فهرست فیلم نیست. باید JSON باشد.': 'This address is no list of films. It has to be JSON.',
   'به آرشیو نرسیدم. نشانی یا اینترنت باکس را نگاه کن.': 'I couldn’t reach the archive. Check the address or the box’s internet.',
+  'این تکه‌تکه پخش می‌شود و نمی‌شود نگهش داشت': 'This one is streamed in pieces and can’t be kept',
   'این دیگر در آرشیو نیست': 'This is no longer in the archive',
   'آرشیو هنوز نشانی ندارد': 'The archive has no address yet',
   // ---- the live TV
@@ -169,6 +170,7 @@ const server = [/^(سرور|اشتراک) (\d+)$/, (_, what, n) => (what === 'س
 const title = [/(^|· )(?:فصل ([۰-۹]+)(?: قسمت ([۰-۹]+))?|قسمت ([۰-۹]+))(?= ·|$)/g, (_, before, s, e, only) => before + [s && 'Season ' + latin(s), (e || only) && 'Episode ' + latin(e || only)].filter(Boolean).join(' ')];
 const tongue = [/^(فارسی)( \(دوبله\))?$/, (_, fa, dubbed) => 'Persian' + (dubbed ? ' (dubbed)' : '')];
 const NAMED = {
+  'update.brings': Object.fromEntries(Object.values(require('../whatsnew.json')).flatMap((v) => v.fa.map((t, i) => [t, v.en[i]]))),
   'groups.label': { 'همهٔ شبکه‌ها': 'All channels', 'علاقه‌مندی‌ها': 'Favorites', 'فهرست من': 'My list', 'تازه دیده‌اید': 'Recently watched', 'فارسی': 'Persian', 'انگلیسی': 'English', 'ترکی': 'Turkish', 'آذری': 'Azerbaijani', 'مستند': 'Documentary', 'فوتبال': 'Football', 'فیلم ایرانی': 'Iranian films', 'سریال ایرانی': 'Iranian series',
     'عربی': 'Arabic', 'خبری': 'News', 'ورزشی': 'Sports', 'فیلم': 'Movies', 'سریال': 'Series', 'موسیقی': 'Music', 'کودک': 'Kids', 'آموزشی': 'Education', 'شبکه‌های جم': 'GEM TV', 'پرشیانا': 'Persiana' },
   'places.name': [/^(حافظه‌ی باکس|فلش)/, (x) => (x === 'فلش' ? 'USB drive' : 'Box storage')],

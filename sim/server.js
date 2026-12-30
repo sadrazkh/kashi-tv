@@ -120,21 +120,28 @@ let mine = '';
 function live() {
   const t = Date.now(), dt = t - (shelf.then || t); shelf.then = t;
   for (const f of shelf.films) if (f.state === 'coming' && f.from === 'phone' && t - f.last > 12000) { f.state = 'waiting'; shelf.changes++; }
+  // those of the archive come one after another
+  if (!shelf.films.some((f) => f.of && f.state === 'coming')) { const f = shelf.films.find((x) => x.of && x.state === 'waiting'); if (f) Object.assign(f, { state: 'coming', speed: box.keepSpeed || 4e7 }); }
   for (const f of shelf.films) if (f.state === 'coming' && f.speed) { f.got = Math.min(f.size, Math.round(f.got + f.speed * dt / 1000)); if (f.got === f.size) { f.state = 'ready'; f.added = t; shelf.changes++; } }
   const p = shelf.playing;
   if (p && !p.paused) { p.at = Math.min(p.length, p.at + dt); note(p); if (p.at >= p.length) shelf.playing = null; }
   if (mine && shelf.playing?.id !== mine) archive.ended(); mine = shelf.playing?.id?.startsWith('a:') ? shelf.playing.id : '';
-  const left = shelf.films.filter((f) => !(untilOf(f) < t && untilOf(f)) || p?.id === f.id); if (left.length !== shelf.films.length) { shelf.films = left; shelf.changes++; }
+  const left = shelf.films.filter((f) => !(untilOf(f) < t && untilOf(f)) || p?.id === f.id || (f.of && p?.id === f.of)); if (left.length !== shelf.films.length) { shelf.films = left; shelf.changes++; }
 }
 /** How far it was seen is kept with it. */
-function note(p) { archive.note(p); const f = shelf.films.find((x) => x.id === p.id); if (f) { f.at = p.at; f.length = p.length; if (!f.seen && p.at >= p.length * .93) { f.seen = Date.now(); shelf.changes++; } } }
+function note(p) { archive.note(p); const f = shelf.films.find((x) => x.id === p.id || (x.of && x.of === p.id)); if (f) { f.at = p.at; f.length = p.length; if (!f.seen && p.at >= p.length * .93) { f.seen = Date.now(); shelf.changes++; } } }
 setInterval(live, 250).unref();
 const nowPlaying = () => shelf.playing && Object.fromEntries(['id', 'title', 'at', 'length', 'paused', 'waiting', 'subs', 'sub', 'sounds', 'sound'].map((k) => [k, shelf.playing[k]]));
 const noFilm = () => refuse(404, 'این فیلم دیگر نیست');
 /** The folder or file at this path, or undefined. */
 const inside = (place, at) => (at ? at.split('/') : []).reduce((d, n) => (d && typeof d === 'object' && Object.hasOwn(d, n) ? d[n] : undefined), place === 'box' ? shelf.box : box.flash && place === '1A2B-3C4D' ? shelf.flash : undefined);
 const cabinet = require('./files.js')(box, { shelf, placeList, inside, kindOf });
-const archive = require('./archive.js')(box, { play: (...a) => play(...a) });
+/** What a newer Kashi brings, in the words that go out with it. */
+const NEWS = Object.values(require('../whatsnew.json'))[0].fa;
+const archive = require('./archive.js')(box, {
+  play: (...a) => play(...a), kept: (id) => shelf.films.find((f) => f.of === id),
+  keep(id, title) { const was = shelf.films.find((f) => f.of === id); if (was?.state === 'stopped') Object.assign(was, { state: 'waiting', said: '' }); else if (was) return false; else shelf.films.push(film({ name: title + '.mp4', title, of: id, size: 0.4 * GB, got: 0, state: 'waiting', from: 'archive' })); shelf.changes++; return true; }
+});
 const playable = (kind) => ['video', 'sound'].includes(kind);
 function entries(dir, at) {
   return Object.entries(dir).map(([name, x]) => {
@@ -187,9 +194,9 @@ function films(what, q, o, body) {
       }
       return { status: 200, out: { got: x.got } };
     }
-    case 'POST /api/films/again': if (!f) return noFilm(); if (f.from !== 'link' || f.state !== 'stopped') return refuse(409, 'این فیلم نایستاده'); Object.assign(f, { state: 'coming', said: '', speed: 2e7 }); shelf.changes++; return OK;
+    case 'POST /api/films/again': if (!f) return noFilm(); if (f.from === 'phone' || f.state !== 'stopped') return refuse(409, 'این فیلم نایستاده'); Object.assign(f, { state: 'coming', said: '', speed: 2e7 }); shelf.changes++; return OK;
     case 'POST /api/films/keep': if (!f) return noFilm(); if (!Object.hasOwn(KEEPS, o.keep)) return refuse(400, 'درخواست خوانا نبود'); f.keep = o.keep; if (o.keep === 'seen' && f.seen) f.seen = Date.now(); shelf.changes++; return OK;
-    case 'POST /api/films/remove': if (!f) return noFilm(); if (p?.id === f.id) shelf.playing = null; shelf.films = shelf.films.filter((x) => x !== f); shelf.changes++; return OK;
+    case 'POST /api/films/remove': if (!f) return noFilm(); if (p && [f.id, f.of].includes(p.id)) shelf.playing = null; shelf.films = shelf.films.filter((x) => x !== f); shelf.changes++; return OK;
     case 'GET /api/films/picture': return f?.still || (q.get('path') && /E01/.test(q.get('path')) && inside(q.get('place'), q.get('path'))) ? { status: 200, type: 'image/jpeg', raw: fs.readFileSync(path.join(__dirname, '../tests/photo.jpg')) } : refuse(404, 'تصویر ندارد');
     case 'POST /api/films/play': {
       if (o.url !== undefined) return goodLink(o.url) ? play(titleOf(new URL(o.url).pathname.split('/').pop())) : refuse(400, 'این لینک باز نمی‌شود');
@@ -639,7 +646,9 @@ async function api(method, url, token, o, body) {
       box.relayUp = false; box.relay = r; away(r); return OK;                // another one is greeted first, as on the box
     }
   }
-  if (!box.old && !box.noArchive) { const r = await archive.answer(what, url.searchParams, o); if (r) { live(); return r; } }
+  // a film of the archive that is on the box plays as the archive's own, which knows how far it was seen
+  const its = what === 'POST /api/films/play' && archive.state() && shelf.films.find((f) => f.of && f.id === o.id && f.state === 'ready');
+  if (!box.old && !box.noArchive) { const r = await archive.answer(what, url.searchParams, its ? { ...o, id: its.of } : o); if (r) { live(); return r; } }
   if (!box.old && !box.noFiles) { const r = await cabinet.answer(what, url.searchParams, o, body); if (r) return r; }
   if (!box.old && /^\/api\/(films|files|player)(\/|$)/.test(url.pathname)) { live(); return films(what, url.searchParams, o, body) || refuse(404, 'پیدا نشد'); }
   if (!box.old && !box.noLive && url.pathname.startsWith('/api/live/')) return await television(what, url.searchParams, o) || refuse(404, 'پیدا نشد');
@@ -778,7 +787,7 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/sim/photo') { const p = box.photos[Number(url.searchParams.get('n')) || 0]; return p ? send(200, 'image/jpeg', p.jpeg) : send(404, 'text/plain', 'not found'); }
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { daily.key(''); box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys', 'noLive', 'noServers', 'noFiles', 'noBackup', 'noCare', 'noVoice', 'noCalls', 'noDaily', 'noArchive', 'noUsage', 'awake', 'noLang', 'lang', 'print', 'secret', 'phones', 'noYoutube', 'fewWords', 'noNow', 'noFront', 'media', 'lag', 'dev', 'usb', 'over', 'letters', 'noSeals', 'locked', 'unlocked', 'sees', 'installs', 'stays', 'more', 'volume']) if (k in o) box[k] = o[k]; Object.assign(telly, o.live); Object.assign(tube, o.youtube); if (o.tunnel) tunnel.set(o.tunnel); if (o.files) cabinet.set(o.files); if (o.archive) await archive.set(o.archive); if (o.backup) backup.set(o.backup); if (o.care) care.set(o.care); if (o.voice) voice.set(o.voice); if (o.calls) calls.set(o.calls); if (o.daily) daily.set(o.daily); if (o.usage) usage.set(o.usage); if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { daily.key(''); box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys', 'noLive', 'noServers', 'noFiles', 'noBackup', 'noCare', 'noVoice', 'noCalls', 'noDaily', 'noArchive', 'noKeep', 'keepSpeed', 'noUsage', 'awake', 'noLang', 'lang', 'print', 'secret', 'phones', 'noYoutube', 'fewWords', 'noNow', 'noFront', 'media', 'lag', 'dev', 'usb', 'over', 'letters', 'noSeals', 'locked', 'unlocked', 'sees', 'installs', 'stays', 'more', 'volume']) if (k in o) box[k] = o[k]; Object.assign(telly, o.live); Object.assign(tube, o.youtube); if (o.tunnel) tunnel.set(o.tunnel); if (o.files) cabinet.set(o.files); if (o.archive) await archive.set(o.archive); if (o.backup) backup.set(o.backup); if (o.care) care.set(o.care); if (o.voice) voice.set(o.voice); if (o.calls) calls.set(o.calls); if (o.daily) daily.set(o.daily); if (o.usage) usage.set(o.usage); if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no', ...(o.brings === undefined ? { brings: NEWS } : o.brings && { brings: o.brings }) }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
         if (o.clock) box.slow += Date.parse(wall().slice(0, 11) + o.clock + 'Z') - Date.parse(wall() + 'Z'); }                    // «07:45»: what it shows from now on
       const { code, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, version } = box;
       return send(200, 'application/json', JSON.stringify({ version, news: asksNews() && { ...box.update, at: box.newsAt }, code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, letters: box.letters, locked: box.locked, unlocked: box.unlocked, field, tapped, last, autoUpdate, slow, zone, wall: wall(), lang: box.lang, ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing, live: { ...telly, ...onAir() }, youtube: tube, now: onNow(), access: access(), muted: box.muted, tunnel: tunnel.see(), files: cabinet.see(), archive: archive.see(), backup: backup.see(), care: care.see(), voice: voice.see(), calls: calls.see(), daily: daily.see(), pictures: box.photos.length, print: box.print, phones: box.phones.map((p) => p.name) }));

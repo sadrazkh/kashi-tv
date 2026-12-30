@@ -274,7 +274,7 @@ function sawFilms(asked) {
   if (tab !== 'films') return;
   if (!acting && asked === acts) sawPlaying(state.films.playing);
   drawFilmsTile();
-  if (!films || films.n !== state.films.n || films.films.some((f) => f.state === 'coming' || (f.state === 'waiting' && f.from === 'link'))) loadFilms();
+  if (!films || films.n !== state.films.n || films.films.some((f) => f.state === 'coming' || (f.state === 'waiting' && f.from !== 'phone'))) loadFilms();
 }
 /** The app goes over to another box. */
 function otherFilms() {

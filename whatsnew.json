@@ -1,0 +1,14 @@
+{
+  "0.25.0": {
+    "fa": ["قسمت بعدی سریال خودش پخش می‌شود", "فیلم‌های آرشیوت را می‌شود روی باکس نگه داشت", "این صفحه می‌گوید هر نسخه چه چیز تازه‌ای دارد"],
+    "en": ["The next episode of a series plays by itself", "Films of your archive can be kept on the box", "This page tells what each version brings"]
+  },
+  "0.24.0": {
+    "fa": ["گوشی می‌گوید هر برنامه چقدر اینترنت مصرف کرده", "کیفیت تصویر هر شبکه را می‌شود انتخاب کرد"],
+    "en": ["The phone tells how much internet each app has used", "The picture quality of each channel can be chosen"]
+  },
+  "0.23.0": {
+    "fa": ["«آرشیو من»: فیلم‌ها و سریال‌های خودت با پوستر"],
+    "en": ["“My archive”: your own films and series, with posters"]
+  }
+}

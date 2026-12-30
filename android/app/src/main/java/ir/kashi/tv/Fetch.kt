@@ -12,8 +12,10 @@ import java.net.URLDecoder
 /**
  * Films from links. One at a time, on from where it was left after a lost line or a power cut.
  * [proxy]: the way out by the VPN, while it is up: Kashi itself is outside of it, and a site may open only there. [took]: told of all that comes.
+ * [where]: its address by now, which an archive may give anew each time it is read. [beside]: brings what belongs to it, before its first byte.
  */
-class Fetch(private val films: Films, private val took: (bytes: Long, vpn: Boolean) -> Unit = { _, _ -> }, private val proxy: () -> Proxy?) {
+class Fetch(private val films: Films, private val took: (bytes: Long, vpn: Boolean) -> Unit = { _, _ -> }, private val where: (Films.Film) -> String = { it.url },
+            private val beside: (Films.Film) -> Unit = {}, private val proxy: () -> Proxy?) {
     /** What an address leads to: a film, or a page with films on it. */
     class Found(val name: String, val size: Long, val links: List<Pair<String, String>>)
 
@@ -87,7 +89,7 @@ class Fetch(private val films: Films, private val took: (bytes: Long, vpn: Boole
     /** Brings the next film, for as long as it comes; then how long to wait before the next call. Null: there is none to bring. */
     fun work(): Long? {
         val f = films.next() ?: return null
-        val ways = ways()
+        val ways = if (f.from == Films.ARCHIVE) listOf(Proxy.NO_PROXY) else ways()          // the archive is gone to straight, as when it plays
         val before = f.got
         try {
             bring(f, ways[turn % ways.size])
@@ -106,7 +108,8 @@ class Fetch(private val films: Films, private val took: (bytes: Long, vpn: Boole
     }
 
     private fun bring(f: Films.Film, way: Proxy) {
-        val c = open(f.url, f.got, if (f.got > 0) f.tag else "", way)
+        if (f.got == 0L) beside(f)
+        val c = open(where(f), f.got, if (f.got > 0) f.tag else "", way)
         try {
             val code = c.responseCode
             if (code == 416 && f.size > 0 && f.got == f.size) return films.arrive(f)

@@ -59,6 +59,12 @@ object Folder {
         return all.getOrNull(all.indexOfFirst { it.name == film.name } + 1).takeIf { all.any { f -> f.name == film.name } }
     }
 
+    /** Whether [next] goes on from [film] by itself: both are parts of one series. Two films of a folder have nothing to do with each other. */
+    fun goesOn(film: File, next: File): Boolean {
+        val (a, b) = listOf(film, next).map { Names.episode(it.name) ?: return false }
+        return a.first.equals(b.first, ignoreCase = true)
+    }
+
     /** The subtitles that belong to it: those that begin as it does, or all of a folder it is the only film of. */
     fun subs(film: File): List<File> {
         val all = film.parentFile?.listFiles()?.filter { it.isFile && shows(it) }.orEmpty()

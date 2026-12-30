@@ -3,7 +3,10 @@ package ir.kashi.tv
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class NewVersionTest {
     private var saved = 0L
@@ -47,4 +50,44 @@ class NewVersionTest {
     }
 
     private companion object { const val HOUR = 3_600_000L }
+}
+
+class WhatsNewTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val asked = ArrayList<String>()
+    private var there: String? = """{"0.10.0":{"fa":["سه","چهار"],"en":["three","four"]},"0.9.1":{"fa":["دو"],"en":["two"]},"0.9.0":{"fa":["یک"],"en":["one"]}}"""
+    private fun new(mine: String) = WhatsNew(File(tmp.root, "whatsnew.json"), { asked += it; there }, mine)
+
+    @Test fun whatWasMissedInBetweenToo() {
+        val n = new("0.9.0"); assertTrue(n.lines.value.isEmpty())
+        n.of("0.10.0"); assertEquals(listOf("سه", "چهار", "دو"), n.lines.value.map { it.fa }); assertEquals(listOf("three", "four", "two"), n.lines.value.map { it.en })
+        // it was put on, or its release was taken back
+        n.of(""); assertTrue(n.lines.value.isEmpty()); new("0.10.0").run { of("0.10.0"); assertTrue(lines.value.isEmpty()) }
+    }
+
+    @Test fun askedForOnce() {
+        new("0.9.0").run { of("0.10.0"); of("0.10.0") }; new("0.9.0").of("0.10.0"); assertEquals(listOf("0.10.0"), asked)
+        // the next one has a file of its own; while that does not come, what is known of the others is said
+        there = null; new("0.9.0").run { of("0.11.0"); assertEquals(3, lines.value.size) }; assertEquals("0.11.0", asked.last())
+        there = "<html>no</html>"; new("0.9.0").run { of("0.11.0"); assertEquals(3, lines.value.size) }
+    }
+
+    @Test fun nothingIsBetterThanSomethingWrong() {
+        for (t in listOf(null, "", "x", "[]", """{"0.10.0":5}""", """{"0.10.0":{"fa":["سه"]}}""", """{"0.10.0":{"fa":[],"en":[]}}""", """{"x":{"fa":["سه"],"en":["three"]}}""")) {
+            File(tmp.root, "whatsnew.json").delete(); there = t; new("0.9.0").run { of("0.10.0"); assertTrue("$t", lines.value.isEmpty()) }
+        }
+        WhatsNew(File(tmp.root, "none.json"), { throw java.io.IOException() }, "0.9.0").run { of("0.10.0"); assertTrue(lines.value.isEmpty()) }
+    }
+
+    @Test fun notMoreThanOneReads() {
+        val many = (1..20).joinToString(",", "{", "}") { """"0.9.$it":{"fa":["خط $it"],"en":["line $it"]}""" }
+        val l = WhatsNew.read(many, "0.9.0", "0.9.19"); assertEquals(WhatsNew.MOST, l.size); assertEquals("line 19", l[0].en); assertEquals("And some more", l.last().en)
+    }
+
+    /** The one that goes out with this very version. */
+    @Test fun ours() {
+        val text = listOf("whatsnew.json", "../whatsnew.json", "../../whatsnew.json").map(::File).first { it.exists() }.readText()
+        val newest = org.json.JSONObject(text).keys().asSequence().toList().reduce { a, b -> if (Installer.isNewer(b, a)) b else a }
+        assertTrue(WhatsNew.read(text, "0.22.0", newest).size >= 3)
+    }
 }

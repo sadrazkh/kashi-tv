@@ -11,7 +11,7 @@ const KIDS = ['مدرسه‌ی موش‌ها', 'کلاه‌قرمزی و پسر�
 const EN = { films: ['The Long Way Home', 'Rain', 'Taste of Cherry', 'The Quiet Garden', 'A House by the Sea', 'Night Train', 'The Letter'], series: ['The Green House', 'Harbour Lights', 'Once Upon a Time'], kids: ['The Little Mouse School', 'Snow and the Fox'], groups: ['Films', 'Series', 'Children'] };
 const ABOUT = 'یک خانواده بعد از سال‌ها دوباره دور هم جمع می‌شوند، و هر کدام چیزی برای گفتن دارد که تا حالا نگفته است.', ABOUT_EN = 'A family comes together again after many years, and each of them has something to say that was never said.';
 
-/** [player]: { play(title, id, from, length): puts it on the pretend TV; plays(): the id of what is on }. */
+/** [player]: { play(title, id, from, length): puts it on the pretend TV; keep(id, name): it comes to the box; kept(id): how it is with it there }. */
 module.exports = (box, player) => {
   // what a test makes otherwise. [broken]: what the next readings answer; [late]: ms that a reading takes
   const v = { broken: '', late: 0 };
@@ -20,6 +20,9 @@ module.exports = (box, player) => {
   const marks = new Map();
   const refuse = (status, error) => ({ status, out: { error } }), idOf = (s) => 'a:' + crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
   const mark = (id) => marks.get(id) || { at: 0, length: 0, seen: false, when: 0 }, begun = (m) => m.at > MINUTE && !m.seen;
+  // the second part of each of the children's is a stream in pieces, which no box can keep
+  const keeps = (x, p) => !(x.of === 'kids' && p && p.id === x.seasons[0].parts[1].id);
+  const here = (x, p) => { const f = player.kept((p || x).id); return box.noKeep ? {} : { keeps: keeps(x, p), kept: f ? { film: f.id, state: f.state, got: f.got, size: f.size, said: f.said } : null }; };
   const partsOf = (x) => x.seasons.flatMap((s) => s.parts.map((p) => ({ ...p, season: s })));
 
   /** About 140 of them, in the order of the file: some without a poster, series of one season and of two. */
@@ -102,7 +105,15 @@ module.exports = (box, player) => {
           const all = list.items.filter((y) => (!group || y.group === group) && (!words || bare(y.title + (y.year || '') + y.about).includes(words)));
           return { status: 200, out: { set: true, name: list.name, host: new URL(url).hostname, at, said, skipped: list.skipped, groups: list.groups, next: +from || words || group ? [] : goOn(), total: all.length, items: all.slice(+from, +from + A_PAGE).map(told) } };
         }
-        case 'GET /api/archive/item': return x ? { status: 200, out: { ...told(x), about: x.about, next: x.kind === 'series' ? turnOf(x)?.id || '' : '', seasons: x.seasons.map((s) => ({ name: s.name, parts: s.parts.map((p) => { const m = mark(p.id); return { id: p.id, title: p.title, at: Math.round(m.at), length: m.length, seen: m.seen }; }) })) } } : refuse(404, 'این دیگر در آرشیو نیست');
+        case 'GET /api/archive/item': return x ? { status: 200, out: { ...told(x), about: x.about, next: x.kind === 'series' ? turnOf(x)?.id || '' : '', seasons: x.seasons.map((s) => ({ name: s.name, parts: s.parts.map((p) => { const m = mark(p.id); return { id: p.id, title: p.title, at: Math.round(m.at), length: m.length, seen: m.seen, ...here(x, p) }; }) })), ...(x.kind === 'film' ? here(x) : {}) } } : refuse(404, 'این دیگر در آرشیو نیست');
+        case 'POST /api/archive/keep': {
+          const y = list?.items.find((z) => z.id === o.id || partsOf(z).some((p) => p.id === o.id)); if (box.noKeep) return refuse(404, 'پیدا نشد'); if (!y) return refuse(409, 'این دیگر در آرشیو نیست');
+          const p = partsOf(y).find((z) => z.id === o.id) || null, season = o.season ?? -1, all = (season < 0 ? [p] : y.seasons[season]?.parts || []).filter((z) => keeps(y, z));
+          if (!all.length) return refuse(409, 'این تکه‌تکه پخش می‌شود و نمی‌شود نگهش داشت');
+          const unseen = all.filter((z) => !mark((z || y).id).seen); let added = 0;
+          for (const z of unseen.length ? unseen : all) if (player.keep((z || y).id, z ? `${y.title} · ${nameOf(y, { ...z, season: y.seasons.find((s) => s.parts.some((q) => q.id === z.id)) }, ' · ')}` : y.title)) added++;
+          return { status: 200, out: { added } };
+        }
         // a poster can be named in the file, and its site not have it
         case 'GET /api/archive/picture': return x?.poster && !x.late ? { status: 200, type: 'image/svg+xml', raw: poster(x) } : refuse(404, 'تصویر ندارد');
         case 'POST /api/archive': if (!o.url) { url = ''; list = null; n++; return { status: 200, out: { name: '', items: 0, skipped: 0 } }; } return /^https?:\/\/[^\s/]+\S*$/i.test(o.url) ? look(o.url) : refuse(400, 'این لینک باز نمی‌شود');

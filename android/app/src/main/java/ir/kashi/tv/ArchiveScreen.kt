@@ -189,6 +189,8 @@ private fun noteOf(archive: Archive, i: Catalogue.Item): String = when {
     val part = turn ?: of.parts.first(); val from = remember(of, changed) { archive.at(part.id) }
     var season by remember(of.id) { mutableIntStateOf(maxOf(0, of.seasons.indexOfFirst { part in it.parts })) }
     fun play(id: String, start: Boolean = false) = act { cinema.play(id, "", "", "", start) }
+    val films by cinema.films.changed.collectAsState()
+    val here = remember(of, films) { cinema.films.list().filter { it.arrived > 0 }.map { it.of }.toSet() }
     Row(Modifier.fillMaxSize().padding(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(34.dp)) {
         Column(Modifier.width(240.dp).fillMaxHeight().padding(vertical = 36.dp), verticalArrangement = Arrangement.Center) {
             Poster(archive, of, Modifier.fillMaxWidth().height(360.dp).clip(TV_SHAPE), LocalLook.current.text)
@@ -196,7 +198,7 @@ private fun noteOf(archive: Archive, i: Catalogue.Item): String = when {
         LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             item("about") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Say(of.title, 30, bold = true, lines = 2)
-                listOfNotNull(of.year.takeIf { it > 0 }?.let { Names.digits(it) }, of.group.ifEmpty { null }, if (of.film == null) noteOf(archive, of) else null).ifEmpty { null }?.let { Say(it.joinToString(" · "), 18) }
+                listOfNotNull(of.year.takeIf { it > 0 }?.let { Names.digits(it) }, of.group.ifEmpty { null }, if (of.film == null) noteOf(archive, of) else if (of.film.id in here) HERE.toString() else null).ifEmpty { null }?.let { Say(it.joinToString(" · "), 18) }
                 if (of.about.isNotEmpty()) Say(of.about, 18, lines = 4)
                 if (trouble.isNotEmpty()) Say(trouble, 19, bold = true)
             } }
@@ -211,14 +213,17 @@ private fun noteOf(archive: Archive, i: Catalogue.Item): String = when {
             if (of.seasons.size > 1) item("seasons") { LazyRow(state = rememberLazyListState(maxOf(0, season - 1)), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(of.seasons) { n, s -> PlaceTab(s.name, season == n) { season = n } }
             } }
-            if (of.film == null) itemsIndexed(of.seasons[season].parts, key = { _, p -> p.id }) { _, p -> PartRow(p.title, archive.far(p.id), p === turn) { play(p.id) } }
+            if (of.film == null) itemsIndexed(of.seasons[season].parts, key = { _, p -> p.id }) { _, p -> PartRow(p.title, archive.far(p.id), p === turn, p.id in here) { play(p.id) } }
         }
     }
     LaunchedEffect(Unit) { takes(main) }
 }
 
-/** One part of a series. [turn]: it is the one to go on with. */
-@Composable private fun PartRow(title: String, far: Triple<Long, Long, Boolean>?, turn: Boolean, onClick: () -> Unit) {
+/** It was kept: it plays with no internet. */
+private val HERE = Words("روی باکس", "On the box")
+
+/** One part of a series. [turn]: it is the one to go on with. [here]: it is kept on the box. */
+@Composable private fun PartRow(title: String, far: Triple<Long, Long, Boolean>?, turn: Boolean, here: Boolean, onClick: () -> Unit) {
     val look = LocalLook.current
     var focused by remember { mutableStateOf(false) }
     val ink = if (focused) look.selectedText else look.text
@@ -226,6 +231,7 @@ private fun noteOf(archive: Archive, i: Catalogue.Item): String = when {
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Drawing(Draw.PLAY, 22, ink)
         Say(title, 20, Modifier.weight(1f), color = ink, bold = true, lines = 1)
+        if (here) Say("$HERE", 16, color = ink)
         if (far?.third == true) Say(tx("دیده شده", "Watched"), 16, color = ink)
         else if (far != null && far.first >= Archive.LITTLE) Say(tx("تا ${Names.time(far.first)}", "Up to ${Names.time(far.first)}"), 16, color = ink)
     }

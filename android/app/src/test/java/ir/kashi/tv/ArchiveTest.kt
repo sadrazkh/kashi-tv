@@ -90,10 +90,11 @@ class ArchiveTest {
     private var said: () -> String = { TWO }
     private val asked = ArrayList<String>()
     private val web = Archive.Web { url, _, _ -> asked += url; Archive.Got(URL(url), said().toByteArray()) }
+    private val here = HashMap<String, JSONObject>()
     private fun archive() = Archive(File(tmp.root, "archive.json"), File(tmp.root, "posters"), object : Archive.Kept {
         override fun get(name: String) = kept[name]
         override fun put(name: String, value: String?) { kept[name] = value }
-    }, web, { now }, { ticks }) { a, b -> a.length() > 3 && a.copyTo(b, overwrite = true).exists() }
+    }, web, { now }, { ticks }, { here[it] }) { a, b -> a.length() > 3 && a.copyTo(b, overwrite = true).exists() }
     private fun Archive.list(from: Int = 0, q: String = "", group: String = "") = json(from, q, group)
     private fun until(what: () -> Boolean) { repeat(200) { if (what()) return; Thread.sleep(10) }; throw AssertionError("never") }
 
@@ -139,6 +140,17 @@ class ArchiveTest {
         now += 1; a.reached(e2.id, HOUR, HOUR, true); now += 1; a.reached(e3.id, HOUR, HOUR, true); assertTrue(a.seen(series)); assertNull(a.turn(series)); assertNull(a.after(e3.id)); assertEquals(listOf(film.film), a.next().map { it.second })
         assertTrue(a.json(series.id)!!.getBoolean("seen")); assertEquals("and from the start again", e1, a.plays(series.id)!!.second)
         now += 91 * 86_400_000L; assertTrue("nobody goes on with it any more", a.next().isEmpty())
+    }
+
+    @Test fun whatIsKeptOnTheBox() {
+        said = { """[{"title":"فیلم","url":"f.mp4"},{"title":"سریال","episodes":[{"url":"1.mp4"},{"url":"2.m3u8"}]}]""" }
+        val a = archive(); a.address(AT); val (film, series) = a.shown.value!!.all!!.items; val (e1, e2) = series.parts
+        fun parts() = a.json(series.id)!!.getJSONArray("seasons").getJSONObject(0).getJSONArray("parts").let { p -> (0 until p.length()).map(p::getJSONObject) }
+        assertTrue(a.json(film.id)!!.run { getBoolean("keeps") && isNull("kept") }); assertEquals("a stream in pieces is no file", listOf(true, false), parts().map { it.getBoolean("keeps") }); assertFalse(a.json(series.id)!!.has("keeps"))
+        here[e1.id] = JSONObject().put("film", "x").put("state", "ready"); here[film.id] = JSONObject().put("film", "y").put("state", "coming").put("got", 5)
+        assertEquals("x", parts()[0].getJSONObject("kept").getString("film")); assertTrue(parts()[1].isNull("kept")); assertEquals(e2.id, parts()[1].getString("id")); assertEquals(5, a.json(film.id)!!.getJSONObject("kept").getInt("got"))
+        // the list of all of them does not carry it
+        assertFalse("kept" in a.list().toString())
     }
 
     @Test fun inPagesToItsEnd() {

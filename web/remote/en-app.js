@@ -145,6 +145,7 @@
     'رله': 'Relay',
     'کاشی دارد به‌روز می‌شود. {}': 'Kashi is updating. {}',
     'نسخه‌ی {} کاشی آمده. {}': 'Kashi {} is out. {}',
+    'چی تازه شده؟': 'What’s new?',
     'الان روی تلویزیون نصب شود؟': 'Install it on the TV now?',
     'نسخه‌ی {} آمده': 'Version {} is out',
     // of its number, and in the report of whose
