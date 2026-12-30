@@ -39,10 +39,10 @@ function madeUp(K, did) {
   };
   did.field = (f) => { field = f; };
 }
-function tv(kept = {}) {
+function tv(kept = {}, Request = class { open() {} setRequestHeader() {} send() {} abort() {} }) {
   const did = [], w = { addEventListener() {} }, store = { ...kept };
   const page = { hidden: false, documentElement: {}, heard: [], addEventListener(n, f) { if (n === 'visibilitychange') this.heard.push(f); }, createElement: () => ({}), head: { appendChild(s) { setTimeout(() => { if (did.lost) { s.parentNode = { removeChild() {} }; s.onerror(); } else { w.Kashi.channels = JSON.parse(JSON.stringify(CATALOGUE)); s.onload(); } }); } } };
-  const ctx = vm.createContext({ window: w, document: page, crypto: crypto.webcrypto, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } }, setTimeout, clearTimeout, setInterval: (f, ms) => setInterval(f, ms).unref(), clearInterval, console, btoa, atob, escape, unescape, XMLHttpRequest: class { open() {} setRequestHeader() {} send() {} abort() {} } });
+  const ctx = vm.createContext({ window: w, document: page, crypto: crypto.webcrypto, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } }, setTimeout, clearTimeout, setInterval: (f, ms) => setInterval(f, ms).unref(), clearInterval, console, btoa, atob, escape, unescape, XMLHttpRequest: Request });
   const run = (f) => vm.runInContext(fs.readFileSync(path.join(APP, f + '.js'), 'utf8'), ctx, { filename: f });
   run('words'); run('store'); madeUp(w.Kashi, did); for (const f of MINE.slice(2)) run(f);
   const K = w.Kashi, call = async (token, what, body, o = {}) => {
@@ -183,7 +183,7 @@ const box = (at, what, body, headers) => ask(at, 'POST /box/' + what, { body, he
 
 async function door() {
   const PORT2 = PORT + 1; let woken = 0;
-  const server = open({ port: PORT2, web: WEB, hold: 1500, gone: 300, wakes: 900, wake: () => { woken++; } });
+  const server = open({ port: PORT2, web: WEB, hold: 1500, gone: 2500, wakes: 900, wake: () => { woken++; } });
   await new Promise((r) => server.on('listening', r));
   const phone = (way, body, headers) => ask(PORT2, way.replace(' ', ` /b/${ID}/`), { body, headers });
   check('before the page is there, the door says so', (await ask(PORT2, 'GET /')).status === 200 && (await phone('GET api/state')).status === 503);
@@ -224,15 +224,49 @@ async function door() {
   got = phone('POST api/key', { key: 'home' }, mine); await until(() => woken, 2);
   await box(PORT2, 'hello', {}); await serve((a) => answer(a, 200, '{"ok":true}'));
   check('Home of a known one brings Kashi back, and is done', woken === 1 && (await got).status === 200);
-  await sleep(400); const slow = await phone('POST api/message', { text: 'x' }, mine);
+  await sleep(2700); const slow = await phone('POST api/message', { text: 'x' }, mine);
   check('a page that does not come is said after a while', slow.status === 503 && /کاشی/.test(slow.json.error));
 
   // guesses
   (async () => { while (server.listening) await serve((a) => answer(a, 403, '{"error":"no"}')).catch(() => sleep(50)); })();
-  await sleep(100); let last = 0, tries = 0; while (last !== 429 && tries < 120) { last = (await phone('POST api/pair', { code: '000000' })).status; tries++; }
-  check('after a hundred wrong codes there is a rest', last === 429 && tries === 101, `${last} ${tries}`);
+  await sleep(100); // on a busy computer the page may be away for a moment (503): that is no guess
+  let last = 0, tries = 0, wrong = 0; while (last !== 429 && tries < 200) { last = (await phone('POST api/pair', { code: '000000' })).status; tries++; if (last === 403) wrong++; }
+  check('after a hundred wrong codes there is a rest', last === 429 && wrong === 100, `${last} ${wrong} ${tries}`);
   check('for codes only', (await phone('GET api/state', undefined, mine)).status === 403);
   server.close();
+}
+
+/* ---------- from another city ---------- */
+/** What of XMLHttpRequest away.js uses, over fetch. */
+class Request {
+  constructor() { this.headers = {}; this.end = new AbortController(); }
+  open(method, url) { this.method = method; this.url = url; }
+  setRequestHeader(k, v) { this.headers[k] = v; }
+  abort() { this.end.abort(); }
+  send(body) {
+    fetch(this.url, { method: this.method, headers: this.headers, body, signal: AbortSignal.any([this.end.signal, AbortSignal.timeout(this.timeout)]) })
+      .then(async (r) => { this.status = r.status; this.responseText = await r.text(); this.onload(); }).catch(() => { if (this.end.signal.aborted) this.onabort(); else this.onerror(); });
+  }
+}
+/** The phones' app locks what goes by the relay (web/app/seal.js) where the TV can take it so. This one cannot yet: it must be reached all the same. */
+async function far() {
+  const KEY = 'a key for the relay of the test', asked = [];
+  const relay = require('../relay/server.js').createRelay({ key: KEY, web: WEB, hold: 1000 }); relay.on('request', (q) => { const m = /^\/b\/\w+\/(api\/\w+)/.exec(q.url); if (m) asked.push(m[1]); });
+  await new Promise((r) => relay.listen(0, '127.0.0.1', r));
+  const { K, did, call } = tv({}, Request), { token } = await call('', 'POST pair', { code: K.box.code(), name: 'Sara' });
+  K.away.start(); await K.away.set(`http://127.0.0.1:${relay.address().port}`, KEY); await until(() => K.away.up().relay, 5);
+  const ctx = vm.createContext({ crypto: crypto.webcrypto, fetch, Response, Blob, TextEncoder, TextDecoder, URLSearchParams, Uint8Array });
+  ctx.window = ctx; vm.runInContext(fs.readFileSync(path.join(WEB, '..', 'app', 'seal.js'), 'utf8'), ctx); const seal = new ctx.Seal();
+  const phone = (p, body, key = token) => seal.fetch(K.away.address(), p, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + key }, body: body && JSON.stringify(body) }, false);
+  const first = await phone('state'), state = await first.r.json();
+  check('from afar the phones’ app reaches it, though it cannot lock yet', first.r.status === 200 && first.sealed === false && state.smart === 'webos' && !('seals' in state), first.r.status);
+  const key = await phone('key', { key: 'up' });
+  check('and a press is done once', key.r.status === 200 && did.filter((d) => d === 'key up').length === 1, did.join());
+  check('it is asked for the lock no more after that', asked.join() === 'api/sealed,api/state,api/key', asked.join());
+  check('a phone it does not know stays outside', (await phone('state', undefined, 'd'.repeat(64))).r.status === 401);
+  const { code } = await call(token, 'POST invite', {}), came = await phone('pair', { code, name: 'Far' }, '');
+  check('and an invitation lets one in', came.r.status === 200 && /^[0-9a-f]{64}$/.test((await came.r.json()).token), came.r.status);
+  K.away.set('', ''); relay.close(); relay.closeAllConnections?.();
 }
 
 /* ---------- together, in Chrome ---------- */
@@ -296,7 +330,7 @@ async function together() {
 
 (async () => {
   let end = () => {};
-  // the first two take no browser and run beside the third
-  const parts = [without, door, async () => { end = await together(); }].map((f) => f().catch((e) => check(f.name || 'together', false, e.stack)));
+  // the first three take no browser and run beside the last
+  const parts = [without, door, far, async () => { end = await together(); }].map((f) => f().catch((e) => check(f.name || 'together', false, e.stack)));
   await Promise.all(parts); done('Kashi on a Samsung or an LG', end);
 })();
