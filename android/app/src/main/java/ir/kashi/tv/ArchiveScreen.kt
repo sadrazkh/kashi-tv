@@ -193,7 +193,7 @@ private fun noteOf(archive: Archive, i: Catalogue.Item): String = when {
         Column(Modifier.width(240.dp).fillMaxHeight().padding(vertical = 36.dp), verticalArrangement = Arrangement.Center) {
             Poster(archive, of, Modifier.fillMaxWidth().height(360.dp).clip(TV_SHAPE), LocalLook.current.text)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             item("about") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Say(of.title, 30, bold = true, lines = 2)
                 listOfNotNull(of.year.takeIf { it > 0 }?.let { Names.digits(it) }, of.group.ifEmpty { null }, if (of.film == null) noteOf(archive, of) else null).ifEmpty { null }?.let { Say(it.joinToString(" · "), 18) }
