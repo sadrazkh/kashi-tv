@@ -164,7 +164,7 @@ window.way = new class {
   /* ---------- the way to the open one ---------- */
   #leave() { this.#here.abort(); this.#here = new AbortController(); this.again(); this.line = null; }
   /** Looks for it from the start, at home first. */
-  again() { this.line?.close(); this.away = this.off = false; this.#anew(); }
+  again() { this.line?.close(); this.away = this.off = this.unknown = false; this.#anew(); }
   /** What is being tried belongs to another network, or another TV. */
   #anew() { this.#opening = this.#reaching = null; this.#tryAt = this.#reachAt = 0; this.#taken = false; }
   /** 'home'; from afar 'straight', 'bridge' or 'sealed' (all locked between phone and TV), and 'relay' where the TV is from before that. */
@@ -243,8 +243,8 @@ window.way = new class {
     this.away = true;
     for (const s of ends) s?.addEventListener('abort', stop);
     try {
-      if (tells) this.off = false;
-      const { r, sealed, must } = await this.#seal.fetch(relay, path, { ...opts, signal: ctl.signal }, this.box?.seals), body = await r.blob(); this.sealed = sealed; if (sealed) this.unknown = false;
+      if (tells) this.off = this.unknown = false;
+      const { r, sealed, must } = await this.#seal.fetch(relay, path, { ...opts, signal: ctl.signal }, this.box?.seals), body = await r.blob(); this.sealed = sealed;
       // the relay's own word, not the box's: there is no way to the TV
       if (tells && !sealed && r.status >= 502) {
         const { since } = await body.text().then((t) => JSON.parse(t) || {}).catch(() => ({}));
