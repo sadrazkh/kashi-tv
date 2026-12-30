@@ -51,9 +51,9 @@ async function writeTo(text) {
   const asked = token, again = wrote?.token === asked && wrote.text === text ? wrote : null;
   try {
     // the answer that was lost may have been a yes, and nobody is to read the same twice: by the box's own clock, was one written since?
-    const r = again && await ask('voice', null, 20), there = r?.messages.some((m) => m.kind === 'text' && m.text === text && r.now - m.at <= Date.now() - again.at + 2000);
+    const r = again && await askOnce('voice', null, 20), there = r?.messages.some((m) => m.kind === 'text' && m.text === text && r.now - m.at <= Date.now() - again.at + 2000);
     if (asked !== token) return false;
-    if (!there) { wrote = again || { token: asked, text, at: Date.now() }; await ask('voice/new', { kind: 'text', text }, 20); }
+    if (!there) { wrote = again || { token: asked, text, at: Date.now() }; await askOnce('voice/new', { kind: 'text', text }, 20); }
     wrote = null; toast(tr`فرستاده شد و تا «دیدم» را نزند، می‌ماند`); askMail(); return true;
   } catch (e) { if (e instanceof Refused) wrote = null; toast(why(e)); return false; }
 }

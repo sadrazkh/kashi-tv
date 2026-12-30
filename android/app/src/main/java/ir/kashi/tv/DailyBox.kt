@@ -18,7 +18,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val alone = Alone()
     private val list = Daily(prefs.getString("daily", null)) { prefs.edit().putString("daily", it).apply() }
-    private val last = Last(prefs.getString("wasOn", null), { prefs.edit().putString("wasOn", it).apply() }, boot)
+    private val last = Last(prefs.getString("wasOn", null), { prefs.edit().putString("wasOn", it).commit() }, boot)
     /** After a start it asks about what was on before it. */
     private var again: Boolean
         get() = prefs.getBoolean("again", true)
@@ -65,7 +65,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     /** Called every few seconds. What the family says to the one before the TV goes before it. */
     @Synchronized fun look() {
         if (parts.clock.ms() < BuildConfig.BUILT_AT) return
-        if (turns++ % 3 == 0) last.look(parts.clock.ms(), if (power.isInteractive) parts.box.what() else null)
+        if (turns++ % 3 == 0) parts.box.what().let { last.look(parts.clock.ms(), it.takeIf { power.isInteractive }) }
         val p = parts.box.clock().let { (day, minute) -> list.due(day, minute, parts.clock.ms()) }
         val t = SystemClock.elapsedRealtime()
         if (!power.isInteractive) sleeps = true else if (sleeps) { sleeps = false; woke = t }
@@ -81,7 +81,12 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         if (p.kind == Daily.SLEEP) {
             val since = parts.box.clock().let { (day, minute) -> list.since(p.id, day, minute) } ?: 0
             if (!power.isInteractive) return went(p, Daily.ASLEEP)
-            if (t - woke < (since + 1) * 60_000) return went(p, Daily.OFF)
+            if (t - woke < (since + 1) * 60_000) {
+                if (woke == 0L) last.done()                // but it was the power that came: what was on before is not wanted any more either
+                return went(p, Daily.OFF)
+            }
+            // nobody has answered a message for all that time: it stays, and is there when the TV is on again
+            if (since >= 25 && HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null)) return parts.care.power(on = false).let { went(p, if (it == null) Daily.PLAYED else Daily.FAILED, it ?: "") }
         }
         val inTheWay = when {
             !power.isInteractive -> Daily.ASLEEP to ""
@@ -106,22 +111,26 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     /** Once after a start, over nothing but the tiles: what was on before it. After a short time without power it goes on by itself. */
     private fun asWas(t: Long) {
         val (what, gone) = last.asks(parts.clock.ms()) ?: return
-        if (!again || t > 15 * 60_000) return last.done()
+        if (!again || Kashi.used || t > 15 * 60_000) return last.done()
         val ready = when (what.kind) {
             Last.FILE -> File(what.value).isFile                                                // a flash takes its time
-            Daily.FILM -> true
+            Daily.FILM -> parts.cinema.films.run { find(what.value)?.let(::file) }?.isFile == true
             else -> AndroidBox.hasNetwork(ctx) && (!parts.vpnWanted || parts.box.vpnUp(0) || t > 3 * 60_000)
         }
-        val free = Kashi.message.value == null && Kashi.calling.value == null && parts.pairing.code.value == null && !parts.wifi.hotspot.open.value && !Kashi.slides.value
+        val free = Kashi.message.value == null && Kashi.calling.value == null && parts.pairing.code.value == null && !parts.wifi.hotspot.open.value && !Kashi.slides.value &&
+            !Kashi.allApps.value && !Kashi.leaving.value && parts.cinema.screen.value == null && parts.cinema.picture.value == null
         if (!ready || !free || !power.isInteractive || !parts.box.stays() || parts.box.busy()) return
-        last.done(); asked = t; under = parts.cinema.player.show.value
-        Kashi.asks.value = Asking(Daily.Program("", 0, emptySet(), what.kind, what.value, what.label, true, 0), over = false, plays = gone > Last.SHORT, again = true)
+        val asks = gone > Last.SHORT || last.again; last.done(if (asks) 0 else parts.clock.ms()); asked = t; under = parts.cinema.player.show.value
+        Kashi.asks.value = Asking(Daily.Program("", 0, emptySet(), what.kind, what.value, what.label, true, 0), over = false, plays = asks, again = true)
     }
 
     private var turns = 0
     /** When somebody turned the TV on last, as far as this looked; 0: with the box itself. */
-    private var woke = 0L
-    private var sleeps = false
+    @Volatile private var woke = 0L
+    @Volatile private var sleeps = false
+
+    /** The picture went or came. Many boxes sleep right after that, and nothing here looks again before they wake. */
+    fun screen(on: Boolean) { if (on) { sleeps = false; woke = SystemClock.elapsedRealtime() } else { sleeps = true; last.off() } }
 
     /** On for hours, with nobody seen: it asks, and without an answer it ends. */
     private fun still(next: Daily.Program?) {
