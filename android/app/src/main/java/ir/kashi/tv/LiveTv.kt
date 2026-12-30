@@ -54,7 +54,11 @@ class LiveTv(private val ctx: Context, private val open: () -> String?) : Live {
 
     private fun runs() = ctx.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.processName == "${ctx.packageName}:live" }
 
-    private fun error(o: JSONObject): String? = o.optString("error").ifEmpty { null }
+    /** It says its twin with it ([Phone.TWIN]), for one who keeps it. */
+    private fun error(o: JSONObject): String? = o.optString("error").ifEmpty { null }?.also { said ->
+        val twin = o.optString(Phone.TWIN).ifEmpty { return@also }
+        if (Tongue.english) Tongue.hears(twin, said) else Tongue.hears(said, twin)
+    }
 
     private fun ask(what: String, o: JSONObject = JSONObject(), seconds: Long = 10, again: Boolean = true): JSONObject =
         call(what, o, seconds, lines, again)?.getString(Phone.JSON)?.let { JSONObject(it) } ?: JSONObject().put("error", tx("کاشی لایو الان جواب نمی‌دهد. کمی بعد دوباره بزن.", "Kashi Live isn’t answering right now. Try again in a moment."))

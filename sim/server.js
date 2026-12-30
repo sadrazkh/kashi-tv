@@ -630,7 +630,7 @@ async function api(method, url, token, o, body) {
       if (!o.url) { box.relay = null; box.relayUp = false; return OK; }
       const r = { url: o.url.replace(/\/+$/, ''), key: o.key || '' };
       try { if ((await relay(r, 'hello', {})).box !== idOf(box.secret)) throw 0; } catch (e) { return refuse(409, e === 401 ? (r.key ? 'کلید رله درست نیست' : 'این رله کلید می‌خواهد') : 'به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.'); }
-      box.relay = r; away(r); return OK;
+      box.relayUp = false; box.relay = r; away(r); return OK;                // another one is greeted first, as on the box
     }
   }
   if (!box.old && !box.noFiles) { const r = await cabinet.answer(what, url.searchParams, o, body); if (r) return r; }

@@ -251,8 +251,7 @@ object Kashi {
     /** IRNetFree's store is read and written on the main thread only. */
     fun <T> onMain(block: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) return block()
-        val asker = Tongue.now                  // a phone is answered in its own language from there too
-        val task = FutureTask(Callable { Tongue.speaking(asker, block) })
+        val task = FutureTask(Callable(Tongue.handed(block)))                  // a phone is answered in its own language from there too
         Handler(Looper.getMainLooper()).post(task)
         return try { task.get() } catch (e: ExecutionException) { throw e.cause ?: e }
     }

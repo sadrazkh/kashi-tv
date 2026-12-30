@@ -290,8 +290,7 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
     /** A name that is looked up knows no timeout: the phone gets its answer all the same. */
     private fun <T> within(seconds: Long, work: (Long) -> T): T {
         val end = before(seconds - 2)
-        val asker = Tongue.now                                                  // it is answered in its own language from there too
-        val task = FutureTask(Callable { Tongue.speaking(asker) { work(end) } })
+        val task = FutureTask(Callable(Tongue.handed { work(end) }))             // it is answered in its own language from there too
         thread(name = "youtube") { task.run() }
         return try { task.get(seconds, TimeUnit.SECONDS) }
             catch (e: ExecutionException) { throw e.cause ?: e }

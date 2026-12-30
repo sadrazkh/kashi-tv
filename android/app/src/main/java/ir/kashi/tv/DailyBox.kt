@@ -89,7 +89,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
                 return went(p, Daily.OFF)
             }
             // nobody has answered a message for all that time: it stays, and is there when the TV is on again
-            if (since >= 25 && HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null)) return parts.care.power(on = false).let { went(p, if (it == null) Daily.PLAYED else Daily.FAILED, both(it)) }
+            if (since >= 25 && HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null)) return Tongue.both { parts.care.power(on = false) }.let { went(p, if (it == null) Daily.PLAYED else Daily.FAILED, it) }
         }
         val inTheWay = when {
             !power.isInteractive -> Daily.ASLEEP to null
@@ -106,9 +106,9 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         val a2 = Asking(p, over, plays = failed?.takeIf { it.first == p.id }?.second ?: (parts.box.busy() && !alone.unseen))
         list.holds(p.id, Daily.STAYED)
         asked = t; under = parts.cinema.player.show.value; Kashi.asks.value = a2
-        val no = parts.box.toFront()
+        val no = Tongue.both { parts.box.toFront() }
         failed = if (no == null) null else p.id to a2.plays
-        no?.let { Kashi.asks.compareAndSet(a2, null); list.holds(p.id, Daily.FAILED, both(it)) }
+        no?.let { Kashi.asks.compareAndSet(a2, null); list.holds(p.id, Daily.FAILED, it) }
     }
 
     /** Once after a start, over nothing but the tiles: what was on before it. After a short time without power it goes on by itself. */
@@ -187,7 +187,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         // where the family wants it, the VPN is there first: a moment after a start it is still on its way
         if (p.kind in Daily.ONLINE && parts.vpnWanted) parts.box.vpnUp(15)
         if (waits) free()?.let { return it }
-        return if (p.kind == Daily.TUBE) newest(p.value, waits) else both(when (p.kind) {
+        return if (p.kind == Daily.TUBE) newest(p.value, waits) else Tongue.both { when (p.kind) {
             Daily.LIVE -> parts.box.live.play(p.value, "", "")
             Daily.VIDEO -> parts.box.youtube.play(p.value)
             Daily.FILM -> parts.cinema.play(p.value, "", "", "", start = false)
@@ -196,21 +196,13 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
             Daily.APP -> parts.box.openApp(p.value)
             Daily.SLEEP -> parts.care.power(on = false)
             else -> parts.box.showPhotos()
-        })
+        } }
     }
-
-    /**
-     * What another part of Kashi says has come out in one language already, and to ask it in the other would open the thing once more.
-     * Of what YouTube says the twin is at hand; the rest stays as it was said.
-     */
-    private fun both(said: String?): Words? = said?.let { s -> TUBES.find { "$it" == s } ?: Words(s, s) }
 
     private fun newest(channel: String, waits: Boolean): Words? {
-        val o = parts.box.youtube.channel(channel)
-        val video = o.optJSONArray("videos")?.optJSONObject(0)?.optString("id").orEmpty()
+        var video = ""
+        val no = Tongue.both { parts.box.youtube.channel(channel).run { video = optJSONArray("videos")?.optJSONObject(0)?.optString("id").orEmpty(); optString("error").ifEmpty { null } } }
         if (waits) free()?.let { return it }
-        return if (video.isNotEmpty()) both(parts.box.youtube.play(video)) else both(o.optString("error").ifEmpty { null }) ?: Words("این کانال هنوز ویدیویی ندارد.", "This channel has no video yet.")
+        return if (video.isNotEmpty()) Tongue.both { parts.box.youtube.play(video) } else no ?: Words("این کانال هنوز ویدیویی ندارد.", "This channel has no video yet.")
     }
-
-    private companion object { val TUBES = listOf(TubeTalk.NO_WAY, TubeTalk.ODD, TubeTalk.NO_CHANNEL, TubeTalk.NO_VIDEO) }
 }
