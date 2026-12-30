@@ -324,7 +324,24 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         // where another launcher came over the chosen one, Android 11 and later may let that one back by itself
         val from = starter() ?: ctx.takeIf { sure && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && isHome() }
         val way = if (RemoteKeys.live != null) "keys" else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) "free" else if (Settings.canDrawOverlays(ctx)) "over" else "home"
-        return (from != null && start(HomeActivity.intent(ctx, way), from) == null && (!sure || shows())) || once && HomeActivity.comes != before || byShell()
+        val there = (from != null && start(HomeActivity.intent(ctx, way), from) == null && (!sure || shows())) || once && HomeActivity.comes != before || byShell()
+        late = if (there) null else before to SystemClock.elapsedRealtime()
+        return there
+    }
+
+    /** Our own screen was asked for and did not come in time; how often it had come until then, and when that was. */
+    @Volatile private var late: Pair<Int, Long>? = null
+
+    /**
+     * Something else has the TV, and is to have it back. That is not so of Android's own pictures over Kashi's home, nor of a TV that was
+     * only just switched on; and it still is where a slow box brought our screen over it after all.
+     */
+    fun covered(): Boolean {
+        if (power.isInteractive) {
+            val dreamt = Kashi.dreams; rouse()
+            for (i in 1..10) { if (HomeActivity.live != null || !dreamt && !parts.inFront) break; Thread.sleep(200) }
+        }
+        return !stays() || late?.let { (comes, at) -> HomeActivity.comes == comes + 1 && HomeActivity.touched < at && SystemClock.elapsedRealtime() - at < 60_000 } == true
     }
 
     /** Our own screen is there, and not on its way out: while another app opens over it, it is told of that a moment late. */
@@ -473,7 +490,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     @Synchronized private fun say(m: Kashi.Message): String? {
         val before = Kashi.message.value
         val looked = HomeActivity.live != null
-        m.over = !stays() || before?.over == true
+        m.over = covered() || before?.over == true
         Kashi.message.value = m
         if (!goHome(sure = true)) {
             Kashi.message.compareAndSet(m, before)
@@ -509,7 +526,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             if (!covered) on?.mail?.let { parts.mail.wait(it.id) }           // and comes again after it
         }
         held = 0
-        if (!stays()) {
+        if (covered()) if (HomeActivity.live != null) m.over = true else {
             val now = SystemClock.elapsedRealtime()
             if (now - tried < 20_000 || !power.isInteractive) return
             tried = now

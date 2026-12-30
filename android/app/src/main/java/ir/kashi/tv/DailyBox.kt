@@ -21,6 +21,10 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     val after = MutableStateFlow(prefs.getInt("restAfter", 0))
     private var tried = 0L
     private var asked = 0L
+    /** What was on Kashi's own screen when it asked. */
+    @Volatile private var under: Any? = null
+    /** The one that found no way onto the TV the last time, and whether something played then. */
+    private var failed: Pair<String, Boolean>? = null
 
     override val n: Long get() = list.n * 100 + after.value
 
@@ -73,16 +77,20 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         if (t - tried < 20_000) return
         tried = t
         if (p.kind == Daily.LIVE && parts.box.isOn(p.value)) return went(p, Daily.PLAYED)
-        val a2 = Asking(p, over = !parts.box.stays(), plays = parts.box.busy() && !alone.unseen)
+        val over = parts.box.covered()
+        // where the box brought Kashi's screen too late, what played before has only stopped for it
+        val a2 = Asking(p, over, plays = failed?.takeIf { it.first == p.id }?.second ?: (parts.box.busy() && !alone.unseen))
         list.holds(p.id, Daily.STAYED)
-        asked = t; Kashi.asks.value = a2
-        parts.box.toFront()?.let { Kashi.asks.compareAndSet(a2, null); list.holds(p.id, Daily.FAILED, it) }
+        asked = t; under = parts.cinema.player.show.value; Kashi.asks.value = a2
+        val no = parts.box.toFront()
+        failed = if (no == null) null else p.id to a2.plays
+        no?.let { Kashi.asks.compareAndSet(a2, null); list.holds(p.id, Daily.FAILED, it) }
     }
 
     /** On for hours, with nobody seen: it asks, and without an answer it ends. */
     private fun still(next: Daily.Program?) {
         if (next != null) return                    // what comes now takes its place anyway
-        val a = Asking(Daily.Program("", 0, emptySet(), "", "", "", true, 0), over = !parts.box.stays(), plays = true, step = Asking.Step.STILL)
+        val a = Asking(Daily.Program("", 0, emptySet(), "", "", "", true, 0), over = parts.box.covered(), plays = true, step = Asking.Step.STILL)
         asked = SystemClock.elapsedRealtime(); Kashi.asks.value = a
         if (parts.box.toFront() != null) Kashi.asks.compareAndSet(a, null)
     }
@@ -95,10 +103,12 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     /** «پخش کن», or, [byItself], nobody said a word and nothing played. */
     fun yes(a: Asking, byItself: Boolean = false) {
         if (!power.isInteractive) return end(a, Daily.ASLEEP)
+        // while it counted somebody has found something else: that stays
+        if (byItself && (HomeActivity.live == null || parts.cinema.player.show.value !== under)) return end(a, Daily.STAYED, back = false)
         val opens = a.copy(step = Asking.Step.OPENS)
         if (a.step != Asking.Step.ASKS || !Kashi.asks.compareAndSet(a, opens)) return
         thread(name = "daily") {
-            val why = runCatching { open(a.p) }.getOrElse { Log.w("Kashi", "daily", it); tx("باز نشد.", "It did not open.") }
+            val why = runCatching { open(a.p, waits = true) }.getOrElse { Log.w("Kashi", "daily", it); tx("باز نشد.", "It did not open.") }
             went(a.p, if (why == null) Daily.PLAYED else Daily.FAILED, why ?: "")
             if (why == null) gone()
             if (why == null && byItself) alone.began(SystemClock.elapsedRealtime(), volume())
@@ -118,13 +128,20 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
 
     private fun went(p: Daily.Program, how: String, why: String = "") = parts.box.clock().let { (day, minute) -> list.went(p.id, how, why, day, minute, parts.clock.ms()) }
 
-    /** Up to a minute. Null: it is on. */
-    private fun open(p: Daily.Program): String? {
+    /** A message or a reminder that came on the TV meanwhile is not covered: it goes on after «دیدم». Null: the way is free. */
+    private fun free(): String? {
+        for (i in 1..600) { if (HomeActivity.live == null || Kashi.message.value == null && Kashi.calling.value == null) break; if (i == 600) return tx("یک پیام روی تلویزیون بود.", "A message was on the TV."); Thread.sleep(1_000) }
+        return if (power.isInteractive) null else tx("تلویزیون خاموش شد.", "The TV was switched off.")
+    }
+
+    /** Up to a minute, and longer where it [waits] for a message to be seen. Null: it is on. */
+    private fun open(p: Daily.Program, waits: Boolean = false): String? {
         // where the family wants it, the VPN is there first: a moment after a start it is still on its way
         if (p.kind in Daily.ONLINE && parts.vpnWanted) parts.box.vpnUp(15)
+        if (waits) free()?.let { return it }
         return when (p.kind) {
             Daily.LIVE -> parts.box.live.play(p.value, "", "")
-            Daily.TUBE -> newest(p.value)
+            Daily.TUBE -> newest(p.value, waits)
             Daily.VIDEO -> parts.box.youtube.play(p.value)
             Daily.FILM -> parts.cinema.play(p.value, "", "", "", start = false)
             Daily.LINK -> parts.box.openLink(p.value)
@@ -133,9 +150,10 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         }
     }
 
-    private fun newest(channel: String): String? {
+    private fun newest(channel: String, waits: Boolean): String? {
         val o = parts.box.youtube.channel(channel)
         val video = o.optJSONArray("videos")?.optJSONObject(0)?.optString("id").orEmpty()
+        if (waits) free()?.let { return it }
         return if (video.isNotEmpty()) parts.box.youtube.play(video) else o.optString("error").ifEmpty { tx("این کانال هنوز ویدیویی ندارد.", "This channel has no video yet.") }
     }
 }

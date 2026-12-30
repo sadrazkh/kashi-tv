@@ -1134,8 +1134,12 @@ db.commit()`, file, ...mine3]);
   const dreams = () => /mWakefulness=Dreaming/.test(sh('dumpsys power | grep mWakefulness=')); quiet(() => sh('am start -n com.android.systemui/.Somnambulator'));
   if (await until(dreams, 10)) {
     await sleep(3000); await ask('daily', { programs: [{ time: await hour(), kind: 'app', value: app.pkg, label: 'وقت برنامه' }] });
-    check('it comes over the screensaver', await says('وقت برنامه', 40) && !dreams(), sh('dumpsys power | grep mWakefulness=')); await tap(/^نه$/); await says('کنترل با گوشی', 10);
+    check('it comes over the screensaver', await says('وقت برنامه', 40) && !dreams(), sh('dumpsys power | grep mWakefulness=')); await tap(/^نه$/); check('and no leads to the tiles that were under it, not to the app before them', await says('کنترل با گوشی', 10), top());
   } else note('no screensaver here: ' + quiet(() => sh('dumpsys power | grep mWakefulness=')).trim());
+  if (sdk === 28) {                                                              // half a minute: on one of them alone
+    await ask('daily', { programs: [{ time: await hour(), kind: 'photos', label: 'عکس‌ها دوباره' }] }); const asks = await says('عکس‌ها دوباره', 30); await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg), 10); await sleep(24000);
+    check('what somebody opens while it counts stays', asks && top().startsWith(app.pkg) && (await went('عکس‌ها دوباره')).how === 'stayed', top() + JSON.stringify(await went('عکس‌ها دوباره'))); await ask('key', { key: 'home' }); await says('کنترل با گوشی', 10);
+  }
   await ask('daily', { programs: [] });
   // the photos with a large clock, once nobody has touched anything for a while
   check('only for so many minutes', (await ask('daily/rest', { after: 61 })).status === 400 && (await ask('daily/rest', { after: 1 })).status === 200 && (await ask('daily')).rest.after === 1); await ask('key', { key: 'home' });

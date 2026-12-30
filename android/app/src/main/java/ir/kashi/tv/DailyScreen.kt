@@ -105,8 +105,8 @@ private const val ASKS = 20
         if (all.isEmpty()) close() else value = withContext(Dispatchers.IO) { parts.photos.bitmap(all[Math.floorMod(at, all.size)], 1920) } ?: value
     }
     LaunchedEffect(Unit) { while (true) { delay(20_000); at++ } }
-    // whichever key it is, it is for this, and opens no tile
-    Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(me).always().onPreviewKeyEvent { if (it.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) close(); true }
+    // whichever key it is, it is for this, and opens no tile: not even with its way up, which would press the first of them
+    Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(me).always().onPreviewKeyEvent { if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP) close(); true }
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
         photo?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         // never long in one place: some screens keep a trace of what stands still
