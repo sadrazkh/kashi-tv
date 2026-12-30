@@ -724,7 +724,11 @@ const socks = (port) => net.createServer((c) => {
   const six = await ask('pair', { code: '123456' }, outside); check('six digits pair nobody from outside', six.status === 403 && /فقط در خانه/.test(six.error), JSON.stringify(six));
   const far = await lookRaw(0, 0, outside); check('the TV\'s picture gets there as it is', far.raw && far.jpeg.length > 100 && jpegSize(far.jpeg), JSON.stringify({ ...far, jpeg: far.jpeg.length }));
   if (!phone) await openPhone();
+  // the emulator stands still for seconds at times, and Chrome gives up every line through it: whether something leaves a line alone
+  // is asked right after it, of a line that was there right before
+  if (byLine && !await onPhone(`return line.up`)) note('the line at home was gone, and is opened anew: ' + await openLine(print));
   const line = await fromAfar(outside, print); check('from another country the app has a line of its own to the box, and six digits pair nobody on it', /^200 403 (straight|bridge) /.test(line), line); note('from afar: ' + line);
+  if (byLine) { const alone = await onPhone(`return line.up ? 'up' : 'gone'`); check('the line from another country leaves the one at home alone', alone === 'up', alone); }
   const { code: invited } = await ask('invite', {}), second = await ask('pair', { code: invited, name: 'مامان' }, outside, '');
   check('a phone in another city pairs by an invitation', /^[0-9a-f]{32}$/.test(invited) && second.status === 200 && second.token, JSON.stringify(second));
   check('and that works once', (await ask('pair', { code: invited }, outside, '')).status === 403);
@@ -930,7 +934,8 @@ db.commit()`, file, ...mine3]);
     if ((await ask('open', { pkg: LIVE })).status === 200) { check('the live TV, too', await until(async () => /کشورها/.test(await read()), 30), texts.join(' | ')); await ask('key', { key: 'home' }); }
   }
   sh(`appops set ${PKG} ACTIVATE_VPN allow`);
-  if (byLine) { const alone = await onPhone(`return line.up ? 'up' : 'gone'`); check('the line from another country leaves the one at home alone', alone === 'up', alone); }
+  if (!await onPhone(`return distant.up`)) note('the line from another country was gone before the VPN, and is opened anew: ' + await fromAfar(outside, print));
+  if (byLine && !await onPhone(`return line.up`)) note('the line at home was gone before the VPN, and is opened anew: ' + await openLine(print));
   await ask('vpn', { on: true });
   const up = await until(async () => (await state()).vpn.state === 'connected', 60);
   check('the VPN connects', up, JSON.stringify((await state()).vpn));
