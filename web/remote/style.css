@@ -440,7 +440,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #strip.on { grid-template-columns: minmax(0, 1fr) 104px 58px 58px; gap: 8px; padding-inline: 12px; }
 #strip:is(.on, .stage) #volume { position: relative; } #strip:is(.on, .stage) #volume > [data-key] { padding: 0 0 14px; }
 #strip:is(.on, .stage) #volume #loud { position: absolute; inset: auto 0 5px; height: auto; font-size: .74rem; line-height: 1.2; pointer-events: none; } #strip:is(.on, .stage) #loud svg { display: none; }
-#strip:is(.on, .stage) > * { min-width: 0; padding: 0; border-radius: 16px; font-size: .8rem; }
+#strip:is(.on, .stage) > * { min-width: 0; padding: 0; border-radius: 16px; font-size: min(.8rem, 4.6vw); }
 #strip.on #nowOpen { align-items: stretch; gap: 0; padding: 0 10px; border: 2px solid var(--gold); text-align: start; }
 #nowTitle { overflow: hidden; overflow-wrap: anywhere; font-size: .88rem; line-height: 1.35; text-align: var(--start); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #nowApp { overflow: hidden; color: var(--soft); font-size: .74rem; font-weight: 500; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }

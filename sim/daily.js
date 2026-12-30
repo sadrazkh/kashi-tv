@@ -8,14 +8,16 @@ const MOST = 12, KINDS = ['live', 'tube', 'video', 'film', 'link', 'app', 'photo
 module.exports = (box, now, tv) => {
   // what a test makes otherwise. [wait]: ms that the question stands there; [off]: the box is off at the hour of what comes
   const v = { n: 1, after: 0, again: true, wait: 20000, off: false };
-  let all = [], due = [], screen = null, opening = false, resting = false, still = Date.now();
+  let all = [], due = [], screen = null, opening = false, resting = false, still = Date.now(), alone = false;
   const refuse = (status, error) => ({ status, out: { error } }), OK = { status: 200, out: { ok: true } };
   const json = (p) => Object.fromEntries(['id', 'time', 'days', 'kind', 'value', 'label', 'on', 'went'].map((k) => [k, p[k]]));
   const byTime = () => [...all].sort((a, b) => a.time.localeCompare(b.time)).map(json);
   const went = (p, how, why = '') => { p.went = { at: now(), how, why }; v.n++; };
-  async function open(p) {
+  /** What plays came by itself, and nobody has been seen since: the next one may take its place. */
+  const plays = () => tv.plays() && !alone;
+  async function open(p, byItself = false) {
     screen = null; opening = true;
-    try { const r = p.kind !== 'sleep' ? await tv.open(p.kind, p.value) : (box.awake = false, { status: 200, out: {} }); went(p, r.status === 200 ? 'played' : 'failed', r.out.error || ''); } finally { opening = false; }
+    try { const r = p.kind !== 'sleep' ? await tv.open(p.kind, p.value) : (box.awake = false, { status: 200, out: {} }); went(p, r.status === 200 ? 'played' : 'failed', r.out.error || ''); alone = byItself && r.status === 200 && p.kind !== 'sleep'; } finally { opening = false; }
   }
   function press(what) { const p = screen?.p; if (!p) return; if (what === 'yes') return open(p); screen = null; went(p, 'no'); }
   const good = (p) => p && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) && Array.isArray(p.days) && new Set(p.days).size === p.days.length && p.days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)
@@ -28,7 +30,7 @@ module.exports = (box, now, tv) => {
     const [date, time] = tv.wall().split('T'), day = new Date(date + 'T12:00Z').getUTCDay() || 7, t = now();
     for (const p of all) if (p.on && p.time === time && p.turn !== date + time && (!p.days.length || p.days.includes(day))) { p.turn = date + time; if (v.off) went(p, 'off'); else due.push({ p, at: t }); }
     due = due.filter((d) => all.includes(d.p)); if (screen && !all.includes(screen.p)) screen = null;
-    if (screen && Date.now() >= screen.until) { const { p } = screen; if (tv.plays() && p.kind !== 'sleep') { screen = null; went(p, 'stayed'); } else open(p); }
+    if (screen && Date.now() >= screen.until) { const { p } = screen; if (plays() && p.kind !== 'sleep') { screen = null; went(p, 'stayed'); } else open(p, true); }
     // of two, the one whose hour came last; what was to come before it comes no more
     if (!screen && !opening && due.length > 1 && !tv.covered()) { const it = due.reduce((a, b) => (b.at > a.at ? b : a)); for (const d of due) if (d !== it) went(d.p, 'stayed'); due = [it]; }
     const next = !screen && !opening && due[0];
@@ -46,11 +48,13 @@ module.exports = (box, now, tv) => {
       if (turn) due.push({ p: all.find((p) => p.label === turn), at: now() });
       if (what) press(what); if (rest !== undefined) { resting = !!rest; still = rest ? 0 : Date.now(); }
     },
-    see: () => ({ ...v, resting, programs: byTime(), screen: screen && { id: screen.p.id, time: screen.p.time, label: screen.p.label, kind: screen.p.kind, at: screen.at, left: Math.max(0, Math.ceil((screen.until - Date.now()) / 1000)), plays: tv.plays() } }),
+    see: () => ({ ...v, resting, programs: byTime(), screen: screen && { id: screen.p.id, time: screen.p.time, label: screen.p.label, kind: screen.p.kind, at: screen.at, left: Math.max(0, Math.ceil((screen.until - Date.now()) / 1000)), plays: plays() } }),
     state: () => ({ daily: v.n }),
+    /** A phone did something. */
+    somebody() { alone = false; },
     /** A button of the TV's. True: it was for what is there of this. */
     key(k) {
-      still = Date.now(); if (resting) { resting = false; return true; }
+      still = Date.now(); alone = false; if (resting) { resting = false; return true; }
       if (!screen || !['ok', 'back', 'home', 'left', 'right', 'up', 'down'].includes(k)) return false;
       if (k === 'left') screen.at = 1; else if (k === 'right') screen.at = 0; else if (k === 'ok') press((screen.p.kind === 'sleep') === !screen.at ? 'no' : 'yes'); else if (k === 'back' || k === 'home') press('no');
       return true;
