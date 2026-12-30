@@ -249,7 +249,7 @@ class Request {
   }
 }
 /** The phones' app locks what goes by the relay (web/app/seal.js) where the TV can take it so. This one cannot yet: it must be reached all the same. */
-async function far() {
+async function fromAfar() {
   const KEY = 'a key for the relay of the test', asked = [];
   const relay = require('../relay/server.js').createRelay({ key: KEY, web: WEB, hold: 1000 }); relay.on('request', (q) => { const m = /^\/b\/\w+\/(api\/\w+)/.exec(q.url); if (m) asked.push(m[1]); });
   await new Promise((r) => relay.listen(0, '127.0.0.1', r));
@@ -259,14 +259,21 @@ async function far() {
   ctx.window = ctx; vm.runInContext(fs.readFileSync(path.join(WEB, '..', 'app', 'seal.js'), 'utf8'), ctx); const seal = new ctx.Seal();
   const phone = (p, body, key = token) => seal.fetch(K.away.address(), p, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + key }, body: body && JSON.stringify(body) }, false);
   const first = await phone('state'), state = await first.r.json();
-  check('from afar the phones’ app reaches it, though it cannot lock yet', first.r.status === 200 && first.sealed === false && state.smart === 'webos' && !('seals' in state), first.r.status);
+  check('from afar what is not locked reaches it, by a relay of one’s own', first.r.status === 200 && first.sealed === false && state.smart === 'webos' && !('seals' in state), first.r.status);
   const key = await phone('key', { key: 'up' });
   check('and a press is done once', key.r.status === 200 && did.filter((d) => d === 'key up').length === 1, did.join());
   check('it is asked for the lock no more after that', asked.join() === 'api/sealed,api/state,api/key', asked.join());
   check('a phone it does not know stays outside', (await phone('state', undefined, 'd'.repeat(64))).r.status === 401);
   const { code } = await call(token, 'POST invite', {}), came = await phone('pair', { code, name: 'Far' }, '');
   check('and an invitation lets one in', came.r.status === 200 && /^[0-9a-f]{64}$/.test((await came.r.json()).token), came.r.status);
-  K.away.set('', ''); relay.close(); relay.closeAllConnections?.();
+  // one for everybody passes only what is locked: it is said, and the relay from before stays
+  const all = require('../relay/server.js').createRelay({ open: true, web: WEB, hold: 1000 }); await new Promise((r) => all.listen(0, '127.0.0.1', r));
+  const to = async (r, k) => K.away.set(`http://127.0.0.1:${r.address().port}`, k).then(() => 'taken', (e) => e.en);
+  const said = [await to(all, ''), await to(all, 'whatever it may be'), await to(relay, ''), await to(relay, 'not the key of it')];
+  check('a relay for everybody is not taken, and it says why', said.slice(0, 2).every((s) => /for everybody/.test(s)), said.join(' | '));
+  check('and one that wants a key says so', /needs a key/.test(said[2]) && /not right/.test(said[3]), said.join(' | '));
+  check('the relay from before goes on', K.away.up().relay && K.away.address().includes(`:${relay.address().port}/`) && (await phone('state')).r.status === 200);
+  K.away.set('', ''); for (const r of [relay, all]) { r.close(); r.closeAllConnections?.(); }
 }
 
 /* ---------- together, in Chrome ---------- */
@@ -331,6 +338,6 @@ async function together() {
 (async () => {
   let end = () => {};
   // the first three take no browser and run beside the last
-  const parts = [without, door, far, async () => { end = await together(); }].map((f) => f().catch((e) => check(f.name || 'together', false, e.stack)));
+  const parts = [without, door, fromAfar, async () => { end = await together(); }].map((f) => f().catch((e) => check(f.name || 'together', false, e.stack)));
   await Promise.all(parts); done('Kashi on a Samsung or an LG', end);
 })();

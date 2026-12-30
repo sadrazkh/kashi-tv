@@ -53,6 +53,21 @@ class TongueTest {
         runCatching { Tongue.speaking<Unit>(Tongue.EN) { throw IllegalStateException() } }; assertNull(Tongue.now)
     }
 
+    @Test fun aSentenceThatIsKeptIsHeardInBoth() {
+        fun opens(on: String) = tx("«$on» باز می‌شود", "Opening “$on”").let { tx("«$on» نصب نیست", "“$on” is not on the TV") }
+        val want = Words("«الف» نصب نیست", "“الف” is not on the TV"); var times = 0
+        for (lang in Tongue.ALL + null) assertEquals("$lang", want, Tongue.speaking(lang) { Tongue.both { times++; opens("الف") } })
+        assertEquals("it is done once each time", 3, times); assertNull(Tongue.both { tx("خوب", "Fine"); null })
+        // on another thread, and by one who listens too
+        fun there(what: () -> String): String { var said = ""; val task = Tongue.handed { said = what() }; thread { task() }.join(); return said }
+        Tongue.speaking(Tongue.EN) {
+            assertEquals(want, Tongue.both { there { opens("الف") } }); assertEquals(want, Tongue.both { Tongue.both { there { opens("الف") } }.toString() })
+            assertEquals("kept in both already", want, Tongue.both { "$want" })
+        }
+        assertEquals("one that nobody has a twin of stays as it is", Words("timeout", "timeout"), Tongue.both { opens("الف"); "timeout" })
+        runCatching { Tongue.both { throw IllegalStateException() } }; assertEquals("سلام", tx("سلام", "Hello"))
+    }
+
     @Test fun kashisOwnTilesHaveANameInBoth() {
         val renamed = Tile.filmsTile.copy(label = "سینما"); val all = listOf(Tile.filmsTile, Tile.liveTile, renamed)
         assertEquals(listOf("فیلم‌ها", "کاشی لایو", "سینما"), all.map { it.shown })

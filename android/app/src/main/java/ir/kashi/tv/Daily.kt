@@ -8,8 +8,8 @@ import org.json.JSONObject
  * photos. Days and minutes are those of Kashi's own clock. This only knows whose turn it is; DailyBox brings it on.
  */
 class Daily(stored: String?, private val save: (String) -> Unit) {
-    /** [how] its last turn ended, the moment [at] it did, and [why] it came to nothing. */
-    data class Went(val at: Long, val how: String, val why: String = "")
+    /** [how] its last turn ended, the moment [at] it did, and [why] it came to nothing: read by phones of both languages. */
+    data class Went(val at: Long, val how: String, val why: Words? = null)
 
     /**
      * [minute] of the day, on these [days] (1 Monday to 7 Sunday; none: each). [from] this moment on, in minutes since 1970, and only
@@ -24,15 +24,20 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
 
     /** Another number with every change, after a restart too. */
     @Volatile var n = System.currentTimeMillis(); private set
+    /** Another one only when a phone changed the list: what became of a programme makes no phone's list an old one. */
+    @Volatile var edits = System.currentTimeMillis(); private set
     private var list: List<Program> = read(stored)
     /** Why one whose hour has come is not on the TV yet: what is said of it when that lasts too long. */
     private val holds = HashMap<String, Went>()
     /** The moment it was last asked at. */
     private var last = 0L
 
-    /** Replaces them all; false, and nothing changes, when one is none. [ms]: this moment, as [day] and [minute] are. */
-    @Synchronized fun put(a: JSONArray?, day: Long, minute: Int, ms: Long): Boolean {
-        if (a == null || a.length() > MAX) return false
+    /**
+     * Replaces them all; false, and nothing changes, when one is none, or when they were made of the list of other [edits] ([of]) than those
+     * of now. [ms]: this moment, as [day] and [minute] are.
+     */
+    @Synchronized fun put(a: JSONArray?, day: Long, minute: Int, ms: Long, of: Long? = null): Boolean {
+        if (a == null || a.length() > MAX || of != null && of != edits) return false
         follow(day, minute, ms)
         val now = day * DAY + minute
         val next = (0 until a.length()).mapNotNull { i ->
@@ -51,7 +56,7 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
                 else -> old.copy(minute = at, days = days, kind = kind, value = value, label = label, on = on, from = now - 1, day = 0)
             }?.let { if (old != null && (old.kind != kind || old.value != value)) it.copy(went = null) else it }
         }.distinctBy { it.id }
-        if (next != list) { list = next; holds.keys.retainAll(next.map { it.id }.toSet()); write() }
+        if (next != list) { edits++; list = next; holds.keys.retainAll(next.map { it.id }.toSet()); write() }
         return true
     }
 
@@ -66,10 +71,10 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
     @Synchronized fun since(id: String, day: Long, minute: Int): Long? = find(id)?.let { p -> turn(p, day * DAY + minute)?.let { (day - it) * DAY + minute - p.minute } }
 
     /** Its hour is there, and something keeps it from the TV. */
-    @Synchronized fun holds(id: String, how: String, why: String = "") { holds[id] = Went(0, how, why) }
+    @Synchronized fun holds(id: String, how: String, why: Words? = null) { holds[id] = Went(0, how, why) }
 
     /** That was its turn, or a phone's wish at another hour, which takes none. What was to come before it comes no more. */
-    @Synchronized fun went(id: String, how: String, why: String, day: Long, minute: Int, ms: Long) {
+    @Synchronized fun went(id: String, how: String, why: Words?, day: Long, minute: Int, ms: Long) {
         val now = day * DAY + minute
         val at = find(id)?.let { p -> turn(p, now)?.let { it * DAY + p.minute } }
         list = list.map { p ->
@@ -87,7 +92,7 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
         follow(day, minute, ms)
         return JSONArray(list.sortedBy { it.minute }.map { p ->
             JSONObject().put("id", p.id).put("time", p.time).put("days", JSONArray(p.days.sorted())).put("kind", p.kind).put("value", p.value).put("label", p.label).put("on", p.on)
-                .put("went", p.went?.let { JSONObject().put("at", it.at).put("how", it.how).put("why", it.why) } ?: JSONObject.NULL)
+                .put("went", p.went?.let { JSONObject().put("at", it.at).put("how", it.how).put("why", it.why?.toString() ?: "") } ?: JSONObject.NULL)
         })
     }
 
@@ -118,7 +123,7 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
         n++
         save(JSONArray(list.map { p ->
             JSONObject().put("id", p.id).put("minute", p.minute).put("days", JSONArray(p.days.sorted())).put("kind", p.kind).put("value", p.value).put("label", p.label).put("on", p.on)
-                .put("from", p.from).put("day", p.day).apply { p.went?.let { put("at", it.at).put("how", it.how).put("why", it.why) } }
+                .put("from", p.from).put("day", p.day).apply { p.went?.let { put("at", it.at).put("how", it.how); it.why?.let { w -> put("why", w.fa).put("whyEn", w.en) } } }
         }).toString())
     }
 
@@ -158,7 +163,8 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
             val a = JSONArray(s ?: "[]")
             (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
                 Program(o.getString("id"), o.getInt("minute"), daysOf(o.optJSONArray("days")).orEmpty(), o.getString("kind"), o.getString("value"), o.getString("label"), o.getBoolean("on"),
-                    o.getLong("from"), o.optLong("day"), if (o.has("how")) Went(o.optLong("at"), o.getString("how"), o.optString("why")) else null)
+                    // one of before v0.22 was said in one language only
+                    o.getLong("from"), o.optLong("day"), if (o.has("how")) Went(o.optLong("at"), o.getString("how"), o.optString("why").ifEmpty { null }?.let { Words(it, o.optString("whyEn", it)) }) else null)
             }
         } catch (e: Exception) { emptyList() }
     }

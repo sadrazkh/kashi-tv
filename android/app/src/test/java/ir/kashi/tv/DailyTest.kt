@@ -18,7 +18,7 @@ class DailyTest {
         JSONObject().put("id", id).put("time", time).put("label", label).put("kind", kind).put("value", value).apply { days?.let { put("days", JSONArray(it)) }; on?.let { put("on", it) } }
     private fun Daily.set(day: Long, minute: Int, vararg p: JSONObject) = assertTrue(put(JSONArray(p.toList()), day, minute, ms(day, minute)))
     /** What comes at that moment, as the box does it. */
-    private fun Daily.comes(day: Long, minute: Int): String? = due(day, minute, ms(day, minute))?.also { went(it.id, Daily.PLAYED, "", day, minute, ms(day, minute)) }?.label
+    private fun Daily.comes(day: Long, minute: Int): String? = due(day, minute, ms(day, minute))?.also { went(it.id, Daily.PLAYED, null, day, minute, ms(day, minute)) }?.label
     private fun Daily.look(day: Long, minute: Int) = json(day, minute, ms(day, minute)).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
     private fun JSONObject.how() = optJSONObject("went")?.getString("how")
 
@@ -57,7 +57,7 @@ class DailyTest {
         all.set(100, 600, one("20:30")); val id = all.due(100, 1230, ms(100, 1230))!!.id
         all.holds(id, Daily.ASLEEP); assertNotNull("the TV may still wake up", all.due(100, 1260, ms(100, 1260))); assertNull(all.due(100, 1261, ms(100, 1261)))
         assertEquals("asleep", all.look(100, 1261)[0].how()); assertEquals("that was yesterday's", "off", all.look(101, 1261)[0].how())
-        all.due(102, 1230, ms(102, 1230)); all.holds(id, Daily.FAILED, "اینترنت نبود"); assertEquals("اینترنت نبود", all.look(102, 1261)[0].getJSONObject("went").getString("why"))
+        all.due(102, 1230, ms(102, 1230)); all.holds(id, Daily.FAILED, Words("اینترنت نبود", "There was no internet")); assertEquals("اینترنت نبود", all.look(102, 1261)[0].getJSONObject("went").getString("why"))
         // it came after all
         all.due(103, 1230, ms(103, 1230)); all.holds(id, Daily.ASLEEP); assertEquals("اخبار", all.comes(103, 1240)); assertEquals("played", all.look(103, 1300)[0].how())
     }
@@ -78,10 +78,31 @@ class DailyTest {
         all.set(104, 700, one("11:40", "الان")); assertEquals("الان", all.comes(104, 700))
     }
 
+    @Test fun twoPhonesAtOnce() {
+        val film = one("21:30", "فیلم", "film", "f1"); all.set(100, 600, one("20:30"), film); val (a, b) = all.look(100, 600).map { it.getString("id") }; film.put("id", b)
+        fun put(of: Long?, day: Long, minute: Int, vararg p: JSONObject) = all.put(JSONArray(p.toList()), day, minute, ms(day, minute), of)
+        val read = all.edits; assertTrue("the first of them", put(read, 100, 700, one("20:30", "اخبار شب", id = a), film)); val was = saved; val n = all.n; val now = all.edits; assertTrue(now != read)
+        assertFalse("the other one has not seen that", put(read, 100, 701, one("20:30", id = a))); assertEquals(was, saved); assertEquals(n, all.n); assertEquals(now, all.edits)
+        assertEquals(listOf("اخبار شب", "فیلم"), all.look(100, 701).map { it.getString("label") })
+        assertTrue("and now it has", put(now, 100, 702, one("20:30", id = a), film)); assertTrue("a phone from before does not say", put(null, 100, 703, one("20:30", "اخبار شب", id = a), film)); assertEquals("اخبار شب", all.look(100, 703)[0].getString("label"))
+        // one comes, and one is missed: that is no change of the list
+        val same = all.edits; val before = all.n; assertEquals("اخبار شب", all.comes(100, 1230)); assertEquals("off", all.look(101, 1000)[1].how()); assertTrue(all.n != before); assertEquals(same, all.edits)
+        assertTrue(put(same, 101, 1001, film)); assertEquals(1, all.look(101, 1001).size)
+    }
+
+    @Test fun whyInTheLanguageOfWhoeverReadsIt() {
+        fun Daily.why() = look(100, 1231)[0].getJSONObject("went").getString("why")
+        all.set(100, 600, one("20:30")); val id = all.look(100, 600)[0].getString("id"); all.went(id, Daily.FAILED, Words("تلویزیون اینترنت نداشت.", "The TV had no internet."), 100, 1230, ms(100, 1230))
+        for (d in listOf(all, Daily(saved) {})) { assertEquals("تلویزیون اینترنت نداشت.", d.why()); assertEquals("The TV had no internet.", Tongue.speaking(Tongue.EN) { d.why() }) }
+        val old = JSONArray(saved!!).also { it.getJSONObject(0).remove("whyEn") }.toString()
+        for (lang in Tongue.ALL) assertEquals("one from before was said once", "تلویزیون اینترنت نداشت.", Tongue.speaking(lang) { Daily(old) {}.why() })
+        all.went(id, Daily.PLAYED, null, 100, 1231, ms(100, 1231)); assertEquals("", all.why()); assertEquals("", Daily(saved) {}.why())
+    }
+
     @Test fun aWishAtAnotherHourTakesNoTurn() {
         all.set(100, 600, one("20:30")); val id = all.look(100, 600)[0].getString("id")
-        all.went(id, Daily.PLAYED, "", 100, 1200, ms(100, 1200)); assertEquals("played", all.look(100, 1200)[0].how()); assertEquals("اخبار", all.comes(100, 1230))
-        all.went(id, Daily.FAILED, "نیامد", 101, 1235, ms(101, 1235)); assertNull("in its time it does", all.comes(101, 1236))
+        all.went(id, Daily.PLAYED, null, 100, 1200, ms(100, 1200)); assertEquals("played", all.look(100, 1200)[0].how()); assertEquals("اخبار", all.comes(100, 1230))
+        all.went(id, Daily.FAILED, Words("نیامد", "It didn’t come"), 101, 1235, ms(101, 1235)); assertNull("in its time it does", all.comes(101, 1236))
     }
 
     @Test fun theClockIsPutBack() {
@@ -94,7 +115,7 @@ class DailyTest {
         val d = Daily(null) {}; val day = 20_000L; assertTrue(d.put(JSONArray("""[{"time":"23:50","kind":"sleep","value":"x","label":"خواب"}]"""), day, 1429, 0))
         val id = d.json(day, 1429, 0).getJSONObject(0).also { assertEquals("", it.getString("value")) }.getString("id")
         assertNull(d.since(id, day, 1429)); assertEquals(0L, d.since(id, day, 1430)); assertEquals("over midnight", 15L, d.since(id, day + 1, 5)); assertNull(d.since("x", day, 1430))
-        d.went(id, Daily.PLAYED, "", day + 1, 5, 0); assertNull(d.since(id, day + 1, 6))
+        d.went(id, Daily.PLAYED, null, day + 1, 5, 0); assertNull(d.since(id, day + 1, 6))
     }
 
     @Test fun nobodyIsThere() {

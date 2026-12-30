@@ -29,16 +29,16 @@ class Link(private val ctx: Context) {
     private val calls = ConcurrentHashMap<String, CompletableFuture<List<String>>>()
 
     /**
-     * A phone that is not at home is about to open the line of this name: where it may knock, or null.
-     * [via]: where the relay takes datagrams.
+     * A phone that is not at home is about to open the "line" of this name: where it may knock, or null.
+     * "via": where the relay takes datagrams; or "at": how the phone looks from outside (link/main.go).
      */
-    fun call(line: String, via: String): List<String>? {
-        val p = program ?: return null
+    fun call(q: JSONObject): List<String>? {
+        val p = program ?: return null; val line = q.getString("line")
         val said = CompletableFuture<List<String>>()
         if (calls.putIfAbsent(line, said) != null) return null
         return try {
-            say(p, JSONObject().put("line", line).put("via", via).toString())
-            said.get(4, TimeUnit.SECONDS).ifEmpty { null }
+            say(p, q.toString())
+            said.get(5, TimeUnit.SECONDS).ifEmpty { null }
         } catch (e: Exception) { null } finally { calls.remove(line) }
     }
 

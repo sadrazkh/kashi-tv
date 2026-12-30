@@ -858,16 +858,17 @@ const FAR = {
 function drawAway() {
   const w = state.away;
   if (APP && w.up && way.away) way.how().then((how) => { if (FAR[how] && way.away) $('awayText').textContent = FAR[how]; }).catch(() => {});
-  else $('awayText').textContent = !w.url ? tr`با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.`
+  else $('awayText').textContent = !w.url ? $('awayShared').dataset.url ? tr`با یک رله، تلویزیون از هر شهری کنترل می‌شود. همین دکمه کافی است؛ یا اگر رله‌ی خودت را داری، خطش را پایین بگذار.` : tr`با یک رله، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.`
     : !w.up ? tr`رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.` : way.away ? tr`رله وصل است و این گوشی همین حالا از همان راه وصل است.` : tr`رله وصل است. از شهر دیگر هم کار می‌کند.`;
   $('awayVersion').hidden = !('version' in w) || !w.up; $('awayVersion').textContent = tr`نسخه‌ی رله: ${relayIs()}`;
   $('awayNow').textContent = w.url ? (w.up ? tr`رله وصل است` : tr`رله جواب نمی‌دهد`) : smart() ? tr`کنترل از شهر دیگر` : tr`دعوت گوشی دیگر، کنترل از شهر دیگر`;
-  $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url;
+  $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url || (w.open && !appAddress());
+  $('awayShared').hidden = !!w.url || !$('awayShared').dataset.url; $('awayTry').hidden = !APP || !w.url || !state.owner; if ($('awayTry').hidden) $('awayTrial').replaceChildren();
   $('fromPhone').hidden = way.away && !way.line?.up;     // too large for the relay itself
   const a = state.app || {};
   // the app opens on any network and goes by the relay itself; the relay's own page is for where the app cannot be opened
   $('appOffer').hidden = APP || !a.url || !a.here; $('appLink').href = a.url + '#k=' + token + '-' + a.here + (w.url && '-' + encodeURIComponent(w.url));
-  $('anywhere').hidden = APP || !w.url || way.away || !$('appOffer').hidden;
+  $('anywhere').hidden = APP || !w.url || w.open || way.away || !$('appOffer').hidden;
   $('anywhereLink').href = w.url + '#k=' + token;
   $('invite').hidden = !newer() || !a.here || !appAddress();
   $('inviteText').hidden = $('invite').hidden;
@@ -883,9 +884,12 @@ $('awayForm').onsubmit = async (e) => {
   // the address and the key are one line, as the relay prints them; who has only the address is asked for the key
   const [url, key = $('awayKey').value] = $('awayUrl').value.split('#').map((x) => x.trim());
   if (!url) return $('awayUrl').focus();
-  if (!key.trim()) { $('awayKeyRow').hidden = false; toast(tr`کلید رله را هم بنویس`); return $('awayKey').focus(); }
-  if (await tell('away', { url, key: key.trim() }, tr`رله وصل شد`, 25)) { $('awayForm').reset(); $('awayKeyRow').hidden = true; refresh(); }
+  // a relay for everybody wants none, and only the relay knows whether it is one
+  try { await ask('away', { url, key: key.trim() }, 25); toast(tr`رله وصل شد`); $('awayForm').reset(); $('awayKeyRow').hidden = true; refresh(); }
+  catch (err) { toast(why(err)); if (/کلید|key/.test(err.message)) { $('awayKeyRow').hidden = false; $('awayKey').focus(); } }
 };
+$('awayShared').dataset.url = document.querySelector('meta[name=relay]')?.content || '';
+$('awayShared').onclick = async () => { if (await tell('away', { url: $('awayShared').dataset.url, key: '' }, tr`رله وصل شد`, 25)) refresh(); };
 $('awayOff').onclick = async () => { if (confirm(tr`رله قطع شود؟ لینک‌ها و نشانی بیرون از خانه از کار می‌افتند.`) && await tell('away', { url: '' })) refresh(); };
 
 const HINTS = { link: 'https://…', message: tr`متن پیام` };
@@ -912,7 +916,8 @@ function drawLinks(links) {
     el('button', { className: 'small', textContent: tr`بفرست`, onclick: () => share(quick(l.code)) }),
     el('button', { className: 'small', textContent: tr`بردار`, onclick: async () => { if (await tell('links/remove', { code: l.code })) drawLinks((await ask('links')).links); } }))));
 }
-const quick = (code) => state.away.url + 'l#' + code;
+/** Where it leads: to the app's own site, from where all goes locked; with a TV from before that, to its relay's page. */
+const quick = (code) => (code.startsWith('5ea1') && appAddress() ? `${new URL('l.html', appAddress())}#${code}-${encodeURIComponent(state.away.url)}` : state.away.url + 'l#' + code);
 async function share(url) {
   if (navigator.share) { try { return await navigator.share({ url }); } catch (e) { if (e.name === 'AbortError') return; } }
   toast(await copy(url) ? tr`لینک کپی شد. برایش بفرست.` : url);

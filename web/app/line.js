@@ -4,13 +4,16 @@
 // through a server first is known here from the QR code: the box's address at home, and its certificate.
 // From anywhere else the owner's relay introduces the two (relay/server.js): the phone is told where the box is
 // from outside, and the box, by the phone's first knock at the relay's bridge, where the phone is. The certificate is still the QR code's, so the relay can neither read the line nor stand in for the box.
+// A relay on a host without UDP sees neither: then each asks a public STUN server how it looks from outside, and the relay brings that to the other.
 
 const HEAD = 1, BODY = 2, END = 3, STOP = 4, PIECE = 16 * 1024 - 5;
 
 class Line {
-  /** [box]: { hosts, port, print } at home, { relay, print } from anywhere else. A line that is open, or an error within [seconds], or when [signal] ends it. */
+  /** They hear nothing but the question; the box asks the same (link/main.go). */
+  static STUN = ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'];
+  /** [box]: { hosts, port, print } at home, { relay, print, flat } from anywhere else; flat: a relay without UDP. A line that is open, or an error within [seconds], or when [signal] ends it. */
   static async open(box, seconds = 5, signal) {
-    const line = new Line(), stop = () => line.close();
+    const line = new Line(box.flat), stop = () => line.close();
     signal?.addEventListener('abort', stop);
     // what a closed connection was asked for never comes, so it is not waited for by itself
     line.#dial(box).catch((e) => line.#no(e));
@@ -20,8 +23,8 @@ class Line {
     } catch (e) { line.close(); throw e; } finally { signal?.removeEventListener('abort', stop); }
   }
 
-  #pc = new RTCPeerConnection();
-  #dc = this.#pc.createDataChannel('kashi');
+  #pc;
+  #dc;
   #asks = new Map();
   #last = 0;
   /** How much of it waits at the door: what is asked next stands behind that, and from afar the door is narrow. */
@@ -30,7 +33,11 @@ class Line {
   #heard = 0;
   #over = false;
   #no;
-  #open = new Promise((yes, no) => { this.#no = no; this.#dc.onopen = yes; });
+  #open;
+  constructor(flat) {
+    this.#pc = new RTCPeerConnection(flat ? { iceServers: [{ urls: Line.STUN }] } : {}); this.#dc = this.#pc.createDataChannel('kashi');
+    this.#open = new Promise((yes, no) => { this.#no = no; this.#dc.onopen = yes; });
+  }
   /** Set by who wants to know. */
   onclose = null;
   get queued() { return this.#dc.bufferedAmount; }
@@ -38,7 +45,7 @@ class Line {
   get moved() { return this.#sent - this.queued + this.#heard; }
   get up() { return !this.#over && this.#dc.readyState === 'open'; }
 
-  async #dial({ hosts, port, print, relay }) {
+  async #dial({ hosts, port, print, relay, flat }) {
     this.#dc.binaryType = 'arraybuffer'; if (relay) this.#ahead = 64 * 1024;
     this.#dc.onclose = () => this.close();
     this.#dc.onmessage = (e) => this.#hear(e.data);
@@ -48,10 +55,10 @@ class Line {
       if (now === 'failed' && /connected|completed/.test(found)) this.#no(new Error('another box'));
       if (/failed|closed|disconnected/.test(now)) this.close();
     };
-    await this.#pc.setLocalDescription(await this.#pc.createOffer());
+    const seen = flat && this.#seen(); await this.#pc.setLocalDescription(await this.#pc.createOffer());
     // new for each line, and its password too
     const name = 'kashi' + [...crypto.getRandomValues(new Uint8Array(27))].map((b) => (b % 36).toString(36)).join('');
-    const at = relay ? await this.#introduce(relay, name) : hosts.map((h, i) => `${2130706431 - i} ${h} ${port} typ host`);
+    const at = relay ? await this.#introduce(relay, name, await seen) : hosts.map((h, i) => `${2130706431 - i} ${h} ${port} typ host`);
     await this.#pc.setRemoteDescription({ type: 'answer', sdp: [
       'v=0', 'o=- 1 1 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=ice-lite', 'a=group:BUNDLE 0',
       'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0', 'a=mid:0',
@@ -62,12 +69,27 @@ class Line {
     ].join('\r\n') });
   }
 
-  /** Tells the box who is about to knock, and hears where: its own door first, and the relay's bridge for when that stays shut. */
-  async #introduce(relay, name) {
-    const r = await fetch(relay + 'api/line', { method: 'POST', body: JSON.stringify({ line: name }) });
+  /** How this phone looks from outside, by who says it first. */
+  #seen() {
+    return new Promise((yes) => {
+      const all = new Set(), end = () => yes([...all].slice(0, 4)); setTimeout(end, 2500);
+      this.#pc.onicecandidate = ({ candidate: c }) => {
+        if (!c) return end();
+        const [, , , , ip, port, , kind] = c.candidate.split(' '); if (kind !== 'srflx' || !/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) return;
+        all.add(ip + ':' + port); setTimeout(end, 200);
+      };
+    });
+  }
+  /**
+   * Tells the box who is about to knock, and hears where: its own door first, and the relay's bridge for when that stays shut.
+   * [seen]: where there is no bridge, how this phone looks from outside. It knocks at the box's door, and the box at that one.
+   */
+  async #introduce(relay, name, seen) {
+    if (seen && !seen.length) throw new Error('nobody says how this phone looks from outside');
+    const r = await fetch(relay + 'api/line', { method: 'POST', body: JSON.stringify({ line: name, ...(seen && { at: seen }) }) });
     if (!r.ok) throw new Error('not introduced');
     const at = (await r.json()).at.map((a) => /^((?:\d{1,3}\.){3}\d{1,3}):(\d{1,5})$/.exec(a)).filter(Boolean);
-    return at.map(([, ip, port], i) => (i === at.length - 1 ? `16777215 ${ip} ${port} typ relay` : `2130706431 ${ip} ${port} typ srflx`) + ' raddr 0.0.0.0 rport 0');
+    return at.map(([, ip, port], i) => (!seen && i === at.length - 1 ? `16777215 ${ip} ${port} typ relay` : `2130706431 ${ip} ${port} typ srflx`) + ' raddr 0.0.0.0 rport 0');
   }
   /** Of a line from afar: 'straight', or 'bridge': over the relay, that cannot read it. */
   async how() {

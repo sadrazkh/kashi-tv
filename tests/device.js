@@ -13,7 +13,7 @@ fs.mkdirSync(shots, { recursive: true });
 const PKG = 'ir.kashi.tv', LIVE = 'ir.kashi.live', KEYS = `${PKG}/${PKG}.RemoteKeys`;
 const BOX = 'http://127.0.0.1:18765';          // through adb
 let LAN = 'http://127.0.0.1:18766';          // through the emulator's own network card, as a phone on the Wi-Fi comes
-const RELAY = 8793, RELAY_KEY = 'a-key-for-this-test';
+const RELAY = 8793, OPEN = 8794, RELAY_KEY = 'a-key-for-this-test';
 
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64e6, timeout: /^(install|reboot|wait)/.test(a[0]) ? 180000 : 40000, stdio: ['ignore', 'pipe', 'pipe'] });
 const sh = (c) => adb('shell', c).trim();
@@ -704,6 +704,7 @@ const socks = (port) => net.createServer((c) => {
   await aside(`const { createRelay, createBridge } = require(workerData.server), bridge = createBridge(); bridge.socket.bind(workerData.port);
     createRelay({ key: workerData.key, web: workerData.web, bridge }).listen(workerData.port, '0.0.0.0', () => parentPort.postMessage('up'));`,
     { server: path.join(__dirname, '..', 'relay', 'server.js'), web: path.join(__dirname, '..', 'web', 'remote'), key: RELAY_KEY, port: RELAY });
+  const noKey = await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: '' }); check('a relay that wants a key says so', noKey.status === 409 && noKey.error.includes('کلید می‌خواهد'), JSON.stringify(noKey));
   check('a wrong relay key is refused', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: 'not-the-key-at-all' })).status === 409);
   check('the relay is joined', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: RELAY_KEY })).status === 200 && await until(async () => (await state()).away.up), JSON.stringify((await state()).away));
   const outside = (await state()).away.url.replace(/\/$/, '').replace('10.0.2.2', home);
@@ -723,7 +724,11 @@ const socks = (port) => net.createServer((c) => {
   const six = await ask('pair', { code: '123456' }, outside); check('six digits pair nobody from outside', six.status === 403 && /فقط در خانه/.test(six.error), JSON.stringify(six));
   const far = await lookRaw(0, 0, outside); check('the TV\'s picture gets there as it is', far.raw && far.jpeg.length > 100 && jpegSize(far.jpeg), JSON.stringify({ ...far, jpeg: far.jpeg.length }));
   if (!phone) await openPhone();
+  // the emulator stands still for seconds at times, and Chrome gives up every line through it: whether something leaves a line alone
+  // is asked right after it, of a line that was there right before
+  if (byLine && !await onPhone(`return line.up`)) note('the line at home was gone, and is opened anew: ' + await openLine(print));
   const line = await fromAfar(outside, print); check('from another country the app has a line of its own to the box, and six digits pair nobody on it', /^200 403 (straight|bridge) /.test(line), line); note('from afar: ' + line);
+  if (byLine) { const alone = await onPhone(`return line.up ? 'up' : 'gone'`); check('the line from another country leaves the one at home alone', alone === 'up', alone); }
   const { code: invited } = await ask('invite', {}), second = await ask('pair', { code: invited, name: 'مامان' }, outside, '');
   check('a phone in another city pairs by an invitation', /^[0-9a-f]{32}$/.test(invited) && second.status === 200 && second.token, JSON.stringify(second));
   check('and that works once', (await ask('pair', { code: invited }, outside, '')).status === 403);
@@ -734,6 +739,19 @@ const socks = (port) => net.createServer((c) => {
   check('and does it', (await ask('go', { c: link.code }, outside, '')).status === 200 && await until(async () => (await screen()).text.includes('سلام از شیراز')));
   check('once', (await ask('go', { c: link.code }, outside, '')).status === 404);
   await ask('key', { key: 'ok' });
+  // one for everybody, on a host without UDP: no key, and nothing passes that is not locked
+  await aside(`const { createRelay } = require(workerData.server); createRelay({ open: true, web: workerData.web }).listen(workerData.port, '0.0.0.0', () => parentPort.postMessage('up'));`,
+    { server: path.join(__dirname, '..', 'relay', 'server.js'), web: path.join(__dirname, '..', 'web', 'remote'), port: OPEN });
+  const joined = await ask('away', { url: `http://10.0.2.2:${OPEN}`, key: '' }), all = await until(async () => { const { away: a } = await state(); return a.up && a.url.includes(':' + OPEN) && a; }, 15);
+  check('a relay for everybody is joined without a key, and the box knows what it is', joined.status === 200 && all.open === true && all.udp === false, JSON.stringify([joined, all]));
+  const there = (all.url || '').replace('10.0.2.2', home), lone = await ask('links', { label: 'از لندن', steps: [{ kind: 'message', value: 'قفل‌شده با یک ضربه' }], days: 1, once: true });
+  const through = async (p, o) => { const { r, sealed } = await seal.fetch(there, p, { method: o ? 'POST' : 'GET', headers: {}, body: o && JSON.stringify(o), signal: AbortSignal.timeout(30000) }, true); return { sealed, status: r.status, ...(await r.json()) }; };
+  const what = await through('go?c=' + lone.code); check('a one-tap link goes locked there', lone.code?.startsWith('5ea1') && what.sealed && what.label === 'از لندن', JSON.stringify(what));
+  check('does its one thing', (await through('go', { c: lone.code })).status === 200 && await until(async () => (await screen()).text.includes('قفل‌شده با یک ضربه'))); check('and is over', (await through('go?c=' + lone.code)).status === 401);
+  check('in the clear nothing gets through', (await fetch(there + 'api/state')).status === 404 && (await fetch(there + 'api/go?c=' + lone.code)).status === 404);
+  // the world outside is not ours to check: said, and no failure
+  const meet = await fetch(there + 'api/line', { method: 'POST', body: JSON.stringify({ line: 'kashi' + 'a'.repeat(27), at: ['203.0.113.7:5000'] }) }).then(async (r) => `${r.status} ${(await r.json()).at?.length ?? 0} address`, String); note('without UDP at the relay, a STUN server tells the box how it looks from outside: ' + meet);
+  await ask('key', { key: 'ok' }); check('and the relay before it is taken again', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: RELAY_KEY })).status === 200 && await until(async () => { const { away: a } = await state(); return a.up && a.url.includes(':' + RELAY) && !a.open && a.udp === true; }, 15), JSON.stringify((await state()).away));
 
   // ---- looking after it from afar: its news, a stuck app, sleep and wake. A push that arrives needs a real phone; here is what the box lets in
   {
@@ -916,7 +934,8 @@ db.commit()`, file, ...mine3]);
     if ((await ask('open', { pkg: LIVE })).status === 200) { check('the live TV, too', await until(async () => /کشورها/.test(await read()), 30), texts.join(' | ')); await ask('key', { key: 'home' }); }
   }
   sh(`appops set ${PKG} ACTIVATE_VPN allow`);
-  if (byLine) { const alone = await onPhone(`return line.up ? 'up' : 'gone'`); check('the line from another country leaves the one at home alone', alone === 'up', alone); }
+  if (!await onPhone(`return distant.up`)) note('the line from another country was gone before the VPN, and is opened anew: ' + await fromAfar(outside, print));
+  if (byLine && !await onPhone(`return line.up`)) note('the line at home was gone before the VPN, and is opened anew: ' + await openLine(print));
   await ask('vpn', { on: true });
   const up = await until(async () => (await state()).vpn.state === 'connected', 60);
   check('the VPN connects', up, JSON.stringify((await state()).vpn));
@@ -935,7 +954,7 @@ db.commit()`, file, ...mine3]);
     await ask('key', { key: 'home' }); await until(atHome, 15);
     let ok = 0; for (let i = 0; i < 20; i++) if ((await ask('state', null, LAN).catch(() => ({}))).status === 200) ok++;
     check('the phone keeps its connection while the VPN is on', ok === 20, ok + ' of 20');
-    const still = await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' }, signal: AbortSignal.timeout(20000) })).status`); check('the line from another country outlives the VPN\'s start', still === 200, still);
+    const lives = await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' }, signal: AbortSignal.timeout(20000) })).status`); check('the line from another country outlives the VPN\'s start', lives === 200, lives);
     const beside = await fromAfar(outside, print); check('and a new one opens beside the VPN', beside.startsWith('200 403 '), beside);
     if (byLine) {
       const same = await onPhone(`if (!line.up) return 'gone'; for (let i = 0; i < 20; i++) if ((await ask('state')).vpn.state !== 'connected') return 'no answer'; return 'ok'`);

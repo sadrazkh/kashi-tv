@@ -503,19 +503,19 @@ async function away(r) {
   while (box.relay === r) {
     if (care.gone()) { await new Promise((ok) => setTimeout(ok, 300)); continue; }
     try {
-      if (!box.relayUp) { r.version = (await relay(r, 'hello', {})).version || ''; box.relayUp = true; }
+      if (!box.relayUp) { const h = await relay(r, 'hello', {}); Object.assign(r, { version: h.version || '', udp: h.udp !== false, open: !!h.open }); box.relayUp = true; }
       const { asks } = await relay(r, 'poll', {});
       for (const a of asks) (async () => {
         const url = new URL(a.path, 'http://box'); for (const [k, v] of Object.entries(a.query)) url.searchParams.set(k, v);
         // six figures could be guessed from outside, an invitation could not
         const sent = Buffer.from(a.body, 'base64');
-        const locked = a.path === '/api/sealed' && !box.old && !box.noSeals && sealed.open(sent, [...box.phones.map((p) => sha(p.token)), ...box.invites.filter((x) => x.until > Date.now()).map((x) => sha(x.code))]);
+        const locked = a.path === '/api/sealed' && !box.old && !box.noSeals && sealed.open(sent, [...box.phones.map((p) => sha(p.token)), ...box.invites.filter((x) => x.until > Date.now()).map((x) => sha(x.code)), ...box.links.filter((x) => x.until > Date.now()).map((x) => sha(x.code))]);
         if (locked) {
           box.locked++; const u = new URL(locked.p, 'http://box'); for (const [k, v] of Object.entries(locked.q)) u.searchParams.set(k, v);
           const r2 = sealed.fresh(locked) ? spoken(u, onlyAtHome(locked.p, locked.body) || await answer(locked.m, u, box.phones.find((p) => sha(p.token) === locked.hash)?.token, locked.body)) : { status: 425, out: {} };
           return void await relay(r, 'answer', { id: a.id, status: 200, type: 'application/octet-stream', body: sealed.close(locked, r2.status, r2.type || 'application/json', r2.raw || Buffer.from(JSON.stringify(r2.out))).toString('base64') });
         }
-        if (a.path !== '/api/line') box.unlocked++;
+        if (!['/api/line', '/api/sealed'].includes(a.path)) box.unlocked++;
         const out = spoken(url, a.path === '/api/line' ? await introduce(r, a.query.udp, JSON.parse(sent)) : a.path === '/api/sealed' ? refuse(401, 'این گوشی هنوز وصل نشده') : onlyAtHome(a.path, sent) || await answer(a.method, url, a.token, sent));
         await relay(r, 'answer', { id: a.id, status: out.status, type: out.type || 'application/json', body: Buffer.from(out.raw || JSON.stringify(out.out)).toString('base64') });
       })().catch(() => {});
@@ -526,8 +526,8 @@ async function away(r) {
 const refuse = (status, error) => ({ status, out: { error } });
 const onlyAtHome = (path, sent) => path === '/api/pair' && !/"code":"[0-9a-f]{32}"/.test(sent) && refuse(403, 'وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود');
 /** A phone from afar wants a line. LINE: where the test that runs the real link (link/) hands it on. */
-async function introduce(r, udp, { line }) {
-  const said = process.env.LINE && await fetch(process.env.LINE, { method: 'POST', body: JSON.stringify({ line, via: `${new URL(r.url).hostname}:${udp}` }) }).then((x) => x.json());
+async function introduce(r, udp, { line, at }) {
+  const said = process.env.LINE && await fetch(process.env.LINE, { method: 'POST', body: JSON.stringify(udp ? { line, via: `${new URL(r.url).hostname}:${udp}` } : { line, at }) }).then((x) => x.json());
   return said?.at?.length ? { status: 200, out: { at: said.at } } : refuse(409, 'این راه آماده نیست');
 }
 const OK = { status: 200, out: { ok: true } };
@@ -569,7 +569,7 @@ async function api(method, url, token, o, body) {
   const ownerOnly = ['theme', 'letters', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'update/later', 'about', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (box.old && !me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home'), ...(box.noLang ? {} : { lang: box.lang }), ...(box.noLive ? {} : { live: 1 }), ...(box.noServers ? {} : { servers: box.fewWords ? 1 : 2 }), ...(box.noFiles ? {} : { files: cabinet.state() }), ...(box.noBackup ? {} : { backup: 1 }), ...(box.noCare ? {} : care.state()), ...(box.noVoice ? {} : voice.state()), ...(box.noCalls ? {} : calls.state(me)), ...(box.noDaily ? {} : daily.state()), ...(box.noYoutube ? {} : { youtube: box.fewWords ? 1 : 2 }), ...(box.noNow ? {} : { now: onNow(), ...(box.noFront ? {} : { front: showsApp() }), access: access().filter((x) => !x.ok).length }) }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE ? `${process.env.HERE.split('-')[0]}-${box.print}` : '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, installing: box.install === 'دارد نصب می‌شود', away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${idOf(box.secret)}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), ...(box.letters !== null && !box.old && { letters: box.letters }), ...(!box.old && !box.noSeals && { seals: 1 }), theme: box.theme } };
+    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home'), ...(box.noLang ? {} : { lang: box.lang }), ...(box.noLive ? {} : { live: 1 }), ...(box.noServers ? {} : { servers: box.fewWords ? 1 : 2 }), ...(box.noFiles ? {} : { files: cabinet.state() }), ...(box.noBackup ? {} : { backup: 1 }), ...(box.noCare ? {} : care.state()), ...(box.noVoice ? {} : voice.state()), ...(box.noCalls ? {} : calls.state(me)), ...(box.noDaily ? {} : daily.state()), ...(box.noYoutube ? {} : { youtube: box.fewWords ? 1 : 2 }), ...(box.noNow ? {} : { now: onNow(), ...(box.noFront ? {} : { front: showsApp() }), access: access().filter((x) => !x.ok).length }) }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE ? `${process.env.HERE.split('-')[0]}-${box.print}` : '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, installing: box.install === 'دارد نصب می‌شود', away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '', udp: box.relay?.udp !== false, open: !!box.relay?.open }), url: box.relay ? `${box.relay.url}/b/${idOf(box.secret)}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), ...(box.letters !== null && !box.old && { letters: box.letters }), ...(!box.old && !box.noSeals && { seals: 1 }), theme: box.theme } };
     case 'GET /api/icon': { const i = icon(url.searchParams.get('pkg')); return i ? { status: 200, type: 'image/svg+xml', raw: i } : refuse(404, 'آیکون پیدا نشد'); }
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
@@ -622,15 +622,15 @@ async function api(method, url, token, o, body) {
     case 'GET /api/links': return { status: 200, out: { links: box.links } };
     case 'POST /api/links': {
       if (!String(o.label || '').trim() || !Array.isArray(o.steps) || !o.steps.length || o.steps.length > 3 || !o.steps.every(goodStep)) return refuse(400, 'این لینک ساخته نشد. نام و کارش را نگاه کن.');
-      const l = { code: crypto.randomBytes(16).toString('hex'), label: o.label.trim(), steps: o.steps, until: Date.now() + o.days * 864e5, once: !!o.once, from: me.name };
+      const l = { code: aKey(16), label: o.label.trim(), steps: o.steps, until: Date.now() + o.days * 864e5, once: !!o.once, from: me.name };
       box.links.push(l); return { status: 200, out: { code: l.code } };
     }
     case 'POST /api/links/remove': box.links = box.links.filter((l) => l.code !== o.code); return OK;
     case 'POST /api/away': {
       if (!o.url) { box.relay = null; box.relayUp = false; return OK; }
-      const r = { url: o.url.replace(/\/+$/, ''), key: o.key };
-      try { if ((await relay(r, 'hello', {})).box !== idOf(box.secret)) throw 0; } catch (e) { return refuse(409, e === 401 ? 'کلید رله درست نیست' : 'به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.'); }
-      box.relay = r; away(r); return OK;
+      const r = { url: o.url.replace(/\/+$/, ''), key: o.key || '' };
+      try { if ((await relay(r, 'hello', {})).box !== idOf(box.secret)) throw 0; } catch (e) { return refuse(409, e === 401 ? (r.key ? 'کلید رله درست نیست' : 'این رله کلید می‌خواهد') : 'به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.'); }
+      box.relayUp = false; box.relay = r; away(r); return OK;                // another one is greeted first, as on the box
     }
   }
   if (!box.old && !box.noFiles) { const r = await cabinet.answer(what, url.searchParams, o, body); if (r) return r; }

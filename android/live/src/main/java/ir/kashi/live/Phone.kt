@@ -66,6 +66,8 @@ class PhoneDoor : ContentProvider() {
 object Phone {
     /** The answer: JSON, with "error" in it when it did not work, or a picture. */
     const val JSON = "json"
+    /** Beside "error": the same in the other language. */
+    const val TWIN = "twin"
     const val PICTURE = "picture"
 
     /** Said to the user. */
@@ -148,7 +150,8 @@ object Phone {
             }.toString())
         } catch (e: Throwable) {                   // whatever a newer kashi-live brings: an answer, and the TV goes on
             if (e !is Trouble) Log.w("Kashi", "live: $what", e)
-            out.putString(JSON, JSONObject().put("error", ((e as? Trouble)?.words ?: NOT_NOW).said(lang)).toString())
+            val words = (e as? Trouble)?.words ?: NOT_NOW
+            out.putString(JSON, JSONObject().put("error", words.said(lang)).put(TWIN, words.said(if (lang == Words.EN) Words.FA else Words.EN)).toString())
         }
         return out
     }

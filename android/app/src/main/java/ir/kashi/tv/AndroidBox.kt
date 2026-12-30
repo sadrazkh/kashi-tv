@@ -70,7 +70,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("clock", parts.clock.json())
             .put("wifi", JSONObject().put("wired", parts.wifi.wired()))
             .put("install", installer.said.value?.toString() ?: "").put("installing", installer.said.value === Installer.NOW)
-            .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up).put("version", if (parts.place != null && parts.away.up) parts.away.version else ""))
+            .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up).put("version", if (parts.place != null && parts.away.up) parts.away.version else "").put("udp", parts.away.bridge).put("open", parts.away.open))
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
             .put("start", wish.name.lowercase())                    // what is missing for Kashi to be there after a start
             .put("access", parts.access.missing(wish))
@@ -754,8 +754,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         val place = if (url.isEmpty()) null else Away.Place(url, key)
         if (place != null) parts.away.check(place)?.let { return it }
         val before = parts.place
-        if (place != before) parts.away.up = false                // another one is greeted first
         parts.place = place
+        if (place != before) parts.away.leave()
         // the one it was with would miss it, and tell the phones so
         if (before != null && before.url != place?.url) thread(name = "care") { runCatching { parts.away.watch(before, 0, emptyList()) } }
         return null

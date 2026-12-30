@@ -244,9 +244,11 @@ interface Voice {
 interface Programs {
     /** A number that changes with every change of any of them. */
     val n: Long
+    /** One that changes only when a phone changes the list, and not with what became of a programme; `all` tells it as n. */
+    val edits: Long
     fun all(): JSONObject
-    /** All of them; false, and nothing changes, when one is none. */
-    fun put(a: JSONArray?): Boolean
+    /** All of them; false, and nothing changes, when one is none, or when they were made of the list of other [edits] than those of now. */
+    fun put(a: JSONArray?, of: Long? = null): Boolean
     fun has(id: String): Boolean
     /** This moment, with no question. Up to a minute. */
     fun now(id: String): String?
@@ -275,7 +277,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
     private val sealed = Sealed()
     /** One that came by the relay locked, and goes back so. [far]: what is known of where it came from. */
     fun sealed(body: ByteArray, far: Map<String, String>): Reply {
-        val a = sealed.open(body, pairing.hashes()) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        val a = sealed.open(body, pairing.hashes() + links.hashes()) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
         val r = if (!sealed.fresh(a)) Reply(425, "application/json", "{}".toByteArray())
             else try { handle(a.method, a.path, a.query + far, null, a.body, pairing.byHash(a.hash)) } catch (e: Exception) { error(500, tx("نشد", "That didn’t work")) }
         return Reply(200, "application/octet-stream", sealed.close(a, r))
@@ -299,7 +301,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             }
             // a one-tap link: its code is the whole permission, and for its own steps only
             "GET /api/go" -> return links.find(query["c"])?.let { json(JSONObject().put("label", it.label)) } ?: error(404, GONE)
-            "POST /api/go" -> return links.find(o.optString("c"))?.let { go(it) } ?: error(404, GONE)
+            "POST /api/go" -> return links.find(o.optString("c"))?.let { l -> if (!links.begins(l)) error(409, tx("این لینک همین حالا دارد کارش را می‌کند", "This link is doing its work right now")) else try { go(l) } finally { links.over(l) } } ?: error(404, GONE)
         }
         val me = by ?: pairing.device(token) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
         if (method == "POST") box.daily.somebody()
@@ -484,7 +486,13 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/voice/again" -> unless(box.voice.again(me.id, o.optString("id")))
             "POST /api/voice/remove" -> unless(box.voice.remove(me.id, o.optString("id")))
             "GET /api/daily" -> json(box.daily.all())
-            "POST /api/daily" -> done(box.daily.put(o.optJSONArray("programs")), tx("هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر ${Daily.MAX} تا", "Each one needs a time, a name and something to play, and there can be at most ${Daily.MAX}"))
+            // [n]: of which list it was made; a phone from before v0.22 does not say
+            "POST /api/daily" -> {
+                val of = if (o.isNull("n")) null else o.optLong("n")
+                if (box.daily.put(o.optJSONArray("programs"), of)) ok()
+                else if (of != null && of != box.daily.edits) json(JSONObject().put("error", tx("یک گوشی دیگر همین حالا این فهرست را عوض کرد. دوباره بزن.", "Another phone has just changed this list. Try again.")).put("n", box.daily.edits).put("changed", true), 409)
+                else error(409, tx("هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر ${Daily.MAX} تا", "Each one needs a time, a name and something to play, and there can be at most ${Daily.MAX}"))
+            }
             "POST /api/daily/now" -> o.optString("id").let { if (box.daily.has(it)) unless(box.daily.now(it)) else error(404, tx("این برنامه دیگر نیست", "This one is no longer there")) }
             "POST /api/daily/rest" -> if (box.daily.rest(o.optInt("after", -1))) ok() else error(400, tx("درخواست خوانا نبود", "The request could not be read"))
             "POST /api/daily/again" -> { box.daily.again(o.optBoolean("on")); ok() }

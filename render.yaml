@@ -1,0 +1,21 @@
+# Kashi's relay (relay/server.js) for who has no server: the README's "Deploy to Render" button starts it from here, on Render's
+# free plan. https and a name come with it. The line for the phone is its address there, then #, then the RELAY_KEY that Render
+# makes up (in the service's Environment).
+# It has no UDP, so phone and TV cannot meet on it: a public STUN server tells them how they look from outside, and the relay only
+# introduces them. Where their modems let no line of their own through, all goes by its https.
+# Render starts it anew now and then. Nothing is lost by that: it stores nothing, and the box comes back by itself.
+services:
+  - type: web
+    name: kashi-relay
+    runtime: node
+    plan: free
+    region: frankfurt
+    # no packages: there is nothing to build
+    buildCommand: 'true'
+    startCommand: node relay/server.js
+    healthCheckPath: /
+    # a push here is not a release: whoever wants the newer one says so there
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: RELAY_KEY
+        generateValue: true

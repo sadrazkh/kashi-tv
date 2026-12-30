@@ -5,7 +5,7 @@
 /** An older box brings nothing by itself. */
 const hasDaily = () => !!state && 'daily' in state;
 const MOST_DAILY = 12;
-/** The last word of GET daily, with the state.daily that it was of; and why there is none. */
+/** The last word of GET daily, with the state.daily that it was of ([at]); and why there is none. */
 let daily = null, dailyWrong = '', dailyAsks = false;
 ICONS.clock = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5.300l3.500 2"/>';
 
@@ -50,8 +50,8 @@ const COMES = { live: tr`شبکه‌ی زنده`, tube: tr`تازه‌ترین �
 
 /* ---------- the list ---------- */
 async function readDaily() {
-  const asked = token, n = state.daily, r = await ask('daily');
-  if (asked === token) daily = { ...r, n };
+  const asked = token, at = state.daily, r = await ask('daily');
+  if (asked === token) daily = { ...r, at };
 }
 async function loadDaily() {
   if (dailyAsks || !hasDaily()) return;
@@ -59,12 +59,21 @@ async function loadDaily() {
   try { await readDaily(); dailyWrong = ''; } catch (e) { if (asked === token) dailyWrong = why(e); }
   dailyAsks = false; if (asked === token) drawDaily();
 }
-/** The box takes the whole list: it is read anew first, for another phone may have changed it. */
+/**
+ * The box takes the whole list: it is read anew first, for another phone may have changed it. One that does so between the reading and
+ * the sending has the box refuse it ([n], from v0.22 on), and then [change] is done to what stands there by now: nobody needs to hear of that.
+ */
 async function saveDaily(change) {
   const asked = token;
   try {
-    await readDaily(); if (asked !== token) return false;
-    await ask('daily', { programs: change(daily.programs).map(({ went, ...p }) => p) }); await readDaily();
+    await readDaily();
+    for (let more = 3; ; more--) {
+      if (asked !== token) return false;
+      const { n, programs } = daily; let no = null;
+      try { await ask('daily', { n, programs: change(programs).map(({ went, ...p }) => p) }); } catch (e) { if (e.status !== 409 || !more) throw e; no = e; }
+      await readDaily(); if (!no) break;
+      if (asked === token && daily.n === n) throw no;        // it is the list itself that will not do
+    }
   } catch (e) { toast(why(e)); if (asked === token) drawDaily(); return false; }
   drawDaily(); return true;
 }
@@ -72,7 +81,7 @@ async function saveDaily(change) {
 function sawDaily() {
   rowOf('dailyPage').hidden = $('restPart').hidden = !hasDaily();
   if (!hasDaily() || !['dailyPage', 'photosPage'].includes(tab)) return;
-  if (daily?.n !== state.daily || (tab === 'photosPage' && daily.rest.photos !== photos.length)) loadDaily(); else drawDaily();
+  if (daily?.at !== state.daily || (tab === 'photosPage' && daily.rest.photos !== photos.length)) loadDaily(); else drawDaily();
 }
 /** The app goes over to another box. */
 function otherDaily() { daily = plan = pickAt = null; dailyWrong = ''; dailyAsks = false; turns.clear(); for (const id of ['dailyList', 'pickList', 'guideTimes']) $(id).replaceChildren(); }
@@ -280,8 +289,8 @@ $('dailyForm').onsubmit = async (e) => {
   if (p.some && !p.days.length) return toast(tr`روزهایش را هم انتخاب کن`);
   if (!label) { toast(tr`یک اسم هم برایش بنویس`); return $('planName').focus(); }
   const is = { time: p.time, days, kind: p.kind, value: p.value, label, on: p.id ? p.on : true }, first = nextOf(is), now = p.time === minute() && dayIs(first) === dayIs(nowThere()); $('planKeep').disabled = true;
-  // one that another phone took off meanwhile is put there anew
-  const done = await saveDaily((all) => (all.some((x) => x.id === p.id) ? all.map((x) => (x.id === p.id ? { ...is, id: p.id } : x)) : [...all, is]));
+  // one that another phone took off meanwhile is put there anew, and one that it turned off or on stays so: the form says nothing of that
+  const done = await saveDaily((all) => (all.some((x) => x.id === p.id) ? all.map((x) => (x.id === p.id ? { ...is, id: p.id, on: is.on = x.on } : x)) : [...all, is]));
   $('planKeep').disabled = false; if (!done || p !== plan) return;
   plan = null; go('dailyPage'); drawDaily(); toast(!is.on ? tr`ذخیره شد، ولی خاموش است` : is.kind === 'sleep' ? tr`${dayIs(first)} ساعت ${digits(is.time)} خاموش می‌شود` : now ? tr`همین حالا می‌آید` : tr`${dayIs(first)} ساعت ${digits(is.time)} خودش می‌آید`);
 };

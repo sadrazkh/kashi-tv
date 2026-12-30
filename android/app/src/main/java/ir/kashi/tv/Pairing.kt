@@ -103,8 +103,8 @@ class Pairing(
         .put("invitations", JSONArray(invitations.map { JSONObject().put("hash", it.hash).put("until", it.until) })).toString())
 
     companion object {
-        /** Says to the phone that this box takes what comes by the relay locked: with such a key or invitation it sends nothing else there (web/app/seal.js). */
-        private const val MARK = "5ea1"
+        /** Says to the phone that this box takes what comes by the relay locked: with such a key, invitation or one-tap link it sends nothing else there (web/app/seal.js). */
+        const val MARK = "5ea1"
         const val MAX_MISSES = 5
         const val MAX_GUESSES = 20
         const val MAX_INVITATIONS = 5
@@ -116,7 +116,7 @@ class Pairing(
         private fun <T> all(a: JSONArray?, of: (JSONObject) -> T): List<T> = (0 until (a?.length() ?: 0)).map { of(a!!.getJSONObject(it)) }
 
         private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
-        private fun sha256(s: String) = hex(MessageDigest.getInstance("SHA-256").digest(s.toByteArray()))
+        fun sha256(s: String) = hex(MessageDigest.getInstance("SHA-256").digest(s.toByteArray()))
         private fun same(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
     }
 }

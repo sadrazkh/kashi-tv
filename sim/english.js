@@ -94,6 +94,8 @@ const SAID = {
   'این یادآور دیگر نیست': 'This reminder is no longer there',
   'این لینک ساخته نشد. نام و کارش را نگاه کن.': 'This link could not be made. Check its name and what it does.',
   'کلید رله درست نیست': 'The relay key is not right',
+  'این رله کلید می‌خواهد': 'This relay needs a key',
+  'یک گوشی دیگر همین حالا این فهرست را عوض کرد. دوباره بزن.': 'Another phone has just changed this list. Try again.',
   'به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.': 'I couldn\'t reach this address. The box needs internet.',
   // ---- the clock, the Wi-Fi and what is installed
   'این منطقه‌ی زمانی را نمی‌شناسم': 'I don\'t know this time zone',

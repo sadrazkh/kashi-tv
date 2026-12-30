@@ -2,11 +2,12 @@
 // Two countries on one machine: the TV behind one home's modem, the phone behind another's, and the relay
 // between them, with the real link and the phones' app as it is published in a real Chrome:
 //   sudo node tests/far.js <kashilink>          (Linux; it makes network namespaces of its own and takes them away)
-// It shows by which way the phone gets there through three kinds of network, and what the relay sees of it.
+// It shows by which way the phone gets there through three kinds of network, and what the relay sees of it; and the same with a relay
+// on a host that has no UDP, where a STUN server tells the two how they look from outside.
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const { browser, check, done, sleep, until } = require('./chrome.js');
 const root = path.join(__dirname, '..'), [role, ...args] = process.argv.slice(2);
-const WORLD = '203.0.113.1', RELAY = 8080, UDP = 3478, KEY = 'a-key-for-this-test', BOX = '192.168.1.2', SIM = 8765, SITE = 8803, SAID = '@@';
+const WORLD = '203.0.113.1', RELAY = 8080, UDP = 3478, FLAT = 8081, STUN = 3479, KEY = 'a-key-for-this-test', BOX = '192.168.1.2', SIM = 8765, SITE = 8803, SAID = '@@';
 const sh = (c) => execFileSync('bash', ['-c', c], { encoding: 'utf8' });
 const NETS = ['kworld', 'kmodem1', 'kmodem2', 'kbox', 'kphone'];
 const clean = () => { for (const n of NETS) try { sh(`ip netns pids ${n} | xargs -r kill -9; ip netns del ${n}`); } catch { /* it was not there */ } };
@@ -38,7 +39,7 @@ const modem2 = (c) => sh(c.split(';').map((r) => `ip netns exec kmodem2 iptables
 
 /** The home with the TV: the simulator, its link, the relay joined, and an invitation for each phone to come. */
 async function box(link, dir, n) {
-  const child = spawn(link, ['-listen', ':8766', '-http', `http://127.0.0.1:${SIM}`, '-key', path.join(dir, 'link.pem')], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(link, ['-listen', ':8766', '-stun', `${WORLD}:${STUN}`, '-http', `http://127.0.0.1:${SIM}`, '-key', path.join(dir, 'link.pem')], { stdio: ['pipe', 'pipe', 'inherit'] });
   const lines = require('readline').createInterface({ input: child.stdout }), waits = new Map(); let print; child.stdin.write(BOX + '\n');
   lines.on('line', (l) => { const o = JSON.parse(l); if (o.print) print = o.print; else waits.get(o.line)?.(l); });
   http.createServer((q, r) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { waits.set(JSON.parse(b).line, (l) => r.end(l)); child.stdin.write(b + '\n'); }); }).listen(8770, '127.0.0.1');
@@ -51,21 +52,28 @@ async function box(link, dir, n) {
   await until(async () => (await state()).away.up);
   const invites = []; for (let i = 0; i < n; i++) invites.push((await ask('api/invite', {})).code);
   tell({ print, joined, away: (await state()).away.url, invites });
+  // the word of the world: another relay now
+  for await (const url of require('readline').createInterface({ input: process.stdin })) { const moved = await ask('api/away', { url, key: KEY }); await until(async () => (await state()).away.up); tell({ moved, away: (await state()).away }); }
 }
 
 /** The phone abroad: invited, and never in that home. */
-async function phone(dir, print, away, invite, how) {
+async function phone(dir, print, away, invite, how, flat) {
   const out = path.join(dir, 'site'); fs.writeFileSync(path.join(dir, 'none.js'), ''); require('../tools/site.js').site(out, path.join(dir, 'none.js'));
-  const f = path.join(out, 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", `connect-src 'self' http://${WORLD}:${RELAY}`));
+  const f = path.join(out, 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", `connect-src 'self' ${new URL(away).origin}`));
+  const l = path.join(out, 'line.js'); fs.writeFileSync(l, fs.readFileSync(l, 'utf8').replace(/static STUN = \[.*\];/, `static STUN = ['stun:${WORLD}:${STUN}'];`));
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/manifest+json' };
   http.createServer((q, r) => { const g = path.join(out, q.url.split('?')[0].slice(1) || 'index.html'); if (!fs.existsSync(g)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': types[g.split('.').pop()] || 'application/octet-stream' }); r.end(fs.readFileSync(g)); }).listen(SITE);
   const chrome = await browser(9397, null), say = (what, ok, more = '') => tell([what, !!ok, String(more)]), t = Date.now();
   const P = await chrome.page(390, 844, 2, true, `http://localhost:${SITE}/#i=${invite}-${BOX}-${print}-${encodeURIComponent(away)}`);
   await P.sees(`!document.getElementById('pair').hidden`); await P.fill({ phoneName: 'لندن' }); const asked = Date.now(); await P.press('#pairForm button');
   say('the phone is paired', await P.sees(`document.querySelectorAll('.tile').length === 4 && document.getElementById('pair').hidden && way.token`, 25), `${Date.now() - asked} ms; ` + await P.js(`document.getElementById('pairSaid').textContent`));
-  const got = await until(async () => { const h = await P.js(`way.how()`); return h === how && h; }, 12); say(`it goes by the way there is: ${how}`, got, got || await P.js(`way.how()`));
+  const got = await until(async () => { const h = await P.js(`way.how()`); return h === how && h; }, 12); say(`it goes by the way there is: ${how}`, got, got || await P.js(`Promise.all([way.how(), way.probe(() => {})]).then(JSON.stringify)`));
   const level = `ask('state').then((s) => s.volume.level)`, was = await P.js(level); await P.js(`press('volup')`); say('its keys work', await P.sees(`${level}.then((l) => l > ${was})`));
   say('the time of one request', true, await P.js(`(async () => { const t = performance.now(); for (let i = 0; i < 10; i++) await ask('state'); return Math.round((performance.now() - t) / 10) + ' ms'; })()`));
+  if (flat) {
+    if (how === 'sealed') say('it knows that no line of its own opens there', (await P.js(`way.probe(() => {})`)).line === '');
+    tell({ token: await P.js('token'), seconds: (Date.now() - t) / 1000 }); chrome.close(); process.exit(0);
+  }
   await P.js(`go('keys')`); say('the TV\'s picture is drawn', await P.sees(`!document.getElementById('live').hidden && Number(document.getElementById('live').dataset.drawn) > 0`, 15)); await P.js(`go('settings')`);
   say('six digits pair nobody from there', await P.js(`ask('pair', { code: '123456', name: 'x' }).then(() => 'paired', (e) => e.message)`).then((m) => m.includes('فقط در خانه')));
   if (how === 'sealed') say('a file is not offered', await P.sees(`document.getElementById('fromPhone').hidden`));
@@ -87,24 +95,28 @@ async function phone(dir, print, away, invite, how) {
 }
 
 async function world(link, dir) {
-  const { createRelay, createBridge } = require('../relay/server.js'), bridge = createBridge(); let asks = [], bytes = 0, clear = false;
+  const { createRelay, createBridge } = require('../relay/server.js'), bridge = createBridge(), stun = createBridge(); let asks = [], bytes = 0, clear = false;
   bridge.socket.on('message', (m) => { bytes += m.length; if (/Bearer|"t":"|\/api\/|لندن/.test(m.toString('utf8'))) clear = true; }).bind(UDP, WORLD);
-  createRelay({ key: KEY, web: path.join(root, 'web', 'remote'), bridge }).on('request', (q) => { if (q.url.startsWith('/b/') && q.method !== 'OPTIONS') asks.push([q.url.replace(/^\/b\/\w+\//, ''), q.headers.authorization || '']); }).listen(RELAY, WORLD);
+  stun.socket.bind(STUN, WORLD);
+  for (const [port, o] of [[RELAY, { bridge }], [FLAT, {}]]) createRelay({ key: KEY, web: path.join(root, 'web', 'remote'), ...o }).on('request', (q) => { if (q.url.startsWith('/b/') && q.method !== 'OPTIONS') asks.push([q.url.replace(/^\/b\/\w+\//, ''), q.headers.authorization || '']); }).listen(port, WORLD);
   const ways = [
     ['two homes', 'straight', null],
     // each address it writes to sees another port of it: nobody can be told where to knock
     ['a mobile network', 'bridge', '-t nat -F POSTROUTING;-t nat -A POSTROUTING -o wan -p udp -j MASQUERADE --random-fully;-t nat -A POSTROUTING -o wan -j MASQUERADE'],
-    ['a network without UDP', 'sealed', '-I FORWARD -i lan -p udp -j DROP']
+    ['a network without UDP', 'sealed', '-I FORWARD -i lan -p udp -j DROP'],
+    ['a mobile network, a relay without UDP', 'sealed', '-D FORWARD -i lan -p udp -j DROP', true],
+    ['two homes, a relay without UDP', 'straight', '-t nat -F POSTROUTING;-t nat -A POSTROUTING -o wan -j MASQUERADE', true]
   ];
-  const tv = heard(within('kbox', 'box', link, dir, String(ways.length))), { print, joined, away, invites } = (await tv.next()).value;
-  (async () => { for await (const o of tv) console.log(o); })();
+  const home = within('kbox', 'box', link, dir, String(ways.length)), tv = heard(home); let { print, joined, away, invites } = (await tv.next()).value, was = false;
   check('the TV has joined the relay', joined.ok && away, JSON.stringify(joined));
-  for (const [i, [net, how, rules]] of ways.entries()) {
+  for (const [i, [net, how, rules, flat]] of ways.entries()) {
     if (rules) modem2(rules);
+    if (flat && !was) { was = true; home.stdin.write(`http://${WORLD}:${FLAT}\n`); const o = (await tv.next()).value; check('it has joined the one without UDP, and knows that', o.moved.ok && o.away.udp === false, JSON.stringify(o)); away = o.away.url; }
     asks = []; bytes = 0; const mine = path.join(dir, String(i)); fs.mkdirSync(mine); let last;
-    for await (const o of heard(within('kphone', 'phone', mine, print, away, invites[i], how))) if (Array.isArray(o)) check(`${net}: ${o[0]}`, o[1], o[2]); else last = o;
+    for await (const o of heard(within('kphone', 'phone', mine, print, away, invites[i], how, ...(flat ? ['flat'] : [])))) if (Array.isArray(o)) check(`${net}: ${o[0]}`, o[1], o[2]); else last = o;
     check(`${net}: the phone went through all of it`, last?.token, `${last?.seconds} s`);
     const through = `${asks.length} requests, ${Math.round(bytes / 1024)} KB of datagrams`, own = asks.filter(([p]) => /^api\//.test(p) && p !== 'api/line');
+    if (flat && how === 'straight') { check(`${net}: before there is a line it goes locked, and then not by the relay`, own.length < 12 && own.every(([p, k]) => p === 'api/sealed' && !k) && asks.some(([p]) => p === 'api/line'), through + ' ' + JSON.stringify(own.slice(0, 12))); continue; }
     if (how === 'sealed') { check(`${net}: all of it by the relay, and locked`, own.length > 10 && own.every(([p, k]) => p === 'api/sealed' && !k), through + ' ' + JSON.stringify(own.filter(([p]) => p !== 'api/sealed').slice(0, 3))); continue; }
     check(`${net}: the relay heard no request and no key of the phone`, !own.length && asks.every(([, k]) => !k), through + ' ' + JSON.stringify(own.slice(0, 3)));
     check(how === 'straight' ? `${net}: and what they say does not pass it` : `${net}: what passes it is locked`, how === 'straight' ? bytes < 1e6 : bytes > 12e6 && !clear, through);

@@ -57,6 +57,8 @@ summary::after { content: ""; width: 10px; height: 10px; margin-inline-end: 6px;
 .quiet { min-height: 48px; padding: 0 18px; background: none; font-size: .9rem; color: var(--soft); text-decoration: underline; text-underline-offset: 6px; align-self: center; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 button:disabled, fieldset:disabled :is(button, input) { opacity: .55; }
+#awayTrial { display: grid; gap: 8px; margin: 12px 0; font-size: .95rem; } #awayTrial:empty { display: none; }
+#awayTrial li { display: grid; grid-template-columns: 1.4em 1fr; } #awayTrial li::before { content: '✓'; color: var(--gold); font-weight: 800; } #awayTrial .bad { font-weight: inherit; } #awayTrial .bad::before { content: '!'; } #awayTrial .next::before { content: '•'; }
 #awayForm, #linkMaker, #makeForm, #sayForm, #wifiAll { display: grid; gap: 14px; }
 /* a sentence for the TV: now, or at its hour */
 #sayForm .small, .join .small { min-height: 54px; font-size: 1rem; font-weight: 800; }

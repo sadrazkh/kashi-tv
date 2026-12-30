@@ -6,8 +6,9 @@ const MOST = 12, KINDS = ['live', 'tube', 'video', 'film', 'link', 'app', 'photo
 
 /** [tv]: { wall: its clock as «2026-12-30T20:30», plays: something does, covered: a message or the like is there, open: as a phone opens it }. */
 module.exports = (box, now, tv) => {
+  // [edits]: of the list alone, and not with what became of one, as Daily.kt has it
   // what a test makes otherwise. [wait]: ms that the question stands there; [off]: the box is off at the hour of what comes
-  const v = { n: 1, after: 0, again: true, wait: 20000, off: false };
+  const v = { n: 1, edits: 1, after: 0, again: true, wait: 20000, off: false };
   let all = [], due = [], screen = null, opening = false, resting = false, still = Date.now(), alone = false;
   const refuse = (status, error) => ({ status, out: { error } }), OK = { status: 200, out: { ok: true } };
   const json = (p) => Object.fromEntries(['id', 'time', 'days', 'kind', 'value', 'label', 'on', 'went'].map((k) => [k, p[k]]));
@@ -44,7 +45,7 @@ module.exports = (box, now, tv) => {
     /** [put]: these stand there; [turn]: the hour of the one that is called this is now; [press]: yes or no, on the TV; [rest]: the photos come at once. */
     set({ put, turn, press: what, rest, ...o }) {
       Object.assign(v, o);
-      if (put) { all = put.map((p) => ({ ...made({ days: [], kind: 'photos', value: '', ...p }), went: p.went || null })); due = []; screen = null; v.n++; }
+      if (put) { all = put.map((p) => ({ ...made({ days: [], kind: 'photos', value: '', ...p }), went: p.went || null })); due = []; screen = null; v.n++; v.edits++; }
       if (turn) due.push({ p: all.find((p) => p.label === turn), at: now() });
       if (what) press(what); if (rest !== undefined) { resting = !!rest; still = rest ? 0 : Date.now(); }
     },
@@ -61,10 +62,11 @@ module.exports = (box, now, tv) => {
     },
     async answer(what, o) {
       switch (what) {
-        case 'GET /api/daily': return { status: 200, out: { now: now(), programs: byTime(), rest: { after: v.after, photos: box.photos.length }, ...(v.again !== null && { again: v.again }) } };
+        case 'GET /api/daily': return { status: 200, out: { now: now(), n: v.edits, programs: byTime(), rest: { after: v.after, photos: box.photos.length }, ...(v.again !== null && { again: v.again }) } };
         case 'POST /api/daily': {
+          if (o.n != null && o.n !== v.edits) return { status: 409, out: { error: 'یک گوشی دیگر همین حالا این فهرست را عوض کرد. دوباره بزن.', n: v.edits, changed: true } };
           if (!Array.isArray(o.programs) || o.programs.length > MOST || !o.programs.every(good)) return refuse(409, 'هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر 12 تا');
-          const had = (p) => all.find((x) => x.id === p.id); all = o.programs.filter((p) => !p.id || had(p)).map((p) => made(p, had(p))); v.n++; return OK;
+          const had = (p) => all.find((x) => x.id === p.id); all = o.programs.filter((p) => !p.id || had(p)).map((p) => made(p, had(p))); v.n++; v.edits++; return OK;
         }
         case 'POST /api/daily/now': {
           const p = all.find((x) => x.id === o.id); if (!p) return refuse(404, 'این برنامه دیگر نیست');

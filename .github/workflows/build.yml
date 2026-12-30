@@ -303,6 +303,8 @@ jobs:
         run: sudo env GITHUB_ACTIONS=true TELL=1 "$(command -v node)" tests/far.js ./kashilink
       - name: Make its page
         run: node tools/site.js site jsqr/dist/jsQR.js
+        # a relay for everybody, where whoever publishes this keeps one (README, «رله برای همه»)
+        env: { KASHI_RELAY: '${{ vars.KASHI_RELAY }}' }
       - uses: actions/upload-artifact@v4
         with: { name: site, path: site, if-no-files-found: error }
       - name: Say what went wrong

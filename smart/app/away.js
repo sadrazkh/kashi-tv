@@ -32,6 +32,8 @@
     var me = this;
     return this.post('hello', '', 10000).then(function (r) {
       if (r.box !== id) throw new Error('no relay of Kashi');
+      // a relay for everybody (RELAY_OPEN) passes only what the phones' app has locked, and that app does not know these TVs
+      if (me.outside && r.open) throw new Error('only what is locked');
       me.raw = !!r.raw; me.version = String(r.version || '').slice(0, 60); me.home = Array.isArray(r.home) ? r.home : [];
     });
   };
@@ -53,7 +55,7 @@
       if (me.over || (!me.outside && document.hidden)) return;
       me.set(false);
       // a TV may have ended the door for being idle: it is begun again
-      setTimeout(me.outside ? function () { me.run(); } : openDoor, me.rest); me.rest = Math.min(me.rest * 2, e && e.status === 401 ? 300000 : 20000);
+      setTimeout(me.outside ? function () { me.run(); } : openDoor, me.rest); me.rest = Math.min(me.rest * 2, e && (e.status === 401 || e.message === 'only what is locked') ? 300000 : 20000);
     });
   };
   End.prototype.answer = function (a) {
@@ -110,7 +112,8 @@
     set: function (url, key) {
       if (!url) { K.store.set('away', null); setTimeout(openRelay, 1000); return Promise.resolve(); }              // the answer goes the old way yet
       return new End(url, key, true).hello().then(function () { K.store.set('away', { url: url, key: key }); openRelay(); }, function (e) {
-        throw e.status === 401 ? K.trouble('کلید رله درست نیست', 'The relay key is not right')
+        throw e.status === 401 ? key ? K.trouble('کلید رله درست نیست', 'The relay key is not right') : K.trouble('این رله کلید می‌خواهد', 'This relay needs a key')
+          : e.message === 'only what is locked' ? K.trouble('این رله برای همه است و با تلویزیون سامسونگ و ال‌جی کار نمی‌کند. رله‌ی خودت را بگذار.', 'This relay is for everybody, and does not work with a Samsung or LG TV. Use a relay of your own.')
           : e.message === 'no relay of Kashi' || e.status ? K.trouble('در این نشانی رله‌ی کاشی نیست', 'There is no Kashi relay at this address')
             : K.trouble('به این نشانی نرسیدم. تلویزیون باید اینترنت داشته باشد.', 'I couldn’t reach this address. The TV needs internet.');
       });
