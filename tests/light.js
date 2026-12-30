@@ -1,9 +1,10 @@
 'use strict';
 // How heavy Kashi is on this box: a part of tests/device.js. All of it is told and none of it is a check, as a build machine is
-// quick one day and slow the next: a run before a change and one after it are held against each other.
-const fs = require('fs'), path = require('path'), http = require('http'), { execFileSync } = require('child_process');
+// quick one day and slow the next: a run before a change and one after it are held against each other. The app is measured as Android has it
+// after it was put on: one compiled by hand has five times as much code in its memory, and starts sooner.
+const fs = require('fs'), http = require('http'), { execFileSync } = require('child_process');
 
-exports.light = ({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG, shots, NAME }) => {
+exports.light = ({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG }) => {
   const mb = (n, digits = 1) => (n / 1048576).toFixed(digits), sorted = (a) => [...a].sort((x, y) => x - y), at = (a, p) => sorted(a)[Math.min(a.length - 1, Math.floor(a.length * p))];
   /** Every process of Kashi's: its own, the live TV's, and the line's, which is no app's. */
   const ours = () => { const all = quiet(() => sh('ps -A -o PID,USER,NAME')).split('\n').map((l) => l.trim().split(/\s+/)), us = all.find(([, , name]) => name === PKG)?.[1]; return all.filter(([, user]) => user === us).map(([pid, , name]) => [pid, name]); };
@@ -24,12 +25,6 @@ exports.light = ({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG, shots
     note(`light: ${what}, from nothing to its first picture: ${at(all, .5)} ms (${all.join(', ')})`);
   }
 
-  /** The same start once more, for who looks at what it is made of. */
-  async function begins() {
-    const file = '/data/local/tmp/kashi-start.trace'; sh(`am force-stop ${PKG}`); await sleep(1500); const said = quiet(() => sh(`am start -W -P ${file} --sampling 1000 -n ${PKG}/.HomeActivity 2>&1`)); await sleep(9000);
-    quiet(() => execFileSync('adb', ['pull', file, path.join(shots, `${NAME}-start.trace`)], { stdio: 'ignore' })); quiet(() => sh(`rm -f ${file}`)); if (!/Status: ok/.test(said)) note(`light: trace of the start: ${said.slice(0, 300)}`);
-  }
-
   /** The processor's time of each thread, in ms, and how often it woke. */
   function work(pid) {
     const out = {}; for (const l of quiet(() => sh(`cat /proc/${pid}/task/*/stat`)).split('\n')) { const m = l.match(/^(\d+) \((.*)\) (.*)$/); if (m) { const f = m[3].split(' '); out[m[1]] = { name: m[2], ms: (Number(f[11]) + Number(f[12])) * 10, woke: 0 }; } }
@@ -44,12 +39,6 @@ exports.light = ({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG, shots
     let ms = 0, woke = 0; for (const [id, a] of Object.entries(after)) { const b = before[id] || { ms: 0, woke: 0 }, name = a.name.replace(/[-_ ]?\d+$/, ''); ms += a.ms - b.ms; woke += a.woke - b.woke; const o = by[name] ||= [0, 0]; o[0] += a.ms - b.ms; o[1] += a.woke - b.woke; }
     note(`light: ${what}: ${(ms / s / 10).toFixed(2)}% of one core, wakes ${(woke / s).toFixed(1)} times a second, ${more} pictures drawn in ${Math.round(s)} s; ${Object.entries(by).sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1]).slice(0, 7).map(([k, [m, w]]) => `${k} ${m} ms/${w}`).join(', ')}${line ? `; the line's own process ${Object.entries(lineNow).reduce((a, [id, x]) => a + x.ms - (lineWas[id]?.ms || 0), 0)} ms/${Object.entries(lineNow).reduce((a, [id, x]) => a + x.woke - (lineWas[id]?.woke || 0), 0)}` : ''}`);
   }
-  /** Where that time goes, for who looks at the file: only an Android made for tests lets it be asked of an app that is made for people. */
-  async function trace(what, seconds = 20) {
-    const file = `/data/local/tmp/kashi-${what}.trace`, said = quiet(() => sh(`am profile start --sampling 1000 ${main()} ${file} 2>&1`)); await sleep(seconds * 1000); quiet(() => sh(`am profile stop ${main()} 2>&1`)); await sleep(2500);
-    quiet(() => execFileSync('adb', ['pull', file, path.join(shots, `${NAME}-${what}.trace`)], { stdio: 'ignore' })); quiet(() => sh(`rm -f ${file}`)); if (said) note(`light: trace: ${said.slice(0, 200)}`);
-  }
-
   /** The memory that is there for each of its processes alone, and its share of what it has together with others. */
   function memory(what) {
     for (const [pid, name] of ours()) {
@@ -88,10 +77,10 @@ exports.light = ({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG, shots
     const had = (await ask('state')).tiles; await ask('key', { key: 'home' });
     await ask('tiles', { tiles: [{ kind: 'films', label: 'فیلم‌ها', target: 'films', color: 0 }, { kind: 'app', label: 'تنظیمات', target: app, color: 1 }, { kind: 'link', label: 'اخبار', target: 'https://example.com', color: 2 }, { kind: 'photos', label: 'عکس‌ها', target: 'photos', color: 3 }] });
     await sleep(6000); await page(); memory('on its tiles'); await moves('through the tiles'); await moves('through the tiles again'); await sleep(3000);
-    await rest('on its tiles, no phone'); await rest('on its tiles, one phone', () => ask('state')); await trace('tiles');
-    await ask('open', { pkg: app }); await until(() => top().startsWith(app), 10); await sleep(4000); await rest('behind another app, no phone'); await trace('behind'); memory('behind another app');
+    await rest('on its tiles, no phone'); await rest('on its tiles, one phone', () => ask('state'));
+    await ask('open', { pkg: app }); await until(() => top().startsWith(app), 10); await sleep(4000); await rest('behind another app, no phone'); memory('behind another app');
     await ask('key', { key: 'home' }); await until(() => top().startsWith(PKG), 10); await sleep(1500); await ask('tiles', { tiles: [{ kind: 'films', label: 'فیلم‌ها', target: 'films', color: 0 }] }); await sleep(1500);
     await ask('key', { key: 'ok' }); await sleep(5000); memory('on the films\' screen'); await moves('through the films', 24); await ask('key', { key: 'home' }); await ask('tiles', { tiles: had }); await sleep(1500);
   }
-  return { size, start, begins, memory, all };
+  return { size, start, memory, all };
 };

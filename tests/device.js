@@ -241,7 +241,7 @@ const socks = (port) => net.createServer((c) => {
   });
 });
 
-const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG, shots, NAME });
+const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG });
 
 (async () => {
   console.log(`Android ${sh('getprop ro.build.version.release')} (${sdk}), ${sh('getprop ro.product.cpu.abi')}`);
@@ -254,11 +254,7 @@ const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, 
   if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
 
   // ---- opens, and a phone pairs
-  if (PART !== '1') {
-    light.size(); await light.start('as it was put on'); await light.begins(); await sleep(5000);
-    for (const how of ['speed-profile', 'speed']) { const t = Date.now(), said = quiet(() => sh(`cmd package compile -m ${how} -f ${PKG}`)); note(`light: compile ${how}: ${said} in ${Date.now() - t} ms`); await light.start('compiled, ' + how); }
-    note('light: back: ' + quiet(() => sh(`cmd package compile --reset ${PKG}`)));
-  }
+  if (PART !== '1') { light.size(); await light.start('as it was put on'); }
   sh(`am start -W -n ${PKG}/.HomeActivity`);
   check('the web server answers', await until(async () => (await fetch(BOX + '/')).ok, 40), quiet(() => adb('logcat', '-d', '-t', '80', '*:E')));
   check('the page has its font and script', (await Promise.all(['app.js', 'style.css', 'vazirmatn_500.ttf'].map((f) => fetch(`${BOX}/${f}`)))).every((r) => r.ok));
