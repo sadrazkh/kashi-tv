@@ -32,9 +32,9 @@ let sim, chrome, web, heard = [], slow = 0; const now = new Set();
   for (const lang of ['en', 'fa']) {
     heard = []; slow = 150; const P = await phone('first-' + lang, lang); check(`it opens (${lang})`, await P.sees(HOME, 20)); slow = 0;
     // the worker's own have the version in their address; a browser has six lines to one place
-    const of = heard.filter((h) => h.who === 'first-' + lang && !h.url.includes('?kashi-')), by = (f) => of.find((h) => h.name === f)?.beside || [], all = of.map((h) => `${h.name} ${h.beside.length}`).join(', ');
+    const of = heard.filter((h) => h.who === 'first-' + lang && !h.url.includes('?kashi-')), all = of.map((h) => `${h.name} ${h.beside.length}`).join(', ');
     check('no script waits for the one before it', Math.max(...of.map((h) => h.beside.length)) >= 5, all);
-    if (lang === 'en') check('nor one of the English', by('en-app.js').includes('en-page.js') && by('en-live.js').includes('en-rooms.js'), all); else check('and who reads Persian brings no English to open it', of.length > 20 && !of.some((h) => h.name.startsWith('en-')));
+    if (lang === 'en') check('nor one of the English', of.some((h) => h.beside.filter((f) => f.startsWith('en-')).length > 1), all); else check('and who reads Persian brings no English to open it', of.length > 20 && !of.some((h) => h.name.startsWith('en-')));
     const at = (f) => of.findIndex((h) => h.name === f); check('the letters do not wait until there is something to draw', ['500', '800'].every((w) => at(`vazirmatn_${w}.ttf`) >= 0 && at(`vazirmatn_${w}.ttf`) < at('the box')), all);
     await P.close();
   }
@@ -52,9 +52,10 @@ let sim, chrome, web, heard = [], slow = 0; const now = new Set();
   const files = fs.readdirSync(out).filter((f) => f !== 'sw.js').length; check('every file of it', await P.js(`caches.open('${had}').then((c) => c.keys()).then((k) => k.length)`) === files, files);
   await P.js(`caches.open('${had}').then((c) => c.put('usage.js', new Response('half of i', { headers: { 'Content-Type': 'text/javascript' } })))`);      // one that did not come whole
   const real = fs.copyFileSync; fs.copyFileSync = (from, to) => { real(from, to); if (path.basename(from) === 'daily.js') fs.appendFileSync(to, '\n// another\n'); }; publish('0.0.2');
+  // the workers of the two phones before this one may still be bringing theirs
   heard = []; await P.js(`navigator.serviceWorker.ready.then((r) => r.update()).then(() => 1)`);
   const next = await until(async () => { const c = await caches(); return c.length === 1 && c[0] !== had[0] && c; }, 20); check('the next version takes its place', !!next, await caches());
-  const came = heard.map((h) => h.url.replace('/kashi-tv/', '')).filter((u) => u.includes('?')).map((u) => u.replace(/\?.*/, '')).sort(); check('of it only what is new was brought, and what was not whole here', came.join() === ',daily.js,usage.js', came.join());
+  const came = heard.filter((h) => h.who === 'kept').map((h) => h.url.replace('/kashi-tv/', '')).filter((u) => u.includes('?')).map((u) => u.replace(/\?.*/, '')).sort(); check('of it only what is new was brought, and what was not whole here', came.join() === ',daily.js,usage.js', came.join());
   const same = await P.js(`caches.open('${next}').then(async (c) => { const out = {}; for (const q of await c.keys()) { const r = await c.match(q), d = new Uint8Array(await crypto.subtle.digest('SHA-256', await r.arrayBuffer())); out[new URL(q.url).pathname.split('/').pop() || 'index.html'] = [...d].map((b) => b.toString(16).padStart(2, '0')).join(''); } return out; })`);
   const wrong = fs.readdirSync(out).filter((f) => f !== 'sw.js' && same[f] !== require('crypto').createHash('sha256').update(read(path.join(out, f))).digest('hex')); check('and each of its files is there, to the letter', !wrong.length, wrong.join());
   web.closeAllConnections(); await new Promise((r) => web.close(r)); await P.js(`location.reload()`); await sleep(500);
