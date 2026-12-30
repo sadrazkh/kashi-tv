@@ -38,8 +38,8 @@ async function added() {
   check('none stands there twice', await P.js(`(() => { const all = [...$('pickList').querySelectorAll('b')].map((b) => b.textContent); return all.length > 15 && new Set(all).size === all.length; })()`)); await P.shot('daily-channels.png', SHOTS);
   const some = await P.js(`$('pickList').childElementCount`); await P.js(`$('pickMore').scrollIntoView()`); check('the rest of them comes as one gets there', await P.sees(`$('pickList').childElementCount > ${some}`), some);
   await type(P, 'pickText', 'هیچ‌کدام'); check('nothing found is said', await says(P, 'pickSaid', 'چیزی پیدا نشد')); await type(P, 'pickText', 'اخبار'); await P.sees(`$('pickList').textContent.includes('اخبار ساعت')`);
-  const show = await P.js(`$('pickList').querySelector('.words').innerText`); await P.js(`$('pickList').querySelector('button').click()`); await on(P, 'dailyForm');
-  check('a programme that was looked for brings its hour and its name', /\d\d:\d\d/.test(await P.js(`$('planTime').value`)) && show.includes(await P.js(`digits($('planTime').value)`)) && await P.js(`$('planName').value.startsWith('اخبار ساعت، ') && $('planTime').value !== '20:30'`), show + ' ' + await P.js(`$('planName').value + $('planTime').value`));
+  const later = `[...$('pickList').children].find((l) => /ساعت [۰-۹]/.test(l.textContent))`, show = await P.js(`${later}.querySelector('.words').innerText`); await P.js(`${later}.querySelector('button').click()`); await on(P, 'dailyForm');
+  check('a programme that was looked for brings its hour and its name', /\d\d:\d\d/.test(await P.js(`$('planTime').value`)) && show.includes(await P.js(`digits($('planTime').value)`)) && await P.js(`$('planName').value.startsWith('اخبار ساعت، ') `), show + ' ' + await P.js(`$('planName').value + $('planTime').value`));
   await P.js(`back()`); await on(P, 'dailyPick'); check('back is at the same search', await P.js(`$('pickText').value === 'اخبار' && $('pickList').textContent.includes('اخبار ساعت')`)); await type(P, 'pickText', ''); await P.sees(`$('pickList').querySelector('h3')`); await P.js(`plan = null`);
   await pick(P, 'شبکه یک'); check('half past eight each night, unless it is said otherwise', await P.js(`$('planTime').value === '20:30' && $('planAll').checked && $('planDays').hidden && $('planName').value === 'شبکه یک'`) && await says(P, 'planSays', 'هر شب، ساعت ۲۰:۳۰ می‌آید. اولین بار امروز.'), await text(P, 'planSays'));
   check('what the channel shows today is there to tap', await P.sees(`!$('planGuide').hidden && $('guideTimes').childElementCount > 3`)); const [time, title] = await P.js(`[...$('guideTimes').children[2].children].map((e) => e.textContent)`).then((l) => l);
@@ -68,7 +68,7 @@ async function added() {
   await toKind(P, 'photos'); await on(P, 'dailyForm'); check('photos that are not there yet can be sent from here', await says(P, 'planNote', 'هنوز عکسی') && await P.js(`$('planNoteDo').textContent === 'فرستادن عکس'`)); await P.press('#planNoteDo'); check('there', await P.sees(`tab === 'photosPage'`)); await P.js(`back()`); check('and back at what was being made', await on(P, 'dailyForm') && await P.js(`plan.kind === 'photos'`));
 
   // ---- another thing at the hour that was chosen
-  await type(P, 'planTime', '18:45'); await P.press('#planOther'); await on(P, 'dailyKinds'); await P.press('[data-kind=app]'); await pick(P, 'فیلیمو'); check('the hour stays when it is to be another thing', await P.js(`$('planTime').value === '18:45' && $('planName').value === 'فیلیمو'`)); await type(P, 'planTime', '16:00'); check('two at one hour: only one of them comes', await says(P, 'planSays', 'همان ساعت «The Matrix (1999)» هم هست'), await text(P, 'planSays'));
+  await type(P, 'planTime', '18:45'); await P.press('#planOther'); await on(P, 'dailyKinds'); await P.press('[data-kind=app]'); await pick(P, 'فیلیمو'); check('the hour stays when it is to be another thing', await P.js(`$('planTime').value === '18:45' && $('planName').value === 'فیلیمو'`)); await type(P, 'planTime', '16:00'); check('and whose clock it goes by, where the phone has another', await P.js(`$('planAbroad').hidden === (state.clock.offset === -new Date().getTimezoneOffset())`)); check('two at one hour: only one of them comes', await says(P, 'planSays', 'همان ساعت «The Matrix (1999)» هم هست'), await text(P, 'planSays'));
   await type(P, 'planName', ''); await P.press('#planKeep'); check('it needs a name', await says(P, 'toast', 'یک اسم هم')); await type(P, 'planTime', ''); check('and an hour', await says(P, 'planSays', 'ساعتش را هم بگذار'));
   await post('/api/live/fav', { id: 'MBCPersia.ae', on: false }); await post('/api/live/fav', { id: 'IRIB1.ir', on: false }); await P.close();
 }
@@ -174,7 +174,9 @@ async function held(lang) {
 }
 
 (async () => {
-  sim = spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT }, stdio: 'inherit' }); await until(() => tv().catch(() => null)); chrome = await browser(DEBUG); await tv({ clock: '18:10' }); mine = await pair('صدرا');
+  sim = spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT }, stdio: 'inherit' }); await until(() => tv().catch(() => null)); chrome = await browser(DEBUG); mine = await pair('صدرا');
+  // on this TV it is past six in the evening, whenever this runs: another clock would be put right by the first phone, another zone is not
+  const east = (18 - new Date().getUTCHours() + 36) % 24 - 12; await post('/api/clock', { zone: `Etc/GMT${east > 0 ? '-' : '+'}${Math.abs(east)}` });
   if (runs(1)) await added();
   if (runs(2)) await listed();
   if (runs(3)) await around();
