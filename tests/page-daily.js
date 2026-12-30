@@ -168,7 +168,9 @@ async function held(lang) {
   }
   const dim = []; for (let t = 1; t <= 9; t++) { await post('/api/theme', { theme: t }); if (!await P.sees(`document.documentElement.dataset.theme === '${t}'`)) dim.push(`${t}: it did not come`); for (const [name, , to] of [0, 1, 3, 6, 7].map((i) => STATES[i])) { await to(P); await sleep(60); const s = await P.js(DIM); if (s) dim.push(`${t} ${name}: ${s}`); if (name === 'form' || name === 'list') await P.shot(`daily-theme-${t}-${name}.png`, SHOTS); } }
   check('in all nine themes it can be read', !dim.length, dim.join('\n'));
-  await tv({ key: 'home' }); await STATES[0][2](P); await sleep(300); await P.shot('phone-daily.png', SHOTS); await P.close();
+  // the picture of the guide: a day on which all went well
+  await tv({ key: 'home' }); const day = new Date(await ago('17:00', 2)).getUTCDay() || 7; await daily({ put: [{ time: '10:00', kind: 'tube', value: MEHRI, label: 'آشپزخانه‌ی مهری', went: { at: await ago('10:00'), how: 'played', why: '' } }, { time: '17:00', kind: 'photos', label: 'عکس‌های خانواده', days: [day], went: { at: await ago('17:00', 2), how: 'played', why: '' } }, { time: '20:30', kind: 'live', value: 'IRINN.ir', label: 'اخبار، شبکه خبر', went: { at: await ago('20:30', 1), how: 'played', why: '' } }, { time: '22:15', kind: 'live', value: 'IRIB3.ir', label: 'پدرسالار، شبکه سه', on: false }] });
+  await toPage(P); check('all of it for the picture', await P.sees(`$('dailyList').childElementCount === 4 && !$('dailyList').querySelector('.wrong') && !$('strip').innerText.includes('شبکه')`, 12)); await sleep(300); await P.shot('phone-daily.png', SHOTS); await P.close();
 }
 
 (async () => {
