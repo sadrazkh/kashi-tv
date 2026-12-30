@@ -46,9 +46,10 @@ let sim, chrome;
   await api('open', { pkg: LIVE }); await P.js(`$('channels').scrollTop = 0; pickGroup('')`); await P.sees(`listed?.in === '' && listed.more`); const first = await rows();
   check('under the first of them it says that there are more', first === 30 && await P.js(`!$('listMore').hidden && $('listMore').getBoundingClientRect().height >= 44 && $('listMore').textContent === 'شبکه‌های بیشتر' && !$('listEnd').textContent`), first);
   await P.press('#listMore'); check('a press brings the next ones', await P.sees(`document.querySelectorAll('#channelList li').length > 30`), await rows());
-  await P.js(`pickGroup('fas')`); await P.sees(`listed?.in === 'fas'`); await P.js(`pickGroup('')`); await P.sees(`listed?.in === ''`); await P.js(`fails = 1; $('listMore').scrollIntoView()`);
-  check('a line that broke is said', await P.sees(`$('listMore').textContent === 'نیامد. دوباره بزن'`)); await P.shot('way-more.png', SHOTS);
-  check('and it asks again by itself', await P.sees(`document.querySelectorAll('#channelList li').length > 30`, 6));
+  await P.js(`pickGroup('fas')`); await P.sees(`listed?.in === 'fas'`); await P.js(`pickGroup('')`); await P.sees(`listed?.in === ''`); await P.js(`fails = 1; window.had = 0`);
+  // a part that was on its way by itself must be here first: with it the end is out of sight again, and nothing more is asked for
+  check('a line that broke is said', await P.sees(`(fails && !listed.asks && $('listMore').scrollIntoView(), $('listMore').textContent === 'نیامد. دوباره بزن' && (had = document.querySelectorAll('#channelList li').length) > 0)`)); await P.shot('way-more.png', SHOTS);
+  check('and it asks again by itself', await P.sees(`document.querySelectorAll('#channelList li').length > had`, 6));
   for (let i = 0; i < 30 && await P.js(`listed.more`); i++) { await P.js(`$('channels').scrollTop = 1e6`); await sleep(150); }
   const all = await rows(); let told = 0; for (let from = 0, more = true; more; from += 30) { const r = await fetch(`${BOX}/api/live/channels?in=&q=&from=${from}`, { headers: { Authorization: 'Bearer ' + token } }).then((x) => x.json()); told += r.channels.length; more = r.more; }
   check('scrolled on, all the box has are there, each once, and it says that was all', all === told && await P.js(`new Set([...document.querySelectorAll('#channelList li')].map((n) => n.dataset.id)).size`) === all && await P.js(`$('listMore').hidden && $('listEnd').textContent.includes(number(${all}))`), `${all} of ${told}`);
