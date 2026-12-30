@@ -294,9 +294,12 @@ class ApiTest {
             override fun has(id: String) = id.startsWith("d")
             override fun now(id: String): String? = (if (id == "d1") null else "تلویزیون خاموش است").also { asked += "now $id" }
             override fun rest(after: Int) = (after == 10).also { asked += "rest $after" }
+            override fun somebody() { hands++ }
         }
     }
     private var vpnWorks = true
+    /** How often somebody of the family did something. */
+    private var hands = 0
     private var tvFree = true
     /** The phone that gets the news, and the last one that said its language. */
     private var pushed = ""
@@ -320,6 +323,7 @@ class ApiTest {
         assertEquals(200, post("/api/daily/now", me, "id" to "d1")); assertEquals("now d1", asked.last()); assertEquals(409, post("/api/daily/now", me, "id" to "d2"))
         val n = asked.size; assertEquals(404, post("/api/daily/now", me, "id" to "x")); assertEquals(404, post("/api/daily/now", me)); assertEquals(n, asked.size)
         assertEquals(200, post("/api/daily/rest", me, "after" to 10)); assertEquals("rest 10", asked.last()); assertEquals(400, post("/api/daily/rest", me, "after" to 7)); assertEquals(400, post("/api/daily/rest", me))
+        val k = hands; get("/api/state"); get("/api/daily"); post("/api/key", null, "key" to "ok"); assertEquals("to look is no sign of anybody, nor is a stranger", k, hands); post("/api/key", me, "key" to "ok"); assertEquals(k + 1, hands)
     }
 
     @Test fun voicesOfTheFamily() {

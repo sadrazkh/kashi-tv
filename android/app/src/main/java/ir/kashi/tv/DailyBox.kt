@@ -2,6 +2,7 @@ package ir.kashi.tv
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.media.AudioManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -13,6 +14,8 @@ import org.json.JSONObject
 /** Brings on the TV what has its hour (Daily), and keeps after how many idle minutes the family's photos come. */
 class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private val prefs: SharedPreferences) : Programs {
     private val power = ctx.getSystemService(PowerManager::class.java)
+    private val audio = ctx.getSystemService(AudioManager::class.java)
+    private val alone = Alone()
     private val list = Daily(prefs.getString("daily", null)) { prefs.edit().putString("daily", it).apply() }
     /** 0: never. */
     val after = MutableStateFlow(prefs.getInt("restAfter", 0))
@@ -33,6 +36,8 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         prefs.edit().putInt("restAfter", after).apply(); this.after.value = after
         return true
     }
+
+    override fun somebody() = alone.somebody()
 
     override fun has(id: String) = list.find(id) != null
 
@@ -56,6 +61,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
             if (HomeActivity.live == null && t - asked > 90_000 || a.step == Asking.Step.ASKS && (p == null || !has(a.p.id))) end(a, Daily.STAYED)
             return
         }
+        if (alone.asks(t, volume(), HomeActivity.touched) { power.isInteractive && parts.box.busy() }) return still(p)
         if (p == null) return
         val inTheWay = when {
             !power.isInteractive -> Daily.ASLEEP to ""
@@ -67,14 +73,27 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         if (t - tried < 20_000) return
         tried = t
         if (p.kind == Daily.LIVE && parts.box.isOn(p.value)) return went(p, Daily.PLAYED)
-        val a2 = Asking(p, over = !parts.box.stays(), plays = parts.box.busy())
+        val a2 = Asking(p, over = !parts.box.stays(), plays = parts.box.busy() && !alone.unseen)
         list.holds(p.id, Daily.STAYED)
         asked = t; Kashi.asks.value = a2
         parts.box.toFront()?.let { Kashi.asks.compareAndSet(a2, null); list.holds(p.id, Daily.FAILED, it) }
     }
 
-    /** «پخش کن», or nobody said a word and nothing played. */
-    fun yes(a: Asking) {
+    /** On for hours, with nobody seen: it asks, and without an answer it ends. */
+    private fun still(next: Daily.Program?) {
+        if (next != null) return                    // what comes now takes its place anyway
+        val a = Asking(Daily.Program("", 0, emptySet(), "", "", "", true, 0), over = !parts.box.stays(), plays = true, step = Asking.Step.STILL)
+        asked = SystemClock.elapsedRealtime(); Kashi.asks.value = a
+        if (parts.box.toFront() != null) Kashi.asks.compareAndSet(a, null)
+    }
+
+    /** Nobody is there: what was on is left behind Kashi's own screen, where it does not play. */
+    fun over(a: Asking) { if (Kashi.asks.compareAndSet(a, null)) Kashi.onMain { parts.cinema.player.close(); Kashi.slides.value = false } }
+
+    private fun volume() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+
+    /** «پخش کن», or, [byItself], nobody said a word and nothing played. */
+    fun yes(a: Asking, byItself: Boolean = false) {
         if (!power.isInteractive) return end(a, Daily.ASLEEP)
         val opens = a.copy(step = Asking.Step.OPENS)
         if (a.step != Asking.Step.ASKS || !Kashi.asks.compareAndSet(a, opens)) return
@@ -82,6 +101,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
             val why = runCatching { open(a.p) }.getOrElse { Log.w("Kashi", "daily", it); tx("باز نشد.", "It did not open.") }
             went(a.p, if (why == null) Daily.PLAYED else Daily.FAILED, why ?: "")
             if (why == null) gone()
+            if (why == null && byItself) alone.began(SystemClock.elapsedRealtime(), volume())
             Kashi.asks.compareAndSet(opens, if (why == null) null else a.copy(step = Asking.Step.FAILED, why = why))
         }
     }

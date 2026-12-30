@@ -248,6 +248,8 @@ interface Programs {
     fun now(id: String): String?
     /** Minutes; false: not those. */
     fun rest(after: Int): Boolean
+    /** Somebody of the family does something with the TV. */
+    fun somebody()
 }
 
 /**
@@ -279,6 +281,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/go" -> return links.find(o.optString("c"))?.let { go(it) } ?: error(404, GONE)
         }
         val me = pairing.device(token) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        if (method == "POST") box.daily.somebody()
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone

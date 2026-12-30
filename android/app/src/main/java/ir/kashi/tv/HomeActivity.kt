@@ -166,7 +166,7 @@ class HomeActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); shown = true }
     override fun onUserInteraction() { super.onUserInteraction(); touched = SystemClock.elapsedRealtime() }
     override fun onResume() {
-        super.onResume(); live = this; comes++; turn.intValue++; touched = SystemClock.elapsedRealtime()
+        super.onResume(); live = this; comes++; turn.intValue++; came = SystemClock.elapsedRealtime()
         Kashi.of(this).run {
             inFront = true
             coming(intent); starts.came(way!!); way = null
@@ -263,8 +263,11 @@ class HomeActivity : ComponentActivity() {
         /** How often it came to the front. */
         @Volatile var comes = 0
             private set
-        /** When a key was pressed here last, or this screen came. */
+        /** When a key was pressed here last, and when this screen came. */
         @Volatile var touched = 0L
+            private set
+        @Volatile var came = 0L
+            private set
         /** It can be seen, also under a small window of somebody else's. */
         @Volatile var shown = false
             private set

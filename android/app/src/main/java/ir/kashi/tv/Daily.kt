@@ -159,7 +159,30 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
     }
 }
 
+/**
+ * One of them began by itself, and maybe nobody is there: the room is empty, or the TV is switched off beside a box that is
+ * not. After [after] ms with no sign of anybody it is asked, once.
+ */
+class Alone(private val after: Long = 3 * 3_600_000L) {
+    private var since: Long? = null
+    private var volume = 0
+    @Synchronized fun began(now: Long, volume: Int) { since = now; this.volume = volume }
+    /** Somebody pressed something, on the TV or on a phone. */
+    @Synchronized fun somebody() { since = null }
+    /** What plays came by itself, and nobody has been seen since: the next one may take its place. */
+    val unseen: Boolean @Synchronized get() = since != null
+    /** Looked at every few seconds. [plays]: it is still on. [touched]: when Kashi's own screen last had a key. */
+    @Synchronized fun asks(now: Long, volume: Int, touched: Long, plays: () -> Boolean): Boolean {
+        val s = since ?: return false
+        if (volume != this.volume || touched > s) { since = null; return false }
+        if (now - s < after) return false
+        since = null
+        return plays()
+    }
+}
+
 /** The question on the TV for one of them. [over]: it came over another app. [plays]: something did, so without an answer it goes; else it begins. */
 data class Asking(val p: Daily.Program, val over: Boolean, val plays: Boolean, val step: Step = Step.ASKS, val why: String = "") {
-    enum class Step { ASKS, OPENS, FAILED }
+    /** STILL: it has been on for hours, and nobody was seen. */
+    enum class Step { ASKS, OPENS, FAILED, STILL }
 }

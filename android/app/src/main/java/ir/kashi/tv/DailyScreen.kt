@@ -46,11 +46,13 @@ private const val ASKS = 20
 
 /** One of them has its hour. Without an answer it begins, or where something played, goes again. */
 @Composable internal fun DailyScreen(parts: Kashi.Parts, a: Asking) {
-    var left by remember { mutableIntStateOf(ASKS) }
-    LaunchedEffect(Unit) { bell(1) }
+    val still = a.step == Asking.Step.STILL
+    var left by remember { mutableIntStateOf(if (still) 120 else ASKS) }
+    LaunchedEffect(Unit) { bell(if (still) 2 else 1) }
     LaunchedEffect(a.step) {
         when (a.step) {
-            Asking.Step.ASKS -> { while (left > 0) { delay(1_000); left-- }; if (a.plays) parts.daily.end(a, Daily.STAYED) else parts.daily.yes(a) }
+            Asking.Step.ASKS -> { while (left > 0) { delay(1_000); left-- }; if (a.plays) parts.daily.end(a, Daily.STAYED) else parts.daily.yes(a, byItself = true) }
+            Asking.Step.STILL -> { while (left > 0) { delay(1_000); left-- }; parts.daily.over(a) }
             Asking.Step.OPENS -> {}
             Asking.Step.FAILED -> { delay(60_000); parts.daily.end(a, Daily.FAILED) }
         }
@@ -58,13 +60,17 @@ private const val ASKS = 20
     Scaled {
         Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)) {
             if (a.step == Asking.Step.ASKS) Say(tx("ساعت ${fa(a.p.time)}", "It’s ${a.p.time}"), 26)
-            Say(a.p.label, if (a.p.label.length < 30) 48 else 34, bold = true, center = true, lines = 2)
+            Say(if (still) tx("هنوز نگاه می‌کنی؟", "Are you still watching?") else a.p.label, if (a.p.label.length < 30) 48 else 34, bold = true, center = true, lines = 2)
             when (a.step) {
                 Asking.Step.ASKS -> {
                     val s = Names.digits(left)
                     Say(if (a.plays) tx("اگر نمی‌خواهی، کاری نکن. $s ثانیه‌ی دیگر می‌رود.", "If you don’t want it, do nothing. It goes away in $s seconds.") else tx("$s ثانیه‌ی دیگر خودش می‌آید.", "It comes on by itself in $s seconds."), 22, center = true)
                     BigButton(when (a.p.kind) { Daily.APP, Daily.LINK -> tx("باز کن", "Open it"); Daily.PHOTOS -> tx("نشان بده", "Show them"); else -> tx("پخش کن", "Play it") }) { parts.daily.yes(a) }
                     BigButton(tx("نه", "No"), first = false, size = 24) { parts.daily.end(a, Daily.NO) }
+                }
+                Asking.Step.STILL -> {
+                    Say(tx("این خودش آمده بود و چند ساعت است کسی دکمه‌ای نزده. ${Names.digits(left)} ثانیه‌ی دیگر تمامش می‌کنم.", "This came on by itself, and nobody has pressed anything for hours. I’ll end it in ${Names.digits(left)} seconds."), 22, center = true)
+                    BigButton(tx("بله، نگاه می‌کنم", "Yes, I am")) { parts.daily.end(a, Daily.PLAYED) }
                 }
                 Asking.Step.OPENS -> Say(tx("دارم می‌آورم…", "Bringing it on…"), 26)
                 Asking.Step.FAILED -> key(a.step) {
@@ -82,10 +88,10 @@ private const val ASKS = 20
     var rests by remember { mutableStateOf(false) }
     LaunchedEffect(after, rests) {
         if (rests || after == 0) return@LaunchedEffect
-        HomeActivity.touched = SystemClock.elapsedRealtime()
+        val from = SystemClock.elapsedRealtime()
         while (true) {
             delay(2_000)
-            if (HomeActivity.live != null && SystemClock.elapsedRealtime() - HomeActivity.touched >= after * 60_000L && withContext(Dispatchers.IO) { parts.photos.list().isNotEmpty() }) { rests = true; break }
+            if (HomeActivity.live != null && SystemClock.elapsedRealtime() - maxOf(from, HomeActivity.touched, HomeActivity.came) >= after * 60_000L && withContext(Dispatchers.IO) { parts.photos.list().isNotEmpty() }) { rests = true; break }
         }
     }
     if (rests && after > 0) RestScreen(parts) { rests = false } else tiles()

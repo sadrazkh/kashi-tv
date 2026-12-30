@@ -90,6 +90,16 @@ class DailyTest {
         assertNull("an hour back in October", all.comes(91, 1200)); assertNull(all.comes(91, 1230)); assertEquals("اخبار", all.comes(92, 1230))
     }
 
+    @Test fun nobodyIsThere() {
+        var plays = true; val a = Alone(1000); fun asks(now: Long, volume: Int = 5, touched: Long = 0) = a.asks(now, volume, touched) { plays }
+        assertFalse("nothing began by itself", asks(9_000)); assertFalse(a.unseen)
+        a.began(100, 5); assertFalse(asks(1_099, touched = 100)); assertTrue(a.unseen); assertTrue(asks(1_100, touched = 100)); assertFalse("asked once", asks(9_000)); assertFalse(a.unseen)
+        a.began(100, 5); a.somebody(); assertFalse(a.unseen); assertFalse(asks(5_000))
+        a.began(100, 5); assertFalse(asks(500, volume = 6)); assertFalse("the sound was changed: somebody is there", a.unseen); assertFalse(asks(5_000, volume = 6))
+        a.began(100, 5); assertFalse(asks(500, touched = 400)); assertFalse("a key on Kashi's screen", asks(5_000, touched = 400))
+        plays = false; a.began(100, 5); assertFalse("it is over anyway", asks(5_000)); plays = true; assertFalse(asks(6_000))
+    }
+
     @Test fun whatIsNone() {
         all.set(100, 600, one("20:30")); val was = saved; val n = all.n
         for (bad in listOf(one("24:00"), one("8:30"), one("20:30", label = " "), one("20:30", kind = "vpn"), one("20:30", value = ""), one("20:30", kind = "tube", value = "UCx"), one("20:30", kind = "video", value = "short"),
