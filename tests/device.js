@@ -100,11 +100,12 @@ async function goesDown(what, pkg) {
 const forward = () => { adb('forward', 'tcp:18765', 'tcp:8765'); quiet(() => adb('emu', 'redir', 'add', 'tcp:18766:8765')); quiet(() => adb('emu', 'redir', 'add', 'udp:18767:8766')); };
 
 /** A film site on this machine: a film, a page with a link to it, and one that comes slowly until [site.fast]. */
-const FILM = fs.readFileSync(path.join(__dirname, 'film.mkv')), SITE = 8795, site = { fast: false, asked: [] };
+const FILM = fs.readFileSync(path.join(__dirname, 'film.mkv')), BIG = Buffer.alloc(24 << 20), SITE = 8795, site = { fast: false, asked: [] };
 http.createServer((q, res) => {
   site.asked.push(`${q.url} ${q.headers.range || ''}`);
   if (q.url === '/page.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<a href="/The.Link.2021.1080p.mkv">1080p</a> <a href="/about">x</a>'); }
   if (q.url.startsWith('/sub?')) { res.writeHead(200, { 'Subscription-Userinfo': 'upload=1; download=2; total=1000; expire=1900000000' }); return res.end('socks://10.0.2.2:11081#از اشتراک\nsocks://10.0.2.2:11083'); }
+  if (q.url.startsWith('/big')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length, Connection: 'close' }); return res.end(BIG); }      // to be counted
   if (!q.url.endsWith('.mkv')) { res.writeHead(404); return res.end(); }
   const from = Number((q.headers.range || '').match(/bytes=(\d+)-/)?.[1] || 0), body = FILM.subarray(from);
   res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Content-Range': `bytes ${from}-${FILM.length - 1}/${FILM.length}`, ETag: '"film"' });
@@ -153,6 +154,16 @@ const fromAfar = (relay, print) => onPhone(`if (!window.ownPeers) { const own = 
   window.distant?.close(); const t = performance.now(); window.distant = await Line.open({ relay: '${relay}/', print: '${print}' }, 15);
   const to = async (p, o) => { const r = await distant.call('api/' + p, { method: o ? 'POST' : 'GET', headers: { Authorization: 'Bearer ${token}' }, body: o && JSON.stringify(o) }); return r.status; };
   const s = await to('state'), ms = Math.round(performance.now() - t); return [s, await to('pair', { code: '123456', name: 'x' }), await distant.how(), ms + ' ms'].join(' ');`);
+
+/** How much internet it says it has used today: {what: [past the VPN, by it]}, in MB. */
+const spent = async () => Object.fromEntries(((await ask('usage')).sums?.['1'] || []).map((x) => [x.id, [x.direct / 1048576, x.vpn / 1048576]]));
+/** How much more it is after [bring], once it has counted: every ten seconds. */
+async function costs(bring) {
+  await sleep(11000); const before = await spent(); await bring(); let now = {}; const sum = (o) => Object.values(o).reduce((a, [d, v]) => a + d + v, 0);
+  await until(async () => { now = await spent(); return sum(now) - sum(before) > BIG.length / 1048576 * .97; }, 24);
+  return Object.fromEntries(Object.entries(now).map(([k, v]) => [k, v.map((n, i) => Math.round((n - (before[k]?.[i] || 0)) * 10) / 10)]).filter(([, v]) => v[0] || v[1]));
+}
+const bigBy = (host, port) => shLater(`printf 'GET /big HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 8 ${host} ${port} | wc -c`), about24 = (n) => n > 23.5 && n < 28.5;
 
 /** The width and height a JPEG says it has; null: it is none. */
 function jpegSize(b) {
@@ -214,7 +225,7 @@ const socks = (port) => net.createServer((c) => {
       c.write(Buffer.from([5, d[1] === 1 ? 0 : 7, 0, 1, 0, 0, 0, 0, 0, 0]));
       reached.push(host);
       c.once('data', (first) => {
-        const to = host === REAL || first.includes(REAL) ? [443, REAL] : first.includes('GET /sub?') ? [SITE, '127.0.0.1'] : null, b = 'hello from ' + host;
+        const to = host === REAL || first.includes(REAL) ? [443, REAL] : /GET \/(sub\?|big)/.test(first) ? [SITE, '127.0.0.1'] : null, b = 'hello from ' + host;
         if (!to) return c.end(`HTTP/1.1 200 OK\r\nContent-Length: ${b.length}\r\nConnection: close\r\n\r\n${b}`);
         const on = net.connect(...to); on.on('error', () => c.destroy()); c.on('close', () => on.destroy()); on.write(first); on.pipe(c); c.pipe(on);
       });
@@ -933,6 +944,18 @@ db.commit()`, file, ...mine3]);
     await ask('language', { lang: 'fa' }); check('and all of it back', await until(async () => /کنترل با گوشی/.test(await read()) && !/Phone remote/.test(texts.join()), 15), texts.join(' | '));
     if ((await ask('open', { pkg: LIVE })).status === 200) { check('the live TV, too', await until(async () => /کشورها/.test(await read()), 30), texts.join(' | ')); await ask('key', { key: 'home' }); }
   }
+
+  // ---- how much internet it uses: what passed its own line, given to what was on
+  {
+    const how = (await ask('about')).usage; if (!check('it counts what it uses', how && (await state()).usage?.today > 0, JSON.stringify([how, (await state()).usage]))) note(quiet(() => sh('logcat -d -s Kashi | grep usage')).slice(-600));
+    await cover(app.pkg); let got = ''; const its = await costs(async () => { got = await bigBy('10.0.2.2', SITE); }); shot('usage-app');
+    check('what an app in front brings is that app\'s, past the VPN', Number(got) > BIG.length && about24(its[app.pkg]?.[0]) && !(its[app.pkg][1] > 0), JSON.stringify([got, app.pkg, top(), its]));
+    let id = ''; const film24 = await costs(async () => { id = (await ask('films/link', { url: `http://10.0.2.2:${SITE}/big.mkv`, keep: '2d' }, BOX, token, 40)).id; await until(async () => (await film(id)).state === 'ready', 30); });
+    check('a film it brings itself is the films\', whatever is in front', about24(film24.films?.[0]) && !(film24[app.pkg]?.[0] > 3), JSON.stringify([id, film24])); if (id) await ask('films/remove', { id });
+    let sent = 0; const home = await costs(async () => { while (sent < 24 << 20) sent += (await Promise.all(Array.from({ length: 6 }, () => fetch(LAN + '/previews.webp').then((r) => r.arrayBuffer())))).reduce((a, b) => a + b.byteLength, 0); });
+    check('what goes to a phone at home is none', Object.values(home).every(([d, v]) => d + v < 3), JSON.stringify([sent, home]));
+    note(`24 MB each (counted by «${how}»): an app ${JSON.stringify(its)}, a film ${JSON.stringify(film24)}, to a phone at home ${JSON.stringify(home)}`);
+  }
   sh(`appops set ${PKG} ACTIVATE_VPN allow`);
   if (!await onPhone(`return distant.up`)) note('the line from another country was gone before the VPN, and is opened anew: ' + await fromAfar(outside, print));
   if (byLine && !await onPhone(`return line.up`)) note('the line at home was gone before the VPN, and is opened anew: ' + await openLine(print));
@@ -942,6 +965,9 @@ db.commit()`, file, ...mine3]);
   if (up) {
     const got = () => shLater(`printf 'GET / HTTP/1.0\\r\\nHost: kashi.test\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`);
     check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from kashi.test'), 15), reached.slice(-5).join());
+    let big = ''; await cover(app.pkg); const byIt = await costs(async () => { big = await bigBy('198.51.100.7', 80); });
+    check('and is counted as that, once', Number(big) > BIG.length && about24(byIt[app.pkg]?.[1]) && Object.values(byIt).reduce((a, [d, v]) => a + d + v, 0) < 31, JSON.stringify([big, byIt])); note(`24 MB by the VPN: ${JSON.stringify(byIt)}`);
+    await ask('key', { key: 'home' }); await until(atHome, 15);
     // Kashi's own traffic stays outside of the tunnel, and the live TV is a part of Kashi: it goes in by the VPN's own door
     const catalog = execFileSync('unzip', ['-p', apk, 'assets/catalog.db'], { maxBuffer: 64e6 }).toString('latin1'), ofLive = () => reached.filter((h) => /[a-z]/i.test(h) && catalog.includes(`://${h}`));
     check('no channel was asked for by it before', ofLive().length === 0, ofLive().join());
@@ -1037,12 +1063,13 @@ db.commit()`, file, ...mine3]);
   await keyService(false); if (hears) sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); await sleep(25000);
   check('what is turned off while it runs stays off', !await may('keys') && !await may('now'), JSON.stringify(await access()));
   if (onTrial) { const on = await ask('vpn/choose', { id: onTrial.dead }); check('the power goes while a dead server is on trial', on.status === 200 && (await ask('vpn')).trying?.id === onTrial.dead, JSON.stringify(on)); }
-  const cut = await care(), n0 = (await state()).care.n; check('an update of Kashi is no news', cut.news && !cut.news.some((x) => ENDED.test(x.what)), JSON.stringify(cut));
+  const used1 = await spent(); const cut = await care(), n0 = (await state()).care.n; check('an update of Kashi is no news', cut.news && !cut.news.some((x) => ENDED.test(x.what)), JSON.stringify(cut));
   await restart();
   check('after a restart the box answers by itself', await until(async () => (await state()).status === 200, 90));
   // its last sign of life is up to a minute old by then, and it was away for as long as the start took
   const dark = await happened('dark'); check('it knows that its power was gone, since when and for how long', dark && dark.by === '' && Math.abs(dark.at - cut.now) < 90000 && dark.ms > 0 && dark.ms < 400000 && (await state()).care.n !== n0, JSON.stringify([cut.now, (await care()).news]));
   check('the chosen theme survived the restart', (await state()).theme === 8);
+  const used2 = await spent(); check('and what it has used so far', used1.films?.[0] > 23 && used2.films?.[0] >= used1.films[0] - .1 && used2[app.pkg]?.[1] >= used1[app.pkg]?.[1] - .1, JSON.stringify([used1, used2]));
   const news = await until(async () => { const u = (await state()).update; return u.latest && u; }, 90); check('«بعداً» is good over a restart', news && news.ask === false, JSON.stringify((await state()).update));
   check('Kashi is in front, by its key service alone', await until(() => top().startsWith(PKG), 60), top());
   check('which was gone before it, and is back', await until(async () => (await state()).keys, 40));
