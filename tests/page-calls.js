@@ -42,6 +42,11 @@ async function all() {
   await P.js(`go('more'); go('sayPage')`); await P.press('#voices .does button'); check('it can be shown once more', await says('toast', 'دوباره روی تلویزیون می‌آید') && await until(async () => ['waiting', 'there'].includes((await tv()).voice.all[0].state))); await tv({ voice: { off: true, put: [{ kind: 'text', text: '<img src=x onerror=boom()>', state: 'waiting' }] } });
   check('while the TV is off it says that it waits', await says('voices', 'تلویزیون خاموش است', P, 12) && await P.js(`!$('voices').querySelector('img')`), await text('voices')); await tv({ voice: { off: false, put: [] } });
 
+  // the box has it, and only the answer is lost
+  await P.js(`window.real = ask; ask = async (path, ...o) => { const r = await real(path, ...o); if (path === 'voice/new') throw new TypeError('gone'); return r; }; $('say').value = 'فردا می‌آییم'`); await P.press('#sayNow'); check('without an answer the sentence stays in its field', await says('toast', 'جواب نمی‌دهد') && await P.js(`$('say').value === 'فردا می‌آییم'`));
+  await P.js(`ask = real`); await P.sees(`!$('sayNow').disabled`); await P.press('#sayNow'); check('and sent again it is not there twice', await says('toast', 'می‌ماند') && await P.js(`$('say').value === ''`) && (await tv()).voice.all.filter((m) => m.text === 'فردا می‌آییم').length === 1, JSON.stringify((await tv()).voice.all));
+  await P.js(`$('say').value = 'فردا می‌آییم'`); await P.press('#sayNow'); check('but who means it twice may say it twice', await until(async () => (await tv()).voice.all.filter((m) => m.text === 'فردا می‌آییم').length === 2)); await tv({ voice: { put: [] } });
+
   // ---- a reminder that nobody saw
   await P.js(`$('say').value = 'قرص شب'; $('sayTime').value = '21:30'`); check('who hears of it is said once it is wished for', await P.js(`$('sayTellHow').hidden`)); await P.press('#sayTellRow'); check('and where that is turned on', await says('sayTellHow', 'مراقبت')); await P.press('#sayLater');
   const reminders = () => fetch(box + '/api/reminders', { headers: { Authorization: 'Bearer ' + mine } }).then((r) => r.json()).then((r) => Object.fromEntries(r.reminders.map((x) => [x.text, x.tell])));

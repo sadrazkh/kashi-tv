@@ -354,7 +354,7 @@ async function sendAll() {
   while (sends.length) {
     const s = sends[0], how = { signal: s.stop.signal, tell: (n) => { s.got = n; drawSends(); }, lost: (on) => { s.lost = on; drawSends(); } };
     try {
-      const { id, got } = await surely(s.token, () => ask('files/new', { place: s.place, path: s.path, name: s.file.name, size: s.file.size }, 25), how);
+      const { id, got } = await surely(s.token, () => askOnce('files/new', { place: s.place, path: s.path, name: s.file.name, size: s.file.size }, 25), how);
       how.tell(got); await give('files/piece?id=' + encodeURIComponent(id), s.file, got, how); there.push(s.file);
     } catch (e) { if (e.name !== 'AbortError' && s.token === token) notSent.push([s.file.name, e.message]); }
     sends = sends.filter((x) => x !== s); drawSends();

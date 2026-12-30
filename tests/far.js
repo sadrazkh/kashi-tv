@@ -73,6 +73,14 @@ async function phone(dir, print, away, invite, how) {
     say('an app\'s file can be sent', await P.sees(`!document.getElementById('fromPhone').hidden`));
     const sent = await P.js(`(async () => { const t = performance.now(), r = await way.request('install/file', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: new Blob([new Uint8Array(12e6).fill(7)]) }); return r.status + ' ' + (await ask('state')).install + ' ' + Math.round(performance.now() - t) + ' ms'; })()`);
     say('and 12 MB of it arrive', sent.startsWith('200 روی تلویزیون'), sent);
+    // a hotel's Wi-Fi: what goes up stands in a queue, and the question for the TV's state behind it
+    if (how === 'straight') {
+      sh('tc qdisc add dev eth0 root tbf rate 160kbit burst 8kb latency 1000ms');
+      const slow = await P.js(`(async () => { const t = performance.now(), { line } = way; let least = 1e9; const eye = setInterval(() => { least = Math.min(least, misses ? 0 : 1); }, 200); try {
+        const { id } = await ask('voice/new', { kind: 'sound', size: 3e5, seconds: 60 }); await give('voice/piece?id=' + id, new Blob([new Uint8Array(3e5).fill(5)]), 0); await ask('state');
+        return [way.line === line && line.up ? 'one line' : 'another line', least ? 'never lost' : 'lost', Math.round(performance.now() - t) + ' ms'].join(', '); } catch (e) { return String(e); } finally { clearInterval(eye); } })()`);
+      say('a message goes up a narrow way, on the same line and with the TV in reach', slow.startsWith('one line, never lost'), slow); sh('tc qdisc del dev eth0 root');
+    }
   }
   say('the settings say by which way', await P.sees(`document.getElementById('awayText').textContent === FAR.${how}`), await P.js(`document.getElementById('awayText').textContent`));
   tell({ token: await P.js('token'), seconds: (Date.now() - t) / 1000 }); chrome.close(); process.exit(0);

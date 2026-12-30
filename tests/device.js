@@ -1270,7 +1270,8 @@ db.commit()`, file, ...mine3]);
     await kashi(); const asksHome = async () => (await screen()).text.includes('کاشی صفحه‌ی اصلی این باکس باشد؟');
     check('there the TV asks whether Kashi is to be the home screen', await within(asksHome, 20), (await screen()).text + JSON.stringify((await ask('about', null, BOX, token, 40)).homes)); await sleep(1200); shot('ask-home');
     check('and so does the phone', (await state()).start === 'home', JSON.stringify((await state()).start));
-    await tap(/^بله$/); const which = await within(async () => { const s = await screen(); return !s.text.includes('این باکس باشد') && s.text; }, 15); shot('which-home'); note(`Android asks: ${top()} ${String(which).slice(0, 200)}`);
+    // and it may fall over in that same moment, by Android's own fault («adapter has changed»): Kashi's question is there again then, and is answered again
+    let which; for (let i = 0; i < 3 && !which; i++) { await tap(/^بله$/); which = await within(async () => { const s = await screen(); return !s.text.includes('این باکس باشد') && s.text; }, 15); if (!which) note('Android\'s question did not stay'); } shot('which-home'); note(`Android asks: ${top()} ${String(which).slice(0, 200)}`);
     // Android 9 renews the list in its own question when an app has changed, and a touch at that very moment is lost: a person sees the question still there, and touches again
     const answer = async (re) => { for (let i = 0; i < 3; i++) { await tap(re); if (sdk >= 29 || await within(() => !quiet(top).includes('ResolverActivity'), 5)) return; note('Android\'s question is still there after a touch'); } };
     await answer(/^(Kashi )?کاشی$/); await sleep(1500);

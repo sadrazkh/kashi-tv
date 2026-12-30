@@ -225,9 +225,12 @@ window.way = new class {
     }
     if (!line) { const [as, next] = this.#as('relay'); if (!as.away) throw new Error('no relay'); return this.#byRelay(as.away, path, opts, here, next); }
     if (line.far && state && Date.now() >= this.#homeAt) { this.#homeAt = Date.now() + 60000; this.#dial().catch(() => {}); }
-    // this one is asked every moment and answered at once: no answer is a dead line
-    const timer = state && setTimeout(() => line.close(), line.far ? 8000 : 3000);
-    try { return await line.call('api/' + path, opts); } finally { clearTimeout(timer); }
+    if (!state) return line.call('api/' + path, opts);
+    // this one is asked every moment and answered at once: no answer is a dead line, unless it only stands behind a film that is going
+    const all = () => line.moved + line.queued; let was = line.moved - all(), timer;
+    const answer = line.call('api/' + path, opts), look = () => { timer = setTimeout(() => { if (line.moved <= was) return line.close(); was = line.moved; look(); }, line.far ? 8000 : 3000); };
+    was += all(); look();
+    try { return await answer; } finally { clearTimeout(timer); }
   }
 
   async #byRelay(relay, path, opts, here, next) {

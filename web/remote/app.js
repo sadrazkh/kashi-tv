@@ -57,7 +57,7 @@ function el(tag, props, ...children) {
 const latin = (s) => s.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).replace(/\D/g, '');
 
 function keepToken(t) { token = t; if (APP) way.keepToken(t); else if (t) localStorage.setItem('token', t); else localStorage.removeItem('token'); }
-function forget() { grow(false); dropTape(); keepToken(null); show(); }
+function forget() { grow(false); dropTape(); dropMail(token); keepToken(null); show(); }
 
 $('pairForm').onsubmit = async (e) => {
   e.preventDefault();
@@ -313,7 +313,7 @@ function drawTongue() {
   for (const b of document.querySelectorAll('[data-speak]')) b.setAttribute('aria-pressed', String(b.dataset.speak === (ENGLISH ? 'en' : 'fa')));
   for (const b of document.querySelectorAll('[data-tv-speaks]')) b.setAttribute('aria-pressed', String(b.dataset.tvSpeaks === state.lang));
 }
-for (const b of document.querySelectorAll('[data-speak]')) b.onclick = () => { if (b.dataset.speak !== (ENGLISH ? 'en' : 'fa')) speak(b.dataset.speak); };
+for (const b of document.querySelectorAll('[data-speak]')) b.onclick = () => { if (b.dataset.speak !== (ENGLISH ? 'en' : 'fa') && (!unsaved() || confirm(tr`زبان که عوض شود، این صفحه از نو باز می‌شود و چیزی که هنوز نرفته یا ذخیره نشده از دست می‌رود. عوض شود؟`))) speak(b.dataset.speak); };
 for (const b of document.querySelectorAll('[data-tv-speaks]')) b.onclick = async () => {
   const lang = b.dataset.tvSpeaks;
   if (lang !== state.lang && await tell('language', { lang }, tr`زبان تلویزیون عوض شد`)) { state.lang = lang; drawTongue(); }

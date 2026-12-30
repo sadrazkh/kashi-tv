@@ -15,7 +15,7 @@ Object.assign(ICONS, {
 });
 /** Recorded or picked and not sent yet, by the key of the TV it is for: { kind, blob, seconds, poster, from }. [from]: the field it was picked in. */
 const drafts = new Map();
-/** On their way, the newest first: { key, token, kind, file, seconds, got, id, lost, said, asked, at, stop }. [said]: why it did not go; it waits for a tap then. */
+/** On their way, the newest first: { key, token, kind, file, seconds, got, id, lost, said, asked, at, stop, bin, goes }. [said]: why it did not go; it waits for a tap then. [bin]: it is being taken back. [goes]: its sending. */
 let parcels = [], parcelNo = 0;
 /** The last word of GET voice, with how far the box's clock is from this phone's in it; and of which state that was. */
 const SOME_MAIL = 3;
@@ -55,7 +55,8 @@ async function openEar(t) {
     const stream = await navigator.mediaDevices.getUserMedia(t.kind === 'sound' ? { audio: ears } : { audio: ears, video: { facingMode: t.facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
     if (tape !== t || mine !== t.asks || document.hidden) { stream.getTracks().forEach((x) => x.stop()); if (tape === t && mine === t.asks) hush(); return false; }
     t.stream = stream; t.step = 'ready';
-    // a call comes in, or another app takes it: this page has no other word of that
+    // a call comes in, or another app takes it: this page has no other word of that. An iPhone only makes it deaf, and would record nothing
+    for (const x of stream.getTracks()) x.addEventListener('mute', async () => { await nap(700); if (x.muted && t.stream === stream && tape === t && t.step === 'on') endTaking(CUT); });
     for (const x of stream.getTracks()) x.addEventListener('ended', () => { if (t.stream !== stream || tape !== t) return; if (t.step === 'on') return endTaking(CUT); shutEar(t); t.step = 'no'; t.said = cannot(t.kind, 'NotReadableError'); drawTape(); });
     if (t.kind === 'video') {
       $('tapeEye').srcObject = stream; $('tapeEye').play().catch(() => {});
@@ -74,7 +75,13 @@ function cannot(kind, name) {
 }
 async function startTaking() {
   const t = tape; if (!t || (!t.stream && !await openEar(t))) return;
-  const type = writes(t.kind), stream = t.stream;
+  const type = writes(t.kind), stream = t.stream, deaf = () => stream.getAudioTracks().some((x) => x.muted);
+  // in the middle of a call an iPhone gives a microphone that hears nothing
+  if (deaf()) {
+    t.step = 'wait'; drawTape(); for (let i = 0; i < 10 && deaf(); i++) await nap(100);
+    if (tape !== t || t.stream !== stream) return;
+    if (deaf()) { shutEar(t); t.step = 'no'; t.said = cannot(t.kind, 'NotReadableError'); return drawTape(); }
+  }
   try {
     t.rec = new MediaRecorder(stream, { ...(type && { mimeType: type }), audioBitsPerSecond: 64000, ...(t.kind === 'video' && { videoBitsPerSecond: 1500000 }) });
     t.parts = []; t.type = type;
@@ -111,6 +118,7 @@ async function keepTape(t) {
   if (t.seconds >= 1 && blob.size) {
     drafts.set(t.token, { kind: t.kind, blob, seconds: Math.round(t.seconds), poster: t.poster || '', from: '' }); drawVoice();
     if (tape === t) { t.step = 'done'; drawTape(); } else if (token === t.token) toast(tr`ضبطت این‌جاست و هنوز نرفته.`, 5);
+  } else if (tape === t && t.seconds >= 2) { t.step = 'no'; t.said = cannot(t.kind, 'NotReadableError'); drawTape();       // all that time, and the phone gave nothing
   } else if (tape === t) {
     // a finger that was too quick
     t.step = 'ready'; if (t.kind === 'video' && !document.hidden && !await openEar(t)) return;
@@ -184,7 +192,7 @@ window.addEventListener('pagehide', hush);
 /** The phone would sleep in the middle of it, and with the page out of sight the recording ends. A page on plain http is not given this. */
 let voiceLock = null;
 function stayOn() {
-  const on = () => tape?.step === 'on' || parcels.some((p) => !p.said);
+  const on = () => tape?.step === 'on' || parcels.some((p) => p.token === token && !p.said);
   if (!on()) { voiceLock?.release().catch(() => {}); voiceLock = null; } else if ((!voiceLock || voiceLock.released) && !document.hidden) navigator.wakeLock?.request('screen').then((l) => { if (on() && (!voiceLock || voiceLock.released)) voiceLock = l; else l.release(); }).catch(() => {});
 }
 
@@ -247,7 +255,7 @@ $('tapeSend').onclick = async () => {
   const d = drafts.get(token); if (!d) return;
   // how long a file is, the player knows a moment after it was picked
   if (d.from) { $('tapeSend').disabled = true; for (let i = 0; i < 30 && !d.known; i++) await nap(50); $('tapeSend').disabled = false; if (drafts.get(token) !== d) return; }
-  drafts.delete(token); parcels.unshift({ key: 'p' + ++parcelNo, token, kind: d.kind, file: d.blob, seconds: d.seconds, got: 0, id: '', lost: false, said: '', asked: false, at: Date.now(), stop: new AbortController() });
+  drafts.delete(token); const p = { key: 'p' + ++parcelNo, token, kind: d.kind, file: d.blob, seconds: d.seconds, got: 0, id: '', lost: false, said: '', asked: false, at: Date.now(), stop: new AbortController(), bin: false, goes: null }; parcels.unshift(p);
   shutTape(); drawVoice(); $('voices').firstElementChild?.scrollIntoView({ block: 'nearest' }); carryAll(token);
 };
 /** One after another, and those of each TV for themselves: the one that is open does not wait for another. */
@@ -255,7 +263,7 @@ const carriers = new Set();
 async function carryAll(key) {
   if (carriers.has(key)) return;
   carriers.add(key); stayOn();
-  for (;;) { const p = parcels.filter((x) => x.token === key && !x.said).pop(); if (!p) break; await deliver(p); }
+  for (;;) { const p = parcels.filter((x) => x.token === key && !x.said && !x.bin).pop(); if (!p) break; await (p.goes = deliver(p)); }
   carriers.delete(key); stayOn();
 }
 async function deliver(p) {
@@ -266,9 +274,10 @@ async function deliver(p) {
       await give('voice/piece?id=' + encodeURIComponent(p.id), p.file, p.got, how); break;
     } catch (e) {
       // after an hour without a piece the box has let go of it: from the start
-      if (!(e instanceof Refused) || anew || !p.id || (await surely(p.token, () => ask('voice'), how)).messages.some((m) => m.id === p.id)) throw e;
+      if (!(e instanceof Refused) || anew || !p.id || (await surely(p.token, () => askOnce('voice'), how)).messages.some((m) => m.id === p.id)) throw e;
       Object.assign(p, { id: '', got: 0, asked: false });
     }
+    if (p.bin) return;                                     // thought better of with its last piece on the way: takeBack() has it
     parcels = parcels.filter((x) => x !== p);
     if (token === p.token) {
       // it stands in its place at once; the box's own word follows
@@ -277,17 +286,31 @@ async function deliver(p) {
       if (tab !== 'sayPage') toast(tr`پیامت به تلویزیون رسید`);
     }
   } catch (e) {
-    if (e.name === 'AbortError') { if (p.id && token === p.token) ask('voice/remove', { id: p.id }, 20).then(refresh, () => {}); return; }
+    if (e.name === 'AbortError' || p.bin) return;
     p.said = e.message; if (token === p.token && tab !== 'sayPage') toast(tr`پیامت نرفت. ${p.said}`, 6);
   }
   drawVoice(); if (token === p.token) await refresh();
 }
 /** An answer that was lost may have been a yes: what stands there with nothing of it come yet, and is of no other here, is this one. */
 async function announce(p) {
-  const one = { kind: p.kind, size: p.file.size, seconds: p.seconds };
-  if (p.asked) { const m = (await ask('voice')).messages.find((x) => x.state === 'coming' && !x.got && Object.keys(one).every((k) => x[k] === one[k]) && !parcels.some((o) => o.id === x.id)); if (m) return m; }
-  p.asked = true; return ask('voice/new', one, 25);
+  const m = p.asked && await stands(p); if (m) return m;
+  p.asked = true; return askOnce('voice/new', oneOf(p), 25);
 }
+const oneOf = (p) => ({ kind: p.kind, size: p.file.size, seconds: p.seconds });
+async function stands(p) { const one = oneOf(p); return (await askOnce('voice')).messages.find((x) => x.state === 'coming' && !x.got && Object.keys(one).every((k) => x[k] === one[k]) && !parcels.some((o) => o.id === x.id)); }
+/** One that went, in part or whole, is taken back: it is gone when the box has let go of it, however long the line is away. */
+async function takeBack(p) {
+  p.bin = true; p.lost = false; p.stop.abort(); drawVoice(); await p.goes;
+  try {
+    await surely(p.token, async () => { if (!p.id && p.asked) p.id = (await stands(p))?.id || ''; if (p.id) await askOnce('voice/remove', { id: p.id }, 20); }, { lost: (on) => { p.lost = on; drawVoice(); } });
+  } catch { /* the box has it no more */ }
+  if (!parcels.includes(p)) return;
+  parcels = parcels.filter((x) => x !== p); stayOn();
+  if (token === p.token) { if (mail) mail.messages = mail.messages.filter((m) => m.id !== p.id); drawVoice(); toast(tr`پاک شد`); askMail(); }
+}
+const unsentTo = (key) => drafts.has(key) || parcels.some((p) => p.token === key && !p.bin);
+/** This phone has no way to that TV any more. */
+function dropMail(key) { drafts.delete(key); for (const p of parcels) if (p.token === key) { p.bin = true; p.stop.abort(); } parcels = parcels.filter((p) => p.token !== key); stayOn(); }
 
 /* ---------- what became of them ---------- */
 /** What says that the box has news of them. Whether the TV is awake is why one waits. */
@@ -337,14 +360,14 @@ function mailRow(kind) {
   return r;
 }
 function tellOf(r, x) {
-  const parcel = !!x.key, lost = parcel && x.lost, wrong = parcel ? !!x.said : ['broken', 'coming'].includes(x.state), goes = parcel && !x.said;
+  const parcel = !!x.key, lost = parcel && x.lost, wrong = parcel ? !!x.said && !x.bin : ['broken', 'coming'].includes(x.state), goes = parcel && !x.said && !x.bin;
   if (r.icon.dataset.is !== x.kind) { r.icon.dataset.is = x.kind; r.icon.replaceChildren(drawing({ sound: 'mic', text: 'note' }[x.kind] || 'cam')); }
   r.node.className = wrong ? 'wrong' : parcel ? 'goes' : x.state;
   sayIn(r.name, mailName(x)); sayIn(r.when, parcel ? '' : whenWas(x.at - mail.off));
   const next = goes && parcels.filter((p) => p.token === x.token && !p.said).pop() !== x, far = goes && !next ? howFar(r, x.got, x.file.size) : '';
-  sayIn(r.said, x.said && parcel ? tr`نرفت. ${x.said}` : next ? tr`در نوبت است` : parcel ? (lost ? tr`منتظر وصل شدن به تلویزیون…` : tr`دارد می‌رود…`) : saidOf(x));
+  sayIn(r.said, x.bin ? (lost ? tr`به تلویزیون که وصل شدی، از آن هم پاک می‌شود. تا آن وقت برنامه را نبند.` : tr`دارد پاک می‌شود…`) : x.said && parcel ? tr`نرفت. ${x.said}` : next ? tr`در نوبت است` : parcel ? (lost ? tr`منتظر وصل شدن به تلویزیون…` : tr`دارد می‌رود…`) : saidOf(x));
   r.bar.hidden = !goes || next; sayIn(r.far, goes && !next ? far + (Date.now() - x.at > 3000 ? '. ' + STAY : '') : '');
-  r.again.hidden = parcel || !['there', 'seen'].includes(x.state); r.retry.hidden = !parcel || !x.said;
+  r.again.hidden = parcel || !['there', 'seen'].includes(x.state); r.retry.hidden = !parcel || !x.said || x.bin; r.bin.hidden = !!x.bin;
 }
 /** What the box says of one, in a sentence. */
 function saidOf(m) {
@@ -362,11 +385,12 @@ function saidOf(m) {
 async function throwAway(x) {
   if ((x.key || ['waiting', 'there'].includes(x.state)) && !confirm(tr`این هنوز دیده نشده. اگر پاکش کنی، روی تلویزیون هم نشان داده نمی‌شود. پاک شود؟`)) return;
   if (x.key) {
-    const goes = !x.said; parcels = parcels.filter((p) => p !== x); x.stop.abort();
-    if (!goes && x.id) ask('voice/remove', { id: x.id }, 20).catch(() => {});      // one that is on its way says it itself, in deliver()
-    drawVoice(); stayOn(); toast(tr`پاک شد`);
+    takeBack(x);
   } else if (await tell('voice/remove', { id: x.id }, tr`پاک شد`, 20)) { if (mail) mail.messages = mail.messages.filter((m) => m.id !== x.id); drawVoice(); askMail(); }
   if (!$('voices').contains(document.activeElement) && document.activeElement === document.body) $('voiceName').focus({ preventScroll: true });
 }
 /** The app goes over to another box. What waits here for the one before, and what is on its way there, stays with that one. */
-function otherVoice() { dropTape(); mail = null; mailOf = ''; allMail = false; mailRows.clear(); $('voices').replaceChildren(); $('voiceSaid').hidden = true; drawVoice(); }
+function otherVoice() {
+  if (parcels.some((p) => p.token !== token && !p.said && !p.bin)) toast(tr`پیامت به تلویزیون قبلی هنوز کامل نرفته. وقتی دوباره بازش کنی، بقیه‌اش می‌رود.`, 7);
+  dropTape(); mail = null; mailOf = ''; allMail = false; mailRows.clear(); $('voices').replaceChildren(); $('voiceSaid').hidden = true; drawVoice(); stayOn();
+}

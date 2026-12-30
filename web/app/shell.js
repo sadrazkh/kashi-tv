@@ -150,8 +150,9 @@ $('pasteForm').onsubmit = (e) => {
 /** Opens one of them; without one named, the last. */
 function openTv(print) { $('code').value = ''; way.open(print); bareAddress(); goOver(); }
 function removeTv(b) {
-  if (!confirm(tr`«${tvCalled(b)}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`)) return false;
-  way.remove(b.print); way.bell.leaves(b); return true;
+  const ask = tr`«${tvCalled(b)}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`;
+  if (!confirm(unsentTo(b.token) ? ask + ' ' + tr`پیامی که برایش هنوز نرفته هم پاک می‌شود.` : ask)) return false;
+  dropMail(b.token); way.remove(b.print); way.bell.leaves(b); return true;
 }
 /** With one TV this only says its name; the list behind it is for who looks for it. */
 function drawWhich() {

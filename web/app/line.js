@@ -5,7 +5,7 @@
 // From anywhere else the owner's relay introduces the two (relay/server.js): the phone is told where the box is
 // from outside, and the box, by the phone's first knock at the relay's bridge, where the phone is. The certificate is still the QR code's, so the relay can neither read the line nor stand in for the box.
 
-const HEAD = 1, BODY = 2, END = 3, STOP = 4, PIECE = 16 * 1024 - 5, AHEAD = 256 * 1024;
+const HEAD = 1, BODY = 2, END = 3, STOP = 4, PIECE = 16 * 1024 - 5;
 
 class Line {
   /** [box]: { hosts, port, print } at home, { relay, print } from anywhere else. A line that is open, or an error within [seconds], or when [signal] ends it. */
@@ -24,15 +24,22 @@ class Line {
   #dc = this.#pc.createDataChannel('kashi');
   #asks = new Map();
   #last = 0;
+  /** How much of it waits at the door: what is asked next stands behind that, and from afar the door is narrow. */
+  #ahead = 256 * 1024;
+  #sent = 0;
+  #heard = 0;
   #over = false;
   #no;
   #open = new Promise((yes, no) => { this.#no = no; this.#dc.onopen = yes; });
   /** Set by who wants to know. */
   onclose = null;
+  get queued() { return this.#dc.bufferedAmount; }
+  /** What has left this phone and what came, in bytes: a line on which that grows is alive, however slow it is. */
+  get moved() { return this.#sent - this.queued + this.#heard; }
   get up() { return !this.#over && this.#dc.readyState === 'open'; }
 
   async #dial({ hosts, port, print, relay }) {
-    this.#dc.binaryType = 'arraybuffer';
+    this.#dc.binaryType = 'arraybuffer'; if (relay) this.#ahead = 64 * 1024;
     this.#dc.onclose = () => this.close();
     this.#dc.onmessage = (e) => this.#hear(e.data);
     this.#pc.onconnectionstatechange = () => {
@@ -80,11 +87,11 @@ class Line {
   #send(kind, id, bytes = new Uint8Array(0)) {
     const m = new Uint8Array(5 + bytes.length);
     m[0] = kind; new DataView(m.buffer).setUint32(1, id); m.set(bytes, 5);
-    this.#dc.send(m);
+    this.#dc.send(m); this.#sent += m.length;
   }
 
   #hear(data) {
-    const kind = new Uint8Array(data, 0, 1)[0], id = new DataView(data).getUint32(1), rest = data.slice(5), a = this.#asks.get(id);
+    const kind = new Uint8Array(data, 0, 1)[0], id = new DataView(data).getUint32(1), rest = data.slice(5), a = this.#asks.get(id); this.#heard += data.byteLength;
     if (!a) return;
     if (kind === HEAD) a.head = JSON.parse(new TextDecoder().decode(rest));
     else if (kind === BODY) a.parts.push(rest);
@@ -96,8 +103,8 @@ class Line {
   }
 
   async #room() {
-    while (this.#dc.bufferedAmount > AHEAD) {
-      this.#dc.bufferedAmountLowThreshold = AHEAD / 2;
+    while (this.#dc.bufferedAmount > this.#ahead) {
+      this.#dc.bufferedAmountLowThreshold = this.#ahead / 2;
       await Promise.race([new Promise((r) => this.#dc.addEventListener('bufferedamountlow', r, { once: true })), new Promise((r) => setTimeout(r, 1000))]);
       if (!this.up) throw new Error('the line closed');
     }

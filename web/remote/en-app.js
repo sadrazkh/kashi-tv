@@ -18,6 +18,7 @@
     '، ': ', ',
     '{}، {}': '{}, {}',
     ' و ': ' and ',
+    'زبان که عوض شود، این صفحه از نو باز می‌شود و چیزی که هنوز نرفته یا ذخیره نشده از دست می‌رود. عوض شود؟': 'In another language this page opens anew, and what has not been sent or saved yet is lost. Change it?',
     'زبان تلویزیون عوض شد': 'The TV’s language is changed',
 
     // the remote

@@ -42,6 +42,11 @@ way.bell = new class {
     this.#busy = true;
     try { await ask('care/push', { endpoint: '' }, 12); way.given(print); await this.#rest(); } finally { this.#busy = false; }
   }
+  /** What stood on this phone about [what] of the open TV is done with. */
+  async over(what) {
+    const tag = `kashi-${way.box?.print.slice(0, 8)}-${what}`, here = await navigator.serviceWorker?.getRegistration().catch(() => null);
+    for (const n of await here?.getNotifications?.({ tag }).catch(() => []) || []) n.close();
+  }
   /** [b] was taken off this phone: its box is told, if it can be reached. */
   leaves(b) {
     if (!b.bell) return;

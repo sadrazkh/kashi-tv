@@ -24,7 +24,7 @@ $('callYes').onclick = async () => {
   const c = state?.call; if (!c || answers) return;
   const asked = token; answers = true; $('callYes').disabled = true;
   // who was first is said by the box itself, and then there is nothing left to answer
-  await tell('call/answer', { id: c.id }, tr`روی تلویزیون آمد که الان زنگ می‌زنی`, 20);
+  if (await tell('call/answer', { id: c.id }, tr`روی تلویزیون آمد که الان زنگ می‌زنی`, 20) && asked === token) way.bell?.over('call');
   answers = false; $('callYes').disabled = false; if (asked === token) await refresh();
 };
 $('callLater').onclick = () => { aside = state?.call?.id || ''; sawCall(); };
@@ -48,8 +48,16 @@ ICONS.ring = '<path d="M6.500 3.500l3 1 1.500 4-2.200 1.800a12 12 0 0 0 5 5l1.80
 
 /** A sentence for the TV that stays until it is seen, as a recorded one does. True: it is there. */
 async function writeTo(text) {
-  if (!await tell('voice/new', { kind: 'text', text }, tr`فرستاده شد و تا «دیدم» را نزند، می‌ماند`, 20)) return false;
-  askMail(); return true;
+  const asked = token, again = wrote?.token === asked && wrote.text === text ? wrote : null;
+  try {
+    // the answer that was lost may have been a yes, and nobody is to read the same twice: by the box's own clock, was one written since?
+    const r = again && await ask('voice', null, 20), there = r?.messages.some((m) => m.kind === 'text' && m.text === text && r.now - m.at <= Date.now() - again.at + 2000);
+    if (asked !== token) return false;
+    if (!there) { wrote = again || { token: asked, text, at: Date.now() }; await ask('voice/new', { kind: 'text', text }, 20); }
+    wrote = null; toast(tr`فرستاده شد و تا «دیدم» را نزند، می‌ماند`); askMail(); return true;
+  } catch (e) { if (e instanceof Refused) wrote = null; toast(why(e)); return false; }
 }
+/** { token, text, at }: a sentence that went and was not answered. */
+let wrote = null;
 /** The app goes over to another box. */
 function otherCalls() { aside = heardOf = drawnCalls = ''; answers = false; $('calling').hidden = true; $('callYes').disabled = false; $('sayTell').checked = false; $('careCallList').replaceChildren(); }
