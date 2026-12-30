@@ -3,6 +3,7 @@ package ir.kashi.tv
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.media.AudioManager
 import android.os.PowerManager
 import android.os.SystemClock
@@ -29,10 +30,19 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     }
     val pictures = Pictures(File(ctx.cacheDir, "pictures"))
     val player = Player(ctx)
+    val archive = Archive(File(ctx.filesDir, "archive.json"), File(ctx.cacheDir, "posters"), object : Archive.Kept {
+        private val own by lazy { ctx.getSharedPreferences("archive", Context.MODE_PRIVATE) }
+        override fun get(name: String): String? = own.getString(name, null)
+        override fun put(name: String, value: String?) = own.edit().putString(name, value).apply()
+    }, ArchiveWeb) { from, to ->
+        // as tall as it is ever shown, on the TV and on a phone
+        Pictures.small(from, 540)?.let { b -> if (b.height > 540) Bitmap.createScaledBitmap(b, maxOf(1, b.width * 540 / b.height), 540, true) else b }?.let { b -> to.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) } } == true
+    }
 
     /**
      * The films' screen: at [place], in the folder [path]; an empty place: Kashi's own films. [item]: the one that is
      * looked at closer, and [sure]: whether it is to go is being asked. [from]: the one to go on from.
+     * In the archive (Archive.PLACE) [path] is the film or series that is looked at, and [item] the group that was chosen.
      */
     data class At(val place: String = "", val path: String = "", val item: String = "", val sure: Boolean = false, val from: String = "")
     /** Null: it is not on the TV. */
@@ -51,6 +61,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
             picture.value != null -> picture.value = null
             at == null -> return false
             at.sure -> screen.value = at.copy(sure = false)
+            at.place == Archive.PLACE && at.path.isNotEmpty() -> screen.value = at.copy(path = "", from = at.path)
             at.item.isNotEmpty() -> screen.value = at.copy(item = "", from = at.item)
             at.path.isNotEmpty() -> screen.value = At(at.place, at.path.substringBeforeLast('/', ""), from = at.path)
             else -> screen.value = null
@@ -81,7 +92,13 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
 
     // ---- for the phones
 
-    override fun brief(): JSONObject = JSONObject().put("n", films.changed.value * 31 + places.now.value.hashCode()).put("playing", player.json ?: JSONObject.NULL)
+    override fun brief(): JSONObject = JSONObject().put("n", films.changed.value * 31 + places.now.value.hashCode()).put("playing", player.json ?: JSONObject.NULL).put("archive", archive.brief() ?: JSONObject.NULL)
+
+    override fun archive(from: Int, q: String, group: String): JSONObject = archive.json(from, q, group)
+    override fun archived(id: String): JSONObject? = archive.json(id)
+    override fun poster(id: String): ByteArray? = archive.poster(id)?.readBytes()
+    override fun archiveAt(url: String): JSONObject = archive.address(url)
+    override fun archiveAgain(): JSONObject = archive.look()
 
     override fun all(): JSONObject = JSONObject().put("may", places.may()).put("films", films.json()).put("playing", player.json ?: JSONObject.NULL)
         .put("places", JSONArray(places.now.value.map { p ->
@@ -153,6 +170,10 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     /** On the TV, from a phone or from the TV itself. */
     override fun play(id: String, place: String, path: String, url: String, start: Boolean): String? {
         val now = when {
+            Archive.has(id) -> {
+                val (item, part) = archive.plays(id) ?: return GONE
+                Player.Show(part.id, item.titleOf(part), null, part.url, archive.subs(part, File(ctx.cacheDir, "archive-subs")), part.type) { at, length, on -> archive.reached(part.id, at, length, on) } to archive.at(part.id)
+            }
             id.isNotEmpty() -> {
                 val f = films.find(id) ?: return GONE
                 if (f.arrived == 0L) return tx("هنوز کامل نرسیده", "It hasn’t fully arrived yet")
@@ -184,10 +205,17 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
         return null
     }
 
+    /** The films' screen; the archive as long as it has an address, else Kashi's own films. */
+    fun showArchive(): String? = showFilms(if (archive.set) At(Archive.PLACE) else At())
     fun showFilms(at: At = At()): String? = show { player.close(); picture.value = null; screen.value = at }
 
-    /** The one after the one on the screen, when it is of a folder. */
-    fun next(): File? = player.show.value?.takeIf { it.id.isEmpty() }?.file?.let(Folder::next)
+    /** What comes after the one on the screen, and how it is put on. */
+    class Next(val title: String, val play: () -> String?)
+    /** The one after it in its folder, or in its series of the archive. */
+    fun next(): Next? = player.show.value?.let { s ->
+        if (Archive.has(s.id)) archive.after(s.id)?.let { (item, part) -> Next(if (item.seasons.size > 1) archive.partOf(item, part) else part.title) { play(part.id, "", "", "", start = false) } }
+        else s.file?.takeIf { s.id.isEmpty() }?.let(Folder::next)?.let { f -> Next(Names.title(f.name)) { playFile(f) } }
+    }
     fun playFile(f: File): String? {
         val p = places.now.value.filter { f.path.startsWith(it.root.canonicalPath + "/") }.maxByOrNull { it.root.path.length } ?: return Folder.GONE.toString()
         return play("", p.id, Folder.pathOf(p.root, f), "", start = false)
@@ -236,12 +264,13 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
         val new = changed.filter { !it.box }
         val there = places.now.value.map { it.root.canonicalPath } + places.now.value.map { it.root.path }
         player.show.value?.file?.let { f -> if (f.path.startsWith("/storage/") && there.none { f.path.startsWith("$it/") }) Kashi.onMain { player.close() } }
-        screen.value?.let { if (it.place.isNotEmpty() && places.find(it.place) == null) screen.value = At() }
+        screen.value?.let { if (it.place.isNotEmpty() && it.place != Archive.PLACE && places.find(it.place) == null) screen.value = At() }
         // one that was in all the while is no news, and after a power cut Android finds it a moment late; and nobody's film is broken into for it
         if (!first && SystemClock.elapsedRealtime() > 180_000 && new.isNotEmpty() && player.show.value == null && !ctx.getSystemService(AudioManager::class.java).isMusicActive && ctx.getSystemService(PowerManager::class.java).isInteractive && Kashi.message.value == null)
             showFilms(At(new.last().id))?.let { Log.i(TAG, "plugged in: $it") }
         first = false
         for (f in films.sweep(player.show.value?.id)) Log.i(TAG, "its time had come: ${f.id}")
+        archive.due()
     }
 
     /** Brings films from links, for as long as there are some; then how long to wait. */
