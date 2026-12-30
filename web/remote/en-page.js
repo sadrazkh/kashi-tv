@@ -344,6 +344,8 @@ Object.assign(EN, {
   'کلید رله': 'Relay key',
   'وصل کن': 'Connect',
   'قطع کردن رله': 'Disconnect the relay',
+  'امتحانش کن': 'Try it',
+  'از بیرون خانه هم کار کند': 'Make it work from outside too',
   'لینک یک‌ضربه‌ای': 'One-tap link',
   'برای کسی بفرست. با زدن یک دکمه، همین کار روی تلویزیون انجام می‌شود و نه چیز دیگر.': 'Send it to somebody. One tap on its button does just this on the TV, and nothing else.',
   'چه کاری؟': 'What should it do?',

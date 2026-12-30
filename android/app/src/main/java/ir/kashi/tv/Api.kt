@@ -275,7 +275,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
     private val sealed = Sealed()
     /** One that came by the relay locked, and goes back so. [far]: what is known of where it came from. */
     fun sealed(body: ByteArray, far: Map<String, String>): Reply {
-        val a = sealed.open(body, pairing.hashes()) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        val a = sealed.open(body, pairing.hashes() + links.hashes()) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
         val r = if (!sealed.fresh(a)) Reply(425, "application/json", "{}".toByteArray())
             else try { handle(a.method, a.path, a.query + far, null, a.body, pairing.byHash(a.hash)) } catch (e: Exception) { error(500, tx("نشد", "That didn’t work")) }
         return Reply(200, "application/octet-stream", sealed.close(a, r))

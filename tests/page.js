@@ -672,7 +672,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
 
   // ---- the relay
   await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}` }); await I.press('#awayForm button');
-  check('an address alone is asked for its key', await toast('کلید رله') && await I.js(`!document.getElementById('awayKeyRow').hidden && !state.away.url`));
+  check('an address alone is asked for its key, where the relay wants one', await toast('این رله کلید می‌خواهد') && await I.js(`!document.getElementById('awayKeyRow').hidden && !state.away.url`));
   await I.fill({ awayKey: 'not-the-key-at-all' }); await I.press('#awayForm button');
   check('a wrong relay key is said', await toast('کلید رله درست نیست'));
   await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}#${KEY}`, awayKey: '' }); await I.press('#awayForm button');
@@ -702,9 +702,10 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
 
   // ---- a one-tap link, made there and tapped on a phone that was never paired
   await O.js(`navigator.share = (o) => { window.shared = o.url; return Promise.resolve(); }`);
-  await O.fill({ makeValue: 'https://www.youtube.com/watch?v=abc', makeLabel: 'دیدن سریال', makeFor: '1,once' }); await O.press('#makeForm button');
-  const link = await O.sees('window.shared');
-  check('a link is made', /\/b\/[0-9a-f]{32}\/l#[0-9a-f]{32}$/.test(link), link);
+  const make = async () => { await O.js('window.shared = null'); await O.fill({ makeValue: 'https://www.youtube.com/watch?v=abc', makeLabel: 'دیدن سریال', makeFor: '1,once' }); await O.press('#makeForm button'); return O.sees('window.shared'); };
+  const locked = await make(); check('a link leads to the app\'s own site, from where it goes locked (tests/app.js)', new RegExp(`^${SITE}l\\.html#5ea1[0-9a-f]{28}-${encodeURIComponent(at2)}$`).test(locked), locked);
+  await set({ noSeals: true }); const link = await make(); await set({ noSeals: false });
+  check('that of a TV from before leads to its relay\'s page', /\/b\/[0-9a-f]{32}\/l#[0-9a-f]{32}$/.test(link), link);
   await O.js(`go('phonesPage'); document.getElementById('linkMaker').scrollIntoView()`); await O.shot('phone-links.png');
   await post('/api/key', { key: 'home' }, token); await post('/api/vpn', { on: false }, token);
   const phoneOf = (language) => `localStorage.clear(); Object.defineProperty(navigator, 'language', { get: () => '${language}' })`;

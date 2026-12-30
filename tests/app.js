@@ -84,7 +84,7 @@ function serve() {
   B.other = { pem: path.join(dir, 'other.pem'), print: 'ef'.repeat(32) }; if (link) { const { pem, print } = B; await B.as(B.other); B.other.print = B.print; await B.as({ pem, print }); }
   fs.writeFileSync(path.join(dir, 'none.js'), ''); site(path.join(dir, 'site'), jsqr || path.join(dir, 'none.js'), '0.8.2');
   if (!link) fs.writeFileSync(path.join(dir, 'site', 'line.js'), STANDIN());
-  const f = path.join(dir, 'site', 'index.html'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", link ? `connect-src 'self' http://${home}:${RELAY}` : 'connect-src *'));
+  for (const f of ['index.html', 'l.html'].map((x) => path.join(dir, 'site', x))) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace("connect-src 'self' https:", link ? `connect-src 'self' http://${home}:${RELAY}` : 'connect-src *'));
   serve();
   chrome = await browser(DEBUG, shots, '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + films);
   const phone = (name, hash = '', before = '') => chrome.page(390, 844, 2, true, app(name) + hash, lines() + before);
@@ -285,12 +285,25 @@ function serve() {
     await P.js(`go('home'); window.elsewhere = false; dispatchEvent(new Event('online'))`);
     check('back home it takes the way at home, and no request is lost', await P.sees(`!way.away && way.line?.up && !way.line.far && misses === 0`, 20));
   }
+  // ---- «امتحانش کن»: whether it will work from another city, asked before anybody travels
+  const tries = async (p, end) => { await p.js(`$('awayTrial').replaceChildren(); $('awayTry').onclick(); 1`); const good = await p.sees(`!$('awayTry').disabled && [...$('awayTrial').children].at(-1)?.textContent.includes('${end}') && $('awayTrial').children.length`, 20); return [good, await p.js(`[...$('awayTrial').children].map((l) => l.className + ' ' + l.textContent).join(' / ')`)]; };
+  await P.js(`go('phonesPage')`); let [ran, told] = await tries(P, 'وای‌فای گوشی را خاموش کن'); await P.js(`$('awayTry').scrollIntoView()`); await P.shot('app-try.png');
+  check('at home the way from afar is tried, step by step, and it says how to try it in earnest', ran === (link ? 3 : 2) && !told.includes('bad') && /جواب داد، در [۰-۹٬]+ هزارم/.test(told) && (!link || told.includes('راه مستقیم هم باز شد')) && !(await P.js('way.away')), told); await P.js(`go('home')`);
   await A.stop();
   check('away from home it goes by the relay', await P.sees(`way.away && document.getElementById('lost').hidden && misses === 0`, 25));
   const passed = async () => { const { locked, unlocked } = await A.tv(); return [locked > 0, unlocked].join(); };
   await P.js(`go('phonesPage')`); check('locked, and that is said', await P.sees(`$('awayText').textContent === FAR.sealed`, 12) && await passed() === 'true,0', await passed() + ' ' + await P.js(`$('awayText').textContent`));
   await P.js(`go('films')`); check('by the relay alone a film can only be fetched by a link', await P.sees(`$('filmFromPhone').hidden && !$('sendNot').hidden && !$('filmByLink').hidden && document.querySelectorAll('#filmList li').length > 3`, 12)); await P.js(`go('home')`);
   await P.js(`press('volup')`); const before = (await A.tv()).volume; await P.js(`press('volup')`); check('and its keys work there', await until(async () => (await A.tv()).volume > before));
+
+  await P.js(`go('phonesPage')`); [ran, told] = await tries(P, 'از همین‌جا که هستی'); check('tried from there, it says what works and what does not', ran === 3 && /^good .* \/ bad راه مستقیم .* \/ good /.test(told), told);
+
+  // ---- a one-tap link: this site's own page, with nothing for the relay to read
+  const { code: lone } = await P.js(`ask('links', { label: 'سلام از لندن', steps: [{ kind: 'message', value: 'سلام' }], days: 1, once: true })`), tap = await P.js(`quick('${lone}')`); await P.js(`go('home')`);
+  const Tap = await chrome.page(390, 844, 2, true, tap.replace('//localhost', '//tap.localhost'), `Object.defineProperty(navigator, 'language', { get: () => 'fa-IR' });`);
+  check('a one-tap link opens on a phone that never saw Kashi', tap === `${app()}l.html#${lone}-${encodeURIComponent(away)}` && await Tap.sees(`!document.getElementById('do').hidden && document.getElementById('do').textContent === 'سلام از لندن'`, 12) && !(await A.tv()).message, tap + ' ' + await Tap.js(`document.body.innerText`)); await Tap.shot('app-one-tap.png');
+  await Tap.press('#do'); check('and does its one thing, locked', await until(async () => (await A.tv()).message) && await Tap.sees(`document.getElementById('said').textContent.includes('انجام شد')`) && await passed() === 'true,0', await passed()); await Tap.close();
+  const Tap2 = await chrome.page(390, 844, 2, true, tap, `Object.defineProperty(navigator, 'language', { get: () => 'fa-IR' });`); check('where the app is kept on the phone it is this page too, and says that the link is over', await Tap2.sees(`document.getElementById('said')?.textContent === 'این لینک دیگر کار نمی‌کند'`, 12), await Tap2.js(`document.body.innerText.slice(0, 200)`)); await Tap2.close();
 
   // ---- an invitation, for a phone that never saw the TV
   const { code } = await P.js(`ask('invite', {})`), invited = `#i=${code}-${home}-${A.print}-${encodeURIComponent(away)}`;

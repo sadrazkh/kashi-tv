@@ -56,6 +56,13 @@ test('what a relay says by itself is no word of the TV', async (t) => {
   for (const n of [401, 413, 429, 502, 503, 504]) { says(n); const a = await ask(KEY); assert.deepEqual([a.r.status, a.sealed, a.must], [n, false, true]); }
 });
 
+test('a one-tap link is a lock of its own, and says nothing to the relay', async (t) => {
+  const code = '5ea1' + 'c0'.repeat(14), w = between(t, { keys: [code] }), s = new Seal(), post = (c) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ c }) });
+  assert.ok((await s.fetch(RELAY, 'go?c=' + code + '&lang=en')).sealed); assert.deepEqual([w.done[0].p, w.done[0].q], ['/api/go', { c: code, lang: 'en' }]); assert.ok((await s.fetch(RELAY, 'go?lang=en', post(code))).sealed);
+  assert.ok(w.seen.every((x) => x.name === 'api/sealed' && !x.all.includes(code) && !x.all.includes(sha(code)))); assert.equal(w.done.length, 2);
+  const a = await s.fetch(RELAY, 'go', post(code.replace('c0', 'c1'))); assert.deepEqual([a.r.status, a.sealed, a.must], [401, false, true]);        // it is over
+});
+
 test('a box from before it is spoken to as before, one that has said it is not', async (t) => {
   let w = between(t, { keys: [OLD], old: true }); const s = new Seal(); let a = await s.fetch(RELAY, 'state', bearer(OLD)); assert.ok(!a.sealed && a.r.ok); await s.fetch(RELAY, 'state', bearer(OLD)); assert.deepEqual(w.seen.map((x) => x.name), ['api/sealed', 'api/state', 'api/state']);
   // a relay in other hands says that it is such a box

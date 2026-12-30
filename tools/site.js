@@ -5,7 +5,8 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), { version } = require('./version.js');
 const root = path.join(__dirname, '..'), remote = path.join(root, 'web', 'remote'), app = path.join(root, 'web', 'app');
 
-function site(out, jsqr, name = version()) {
+/** [shared]: a relay for everybody that whoever publishes this app keeps, for one tap instead of an address. */
+function site(out, jsqr, name = version(), shared = process.env.KASHI_RELAY || '') {
   fs.mkdirSync(out, { recursive: true });
   const own = (f) => fs.readFileSync(path.join(app, f), 'utf8');
   for (const f of fs.readdirSync(remote)) if (!/^(link\.|index\.html)/.test(f)) fs.copyFileSync(path.join(remote, f), path.join(out, f));
@@ -14,15 +15,20 @@ function site(out, jsqr, name = version()) {
   const terms = path.join(path.dirname(jsqr), '..', 'LICENSE'); if (fs.existsSync(terms)) fs.copyFileSync(terms, path.join(out, 'jsqr-license.txt'));
 
   const tag = name.replace(/[^\w.@/+-]/g, '');
+  const RULE = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https:">\n`;
+  if (shared && !/^https:\/\/[\w.-]+(:\d+)?$/.test(shared)) throw new Error('KASHI_RELAY is no address: ' + shared);
   let html = fs.readFileSync(path.join(remote, 'index.html'), 'utf8');
   const put = (before, what) => { if (html.split(before).length !== 2) throw new Error('index.html has no single ' + before); html = html.replace(before, () => what + before); };
-  put('<title>', `<meta name="version" content="${tag}">\n<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https:">\n`);
+  put('<title>', `<meta name="version" content="${tag}">\n${shared && `<meta name="relay" content="${shared}">\n`}${RULE}`);
   put('</head>', '<link rel="stylesheet" href="app.css">\n');
   put('<div id="app" hidden>', own('screens.html').replaceAll('VERSION', () => tag));
   put('    <div id="tiles"></div>', own('install.html'));
   put('<script src="app.js">', '<script src="line.js"></script>\n<script src="seal.js"></script>\n<script src="way.js"></script>\n');
-  put('</body>', '<script src="bell.js"></script>\n<script src="shell.js"></script>\n');
+  put('</body>', '<script src="bell.js"></script>\n<script src="trial.js"></script>\n<script src="shell.js"></script>\n');
   fs.writeFileSync(path.join(out, 'index.html'), html);
+  // a one-tap link's page, for who may never have seen Kashi
+  html = fs.readFileSync(path.join(remote, 'link.html'), 'utf8'); put('<title>', RULE); put('<!-- link.js first', '<script src="seal.js"></script>\n');
+  fs.writeFileSync(path.join(out, 'l.html'), html); fs.copyFileSync(path.join(remote, 'link.js'), path.join(out, 'link.js'));
 
   const files = fs.readdirSync(out).filter((f) => f !== 'sw.js' && f !== 'index.html').sort();
   const all = crypto.createHash('sha256'); for (const f of [...files, 'index.html']) all.update(f).update(fs.readFileSync(path.join(out, f)));

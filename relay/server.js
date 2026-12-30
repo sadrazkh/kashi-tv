@@ -2,9 +2,12 @@
 // Kashi's relay: the way to the TV box from another city. One file, no packages, Node 18 or newer.
 //
 //   RELAY_KEY   the word a box must know to use this relay (12 characters or more)
+//   RELAY_OPEN  1: a relay for everybody. Any box comes in without that word, nothing passes but what is locked between a phone and its
+//               TV, no page is served, and what passes in a day has an end, for each box and for all of them (EACH_GB, ALL_GB: 5 and 100)
 //   PORT        8080 when not set
 //   HOST        the address to listen on; every one when not set
-//   UDP_PORT    where phones and boxes meet for a line of their own; without it there is none, and all goes by https
+//   UDP_PORT    where phones and boxes meet for a line of their own. Without it (a host that has no UDP) they ask a public STUN server
+//               how they look from outside, are told of each other here, and where their modems let no such line through, all goes by https
 //   UDP_SHOWN   the same as they see it, where another port leads here (Docker)
 //
 // The box stands behind a home modem nobody can reach into, so it asks here for the phones' requests
@@ -41,6 +44,11 @@ function who(req) {
 const LINES = 1000, LINES_OF_A_BOX = 16, QUIET = 60000, COOKIE = 0x2112a442;
 /** A line's name: new for each, and known only to the phone, its box and this relay. */
 const LINE = /^kashi[0-9a-z]{27}$/;
+
+/** What a phone says of itself where no bridge sees it: how its modem shows it to the world. */
+const SEEN = /^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$/;
+/** For everybody: that many boxes, so many new ones from one address in SPAN, and what is still carried when a day's share is used up. */
+const BOXES = 2000, NEW = 20, SMALL = 64 << 10, GB = 1e9, DAY = 24 * 3600000;
 
 const LEAST = 60000, MOST = 24 * 3600000, WORDS = 20, WORD = 4096, WATCH_BODY = 256 << 10, TICK = 15000, REST = 60000;
 /** Where a browser's push may live. A box names the address, and this server is to knock nowhere else for it. */
@@ -86,6 +94,8 @@ function seenAs(m, from) {
  * from the one to the other: only of lines asked for over https a moment ago, and never to anybody else.
  */
 function createBridge() {
+  /** Whether this many bytes more may pass for this box. */
+  let may = () => true;
   const socket = dgram.createSocket('udp4'), lines = new Map(), ends = new Map();
   const at = (a) => a.address + ':' + a.port, to = (a, m) => socket.send(m, a.port, a.address, () => {});
   /** Who writes from [a] is on this side of this line from now on. */
@@ -107,7 +117,7 @@ function createBridge() {
       if (!l.phone || s.chosen) l.phone = from;
       const e = end(l, 'phone', from);
       l.asked.set(s.id, from); if (l.asked.size > 32) l.asked.delete(l.asked.keys().next().value);
-      if (!l.box) return;
+      if (!l.box || !may(l.of, m.length)) return;
       to(l.box, m);
       // and how it looks from outside, for the box to write to: then its own modem lets this phone in. The phone is not
       // told so by STUN: a browser throws away all else that comes from its STUN server's address, and the bridge is there
@@ -116,7 +126,7 @@ function createBridge() {
     }
     const joins = m.length < 64 && /^kashi-join (\w+)$/.exec(m.toString('latin1'));
     if (joins) { const l = lines.get(joins[1]); if (l) { l.seen = Date.now(); l.box = from; end(l, 'box', from); to(from, Buffer.from('kashi-here')); } return; }
-    const e = ends.get(at(from)); if (!e) return;
+    const e = ends.get(at(from)); if (!e || !may(e.l.of, m.length)) return;
     if (e.side === 'phone') { e.l.phone = from; if (e.l.box) to(e.l.box, m); return; }
     const phone = (s && e.l.asked.get(s.id)) || e.l.phone;
     if (phone) to(phone, m);
@@ -126,6 +136,7 @@ function createBridge() {
   socket.on('close', () => clearInterval(timer));
   return {
     socket,
+    limit(f) { may = f; },
     /** A line of this box is about to begin. False: too many. */
     expect(name, box) {
       if (lines.has(name)) return true;
@@ -139,13 +150,13 @@ function createBridge() {
 }
 
 /** [version]: as its download has it (tools/version.js). Only a box with the key is told. */
-function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer = ANSWER, bridge = null, shown = 0, least = LEAST, tick = TICK, rest = REST, push = post }) {
-  if (String(key || '').length < 12) throw new Error('RELAY_KEY must be 12 characters or more');
+function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, whole = all ? 100 * GB : Infinity, web, version = '', hold = HOLD, gone = GONE, answer = ANSWER, bridge = null, shown = 0, least = LEAST, tick = TICK, rest = REST, push = post }) {
+  if (!all && String(key || '').length < 12) throw new Error('RELAY_KEY must be 12 characters or more');
   const boxes = new Map();                  // id → { asks: [], poll: response | null, seen, watch: { after, words, next, going, told } | null }
   const open = new Map();                   // request id → { box, done }
   const guesses = new Map();                // whose → { n, till }: wrong keys and codes of the last minutes, the oldest first
 
-  const tired = (whose) => { const g = guesses.get(whose); return !!g && g.n >= GUESSES && g.till > Date.now(); };
+  const tired = (whose, most = GUESSES) => { const g = guesses.get(whose); return !!g && g.n >= most && g.till > Date.now(); };
   function wrong(whose) {
     if (!whose) return;
     for (const [k, g] of guesses) { if (g.till > Date.now()) break; guesses.delete(k); }
@@ -168,7 +179,22 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no); req.on('close', () => no(new Error('cut')));
   });
 
-  const boxOf = (id) => { if (!boxes.has(id)) boxes.set(id, { asks: [], poll: null, seen: 0, watch: null, held: new Map() }); return boxes.get(id); };
+  const boxOf = (id) => { if (!boxes.has(id)) boxes.set(id, { asks: [], poll: null, seen: 0, watch: null, held: new Map(), used: 0 }); return boxes.get(id); };
+  /** Is there room for one more, that nobody vouches for? One that has been away for an hour gives its place. */
+  function room(whose) {
+    if (tired(whose && 'new ' + whose, NEW)) return false;
+    if (boxes.size >= BOXES) { const old = [...boxes].filter(([, b]) => !b.poll && Date.now() - b.seen > 3600000).sort((x, y) => x[1].seen - y[1].seen)[0]; if (!old) return false; boxes.delete(old[0]); }
+    wrong(whose && 'new ' + whose); return true;
+  }
+  /** What has passed today, of each box and in all. Beyond its share a box keeps its keys and its words, and has no picture until tomorrow. */
+  let day = 0, used = 0;
+  function may(id, n, small = 0) {
+    const now = Math.floor(Date.now() / DAY), b = boxes.get(id);
+    if (now !== day) { day = now; used = 0; for (const x of boxes.values()) x.used = 0; }
+    if (!b || (n > small && (b.used + n > each || used + n > whole))) return false;
+    b.used += n; used += n; return true;
+  }
+  bridge?.limit(may);
   /** One request's part of what was sent for a box and it has not fetched yet. That takes no key: so it has an end, and nobody gets more than half of it. */
   function holds(b, from) {
     let mine = 0;
@@ -214,9 +240,10 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     const id = sha(secret).toString('hex').slice(0, 32), whose = who(req);
     // a box that has been here is let in whoever else guesses from its address: half a town may share one
     if (!boxes.has(id) && tired(whose)) return json(res, 429, { error: 'wait' });
-    if (!crypto.timingSafeEqual(sha(given), sha(key)) || !/^[0-9a-f]{64}$/.test(secret)) { wrong(whose); return json(res, 401, { error: 'key' }); }
+    if ((!all && !crypto.timingSafeEqual(sha(given), sha(key))) || !/^[0-9a-f]{64}$/.test(secret)) { wrong(whose); return json(res, 401, { error: 'key' }); }
+    if (all && what !== 'hello' && !boxes.has(id) && !room(whose)) return json(res, 503, { error: 'full' });
     const raw = req.headers['x-ask'], sent = await read(req, what === 'watch' ? WATCH_BODY : BOX_BODY), body = raw ? {} : JSON.parse(sent.toString('utf8') || '{}');
-    if (what === 'hello') return json(res, 200, { box: id, raw: true, watch: true, ...(version && { version }) });
+    if (what === 'hello') return json(res, 200, { box: id, raw: true, watch: true, ...(!bridge && { udp: false }), ...(all && { open: true }), ...(version && { version }) });
     if (what === 'answer') {
       const w = open.get(raw || body.id);
       if (w?.box === id) { if (raw) w.done(Number(req.headers['x-status']), req.headers['content-type'], sent); else w.done(body.status, body.type, Buffer.from(body.body || '', 'base64')); }
@@ -241,6 +268,8 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
 
   async function fromPhone(req, res, id, name, url) {
     if (!name.startsWith('api/')) {
+      // whoever serves the page could serve another one: from here everybody's phone would have to trust it
+      if (all) return send(res, 404, 'text/plain', 'not found');
       const file = name === '' ? 'index.html' : name === 'l' ? 'link.html' : name;
       if (!/^[a-z0-9_-]+(\.[a-z0-9]+)+$/.test(file) || !fs.existsSync(path.join(web, file))) return send(res, 404, 'text/plain', 'not found');
       const ext = file.split('.').pop();
@@ -251,6 +280,7 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', { 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400' });
     if (req.method !== 'GET' && req.method !== 'POST') return json(res, 405, {});
     const tx = inTongue(url);
+    if (all && name !== 'api/line' && name !== 'api/sealed') return json(res, 404, { error: tx('این رله فقط چیزی را رد می‌کند که قفل باشد. باکس و برنامه‌ی گوشی را به‌روز کن.', 'This relay only passes on what is locked. Update the box and the phone app.') });
     const off = () => JSON.stringify({ error: tx('تلویزیون الان به اینترنت وصل نیست', 'The TV isn’t connected to the internet right now'), ...(boxes.get(id)?.seen && { since: Date.now() - boxes.get(id).seen }) });
     // these two are open to whoever has a code; no paired phone is ever stopped here
     const whose = /^api\/(pair|go)$/.test(name) && who(req), guess = whose && id + whose;
@@ -260,7 +290,8 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     const busy = () => { if (b.asks.length >= WAITING) throw Object.assign(new Error('busy'), { status: 503 }); };
     busy();
     const load = holds(b, who(req)); res.on('close', load.free);
-    const body = await read(req, PHONE_BODY, load.take);
+    const body = await read(req, PHONE_BODY, load.take), most = () => json(res, 429, { error: tx('سهم امروز این تلویزیون از رله تمام شد. دکمه‌ها کار می‌کنند، تصویر فردا برمی‌گردد.', 'This TV has used up its share of the relay for today. The buttons work, and the picture is back tomorrow.'), share: true });
+    if (!may(id, body.length, SMALL)) return most();
     busy();                                               // many may have begun at once
     const query = Object.fromEntries(url.searchParams);
     if (name === 'api/line') {
@@ -268,10 +299,10 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
       const from = who(req), calls = from && 'line ' + id + from;
       if (tired(calls)) return json(res, 429, {});
       wrong(calls);
-      const line = JSON.parse(body.toString('utf8') || '{}').line;
-      if (!bridge || !LINE.test(line)) return json(res, 404, {});
-      if (!bridge.expect(line, id)) return json(res, 503, {});
-      query.udp = String(shown || bridge.socket.address().port);
+      const { line, at } = JSON.parse(body.toString('utf8') || '{}'), told = !bridge && Array.isArray(at) && at.length > 0 && at.length <= 4 && at.every((a) => SEEN.test(a));
+      if ((!bridge && !told) || !LINE.test(line)) return json(res, 404, {});
+      if (bridge && !bridge.expect(line, id)) return json(res, 503, {});
+      if (bridge) query.udp = String(shown || bridge.socket.address().port);
     }
     const ask = crypto.randomBytes(12).toString('hex');
     const late = setTimeout(() => w.done(504, 'application/json', JSON.stringify({ error: tx('تلویزیون جواب نداد', 'The TV didn’t answer') })), answer);
@@ -281,6 +312,7 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     const w = { box: id, done: (status, type, out) => {
       forget();
       if (guess && (status === 403 || status === 404)) wrong(guess);
+      if (!may(id, out.length, SMALL)) { if (!res.writableEnded) most(); return; }
       if (!res.writableEnded) send(res, status >= 200 && status < 600 ? Math.floor(status) : 502, harmless(type), out);
     } };
     open.set(ask, w);
@@ -312,9 +344,10 @@ if (require.main === module) {
   const fail = (e) => { console.error(e.message); process.exit(1); };
   // the first process of a container is not ended by a signal it does not know
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit(0));
-  const udp = Number(process.env.UDP_PORT) || 0, bridge = udp ? createBridge() : null;
+  const udp = Number(process.env.UDP_PORT) || 0, bridge = udp ? createBridge() : null, open = process.env.RELAY_OPEN === '1';
+  const gb = (name) => (Number(process.env[name]) > 0 ? Number(process.env[name]) * GB : undefined);
   try {
-    createRelay({ key: process.env.RELAY_KEY, web, version, bridge, shown: Number(process.env.UDP_SHOWN) || udp }).on('error', fail).listen(port, process.env.HOST, () => console.log(`Kashi relay ${version} on port ${port}`));
+    createRelay({ key: process.env.RELAY_KEY, open, each: gb('EACH_GB'), whole: gb('ALL_GB'), web, version, bridge, shown: Number(process.env.UDP_SHOWN) || udp }).on('error', fail).listen(port, process.env.HOST, () => console.log(`Kashi relay ${version} on port ${port}${open ? ', for everybody' : ''}`));
     bridge?.socket.once('error', fail).bind(udp, () => { bridge.socket.off('error', fail); console.log(`and its lines on UDP ${udp}`); });
   } catch (e) { fail(e); }
 }

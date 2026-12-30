@@ -87,7 +87,8 @@ window.way = new class {
   saw(state) {
     const { here, all } = state.app || {}, [ip, print] = (here || '').split('-');
     const ips = [...new Set([ip, ...(all || [])])].filter((a) => /^(\d{1,3}\.){3}\d{1,3}$/.test(a));
-    this.#change(this.#print, { state, away: state.away?.url || '', seals: state.seals > 0 || this.box?.seals, ...(print === this.#print && ips.length && { ips }) });
+    const flat = state.away?.udp === false; if (flat && !this.box?.flat) this.#reachAt = 0;          // a line that could not open may now
+    this.#change(this.#print, { state, away: state.away?.url || '', flat, seals: state.seals > 0 || this.box?.seals, ...(print === this.#print && ips.length && { ips }) });
     // Safari's address is what an iPhone's icon will be made with
     const at = this.address(this.token);
     if (navigator.standalone === false && location.hash !== at) history.replaceState(history.state, '', location.pathname + at);
@@ -196,9 +197,9 @@ window.way = new class {
   /** The line from afar. */
   #reach() {
     if (this.#reaching) return this.#reaching;
-    const [{ away: relay, print }, next] = this.#as('far'), here = this.#here.signal;
+    const [{ away: relay, print, flat }, next] = this.#as('far'), here = this.#here.signal;
     this.#reachWait = Date.now() + 3500;
-    const mine = this.#reaching = Line.open({ relay, print }, 12, here)
+    const mine = this.#reaching = Line.open({ relay, print, flat }, 12, here)
       .then((l) => {
         if (here.aborted) { l.close(); throw new Error('another TV now'); }
         if (next) this.becomes();
@@ -207,6 +208,22 @@ window.way = new class {
       })
       .finally(() => { if (this.#reaching === mine) { this.#reaching = null; this.#reachAt = Date.now() + 30000; } });
     return mine;
+  }
+
+  /**
+   * Tries the way from another city from wherever this phone is, and leaves the way it goes by now alone: { ms, status, sealed } of a
+   * question by the relay itself, no ms: it was not reached; and { line }: 'straight', 'bridge', or '' where none opened. [told] hears each step.
+   */
+  async probe(told) {
+    const { away: relay, print, token, seals, flat } = this.box, out = {}, from = performance.now();
+    try {
+      const { r, sealed } = await this.#seal.fetch(relay, 'state', { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(15000) }, seals);
+      Object.assign(out, { ms: Math.round(performance.now() - from), status: r.status, sealed });
+    } catch { return out; }
+    if (out.status !== 200) return out;
+    told(out);
+    try { const l = await Line.open({ relay, print, flat }, 12); out.line = await l.how(); l.close(); } catch { out.line = ''; }
+    return out;
   }
 
   /** As fetch('api/' + path). */
@@ -255,7 +272,7 @@ window.way = new class {
       if (!sealed && r.status === 401 && path.split('?')[0] === 'pair') return new Response(JSON.stringify({ error: tr`این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.` }), { status: 403, headers: { 'Content-Type': 'application/json' } });
       if (must && r.status === 401) { this.unknown = true; throw new Error('not known there, says the relay'); }
       // what it says beside is not the TV's word either, so it is not shown as such
-      if (must && !sealed) return new Response(JSON.stringify({ error: r.status === 413 ? tr`این برای راه رله زیاد است. در خانه یا با اینترنت دیگری بفرست.` : r.status === 429 ? tr`رله می‌گوید کمی صبر کن.` : tr`تلویزیون جواب نمی‌دهد` }), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+      if (must && !sealed) return new Response(JSON.stringify({ error: r.status === 413 ? tr`این برای راه رله زیاد است. در خانه یا با اینترنت دیگری بفرست.` : r.status === 429 ? (await body.text().then(JSON.parse).catch(() => ({}))).share ? tr`سهم امروز این تلویزیون از رله تمام شد. دکمه‌ها کار می‌کنند؛ عکس و فیلم فردا دوباره می‌رود.` : tr`رله می‌گوید کمی صبر کن.` : tr`تلویزیون جواب نمی‌دهد` }), { status: r.status, headers: { 'Content-Type': 'application/json' } });
       return new Response(body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
     } finally { for (const s of ends) s?.removeEventListener('abort', stop); }
   }

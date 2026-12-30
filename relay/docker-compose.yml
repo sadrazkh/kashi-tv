@@ -1,5 +1,6 @@
 # The relay, and Caddy in front of it for https (its certificate comes and renews by itself).
-# start.sh writes .env with these two: DOMAIN, RELAY_KEY.
+# start.sh writes .env with these three: DOMAIN, RELAY_KEY, and RELAY_OPEN, 1 where any box may come in without the key. Beside them
+# may stand EACH_GB and ALL_GB: what one box and all of them may have in a day.
 x-log: &log
   driver: json-file
   options: { max-size: 1m, max-file: '2' }
@@ -11,6 +12,9 @@ services:
     read_only: true
     environment:
       RELAY_KEY: ${RELAY_KEY:?run start.sh first}
+      RELAY_OPEN: ${RELAY_OPEN:-}
+      EACH_GB: ${EACH_GB:-}
+      ALL_GB: ${ALL_GB:-}
       UDP_PORT: 8443
       UDP_SHOWN: 443
     ports: ["443:8443/udp"]

@@ -2,7 +2,7 @@
 // What goes by the relay itself is locked between phone and TV (Sealed.kt): the relay carries it, and can neither read nor change
 // it, nor bring it a second time. The phone's key never leaves the phone here; both know its hash, and all that is needed comes of that.
 window.Seal = class {
-  /** What a key or an invitation begins with that was made by a box which takes nothing else by this way: no relay can say otherwise. */
+  /** What a key, an invitation or a one-tap link's code begins with that was made by a box which takes nothing else by this way: no relay can say otherwise. */
   static MARK = '5ea1';
   /** What a relay may say for itself of a TV that takes it locked: no such key, too much, not now, and no way to it. */
   static OWN = [401, 413, 429, 502, 503, 504];
@@ -42,7 +42,9 @@ window.Seal = class {
    * this TV is known to take it so. A plain word is then believed only where it says that there is no way, or no such key.
    */
   async fetch(relay, path, { method = 'GET', headers = {}, body, signal } = {}, must = false) {
-    const token = String(headers.Authorization || '').replace(/^Bearer /, ''), code = !token && path.split('?')[0] === 'pair' ? JSON.parse(body).code : '';
+    const token = String(headers.Authorization || '').replace(/^Bearer /, ''), [what, asked] = path.split('?');
+    // who has no key yet locks with the code itself: an invitation, or that of a one-tap link
+    const code = token ? '' : what === 'pair' ? JSON.parse(body).code : what === 'go' ? (body ? JSON.parse(body).c : new URLSearchParams(asked).get('c')) : '';
     const secret = token || (/^[0-9a-f]{32}$/.test(code) ? code : ''), plain = async () => ({ r: await fetch(relay + 'api/' + path, { method, headers, body, signal }), sealed: false });
     must ||= secret.startsWith(Seal.MARK); if (secret && must && !crypto.subtle) throw new Error('no locks here');
     if (!secret || !crypto.subtle || (!must && this.#plain.get(relay) > Date.now())) return plain();
