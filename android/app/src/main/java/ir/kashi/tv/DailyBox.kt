@@ -36,10 +36,13 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
 
     override fun all(): JSONObject {
         val (day, minute) = parts.box.clock(); val ms = parts.clock.ms()
-        return JSONObject().put("now", ms).put("programs", list.json(day, minute, ms)).put("rest", JSONObject().put("after", after.value).put("photos", parts.photos.list().size)).put("again", again)
+        // the number before the list: a phone that comes between them is refused once too often, and overwrites nothing
+        return JSONObject().put("now", ms).put("n", list.edits).put("programs", list.json(day, minute, ms)).put("rest", JSONObject().put("after", after.value).put("photos", parts.photos.list().size)).put("again", again)
     }
 
-    override fun put(a: JSONArray?): Boolean = parts.box.clock().let { (day, minute) -> list.put(a, day, minute, parts.clock.ms()) }
+    override val edits: Long get() = list.edits
+
+    override fun put(a: JSONArray?, of: Long?): Boolean = parts.box.clock().let { (day, minute) -> list.put(a, day, minute, parts.clock.ms(), of) }
 
     override fun rest(after: Int): Boolean {
         if (after !in 0..60) return false
@@ -57,9 +60,9 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         val p = list.find(id) ?: return tx("این برنامه دیگر نیست", "This one is no longer there")
         val asks = Kashi.asks.value
         val why = open(p)
-        went(p, if (why == null) Daily.PLAYED else Daily.FAILED, why ?: "")
+        went(p, if (why == null) Daily.PLAYED else Daily.FAILED, why)
         if (why == null && asks != null) { gone(); Kashi.asks.compareAndSet(asks, null) }
-        return why
+        return why?.toString()
     }
 
     /** Called every few seconds. What the family says to the one before the TV goes before it. */
@@ -86,12 +89,12 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
                 return went(p, Daily.OFF)
             }
             // nobody has answered a message for all that time: it stays, and is there when the TV is on again
-            if (since >= 25 && HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null)) return parts.care.power(on = false).let { went(p, if (it == null) Daily.PLAYED else Daily.FAILED, it ?: "") }
+            if (since >= 25 && HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null)) return parts.care.power(on = false).let { went(p, if (it == null) Daily.PLAYED else Daily.FAILED, both(it)) }
         }
         val inTheWay = when {
-            !power.isInteractive -> Daily.ASLEEP to ""
-            HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null || parts.pairing.code.value != null || parts.wifi.hotspot.open.value) -> Daily.STAYED to ""
-            p.kind in Daily.ONLINE && !AndroidBox.hasNetwork(ctx) -> Daily.FAILED to tx("تلویزیون اینترنت نداشت.", "The TV had no internet.")
+            !power.isInteractive -> Daily.ASLEEP to null
+            HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null || parts.pairing.code.value != null || parts.wifi.hotspot.open.value) -> Daily.STAYED to null
+            p.kind in Daily.ONLINE && !AndroidBox.hasNetwork(ctx) -> Daily.FAILED to Words("تلویزیون اینترنت نداشت.", "The TV had no internet.")
             else -> null
         }
         if (inTheWay != null) return list.holds(p.id, inTheWay.first, inTheWay.second)
@@ -105,7 +108,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         asked = t; under = parts.cinema.player.show.value; Kashi.asks.value = a2
         val no = parts.box.toFront()
         failed = if (no == null) null else p.id to a2.plays
-        no?.let { Kashi.asks.compareAndSet(a2, null); list.holds(p.id, Daily.FAILED, it) }
+        no?.let { Kashi.asks.compareAndSet(a2, null); list.holds(p.id, Daily.FAILED, both(it)) }
     }
 
     /** Once after a start, over nothing but the tiles: what was on before it. After a short time without power it goes on by itself. */
@@ -153,11 +156,11 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         val opens = a.copy(step = Asking.Step.OPENS)
         if (a.step != Asking.Step.ASKS || !Kashi.asks.compareAndSet(a, opens)) return
         thread(name = "daily") {
-            val why = runCatching { open(a.p, waits = true) }.getOrElse { Log.w("Kashi", "daily", it); tx("باز نشد.", "It did not open.") }
-            went(a.p, if (why == null) Daily.PLAYED else Daily.FAILED, why ?: "")
+            val why = runCatching { open(a.p, waits = true) }.getOrElse { Log.w("Kashi", "daily", it); Words("باز نشد.", "It did not open.") }
+            went(a.p, if (why == null) Daily.PLAYED else Daily.FAILED, why)
             if (why == null) gone()
             if (why == null && byItself && a.p.kind != Daily.SLEEP) alone.began(SystemClock.elapsedRealtime(), volume())
-            Kashi.asks.compareAndSet(opens, if (why == null) null else a.copy(step = Asking.Step.FAILED, why = why))
+            Kashi.asks.compareAndSet(opens, if (why == null) null else a.copy(step = Asking.Step.FAILED, why = "$why"))
         }
     }
 
@@ -171,22 +174,21 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     /** The other app has the screen: until then the tiles would show for a moment. */
     private fun gone() { repeat(25) { if (HomeActivity.live == null || Kashi.slides.value || parts.cinema.player.show.value != null) return; Thread.sleep(200) } }
 
-    private fun went(p: Daily.Program, how: String, why: String = "") = if (p.id.isEmpty()) Unit else parts.box.clock().let { (day, minute) -> list.went(p.id, how, why, day, minute, parts.clock.ms()) }
+    private fun went(p: Daily.Program, how: String, why: Words? = null) = if (p.id.isEmpty()) Unit else parts.box.clock().let { (day, minute) -> list.went(p.id, how, why, day, minute, parts.clock.ms()) }
 
     /** A message or a reminder that came on the TV meanwhile is not covered: it goes on after «دیدم». Null: the way is free. */
-    private fun free(): String? {
-        for (i in 1..600) { if (HomeActivity.live == null || Kashi.message.value == null && Kashi.calling.value == null) break; if (i == 600) return tx("یک پیام روی تلویزیون بود.", "A message was on the TV."); Thread.sleep(1_000) }
-        return if (power.isInteractive) null else tx("تلویزیون خاموش شد.", "The TV was switched off.")
+    private fun free(): Words? {
+        for (i in 1..600) { if (HomeActivity.live == null || Kashi.message.value == null && Kashi.calling.value == null) break; if (i == 600) return Words("یک پیام روی تلویزیون بود.", "A message was on the TV."); Thread.sleep(1_000) }
+        return if (power.isInteractive) null else Words("تلویزیون خاموش شد.", "The TV was switched off.")
     }
 
     /** Up to a minute, and longer where it [waits] for a message to be seen. Null: it is on. */
-    private fun open(p: Daily.Program, waits: Boolean = false): String? {
+    private fun open(p: Daily.Program, waits: Boolean = false): Words? {
         // where the family wants it, the VPN is there first: a moment after a start it is still on its way
         if (p.kind in Daily.ONLINE && parts.vpnWanted) parts.box.vpnUp(15)
         if (waits) free()?.let { return it }
-        return when (p.kind) {
+        return if (p.kind == Daily.TUBE) newest(p.value, waits) else both(when (p.kind) {
             Daily.LIVE -> parts.box.live.play(p.value, "", "")
-            Daily.TUBE -> newest(p.value, waits)
             Daily.VIDEO -> parts.box.youtube.play(p.value)
             Daily.FILM -> parts.cinema.play(p.value, "", "", "", start = false)
             Daily.LINK -> parts.box.openLink(p.value)
@@ -194,13 +196,21 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
             Daily.APP -> parts.box.openApp(p.value)
             Daily.SLEEP -> parts.care.power(on = false)
             else -> parts.box.showPhotos()
-        }
+        })
     }
 
-    private fun newest(channel: String, waits: Boolean): String? {
+    /**
+     * What another part of Kashi says has come out in one language already, and to ask it in the other would open the thing once more.
+     * Of what YouTube says the twin is at hand; the rest stays as it was said.
+     */
+    private fun both(said: String?): Words? = said?.let { s -> TUBES.find { "$it" == s } ?: Words(s, s) }
+
+    private fun newest(channel: String, waits: Boolean): Words? {
         val o = parts.box.youtube.channel(channel)
         val video = o.optJSONArray("videos")?.optJSONObject(0)?.optString("id").orEmpty()
         if (waits) free()?.let { return it }
-        return if (video.isNotEmpty()) parts.box.youtube.play(video) else o.optString("error").ifEmpty { tx("این کانال هنوز ویدیویی ندارد.", "This channel has no video yet.") }
+        return if (video.isNotEmpty()) both(parts.box.youtube.play(video)) else both(o.optString("error").ifEmpty { null }) ?: Words("این کانال هنوز ویدیویی ندارد.", "This channel has no video yet.")
     }
+
+    private companion object { val TUBES = listOf(TubeTalk.NO_WAY, TubeTalk.ODD, TubeTalk.NO_CHANNEL, TubeTalk.NO_VIDEO) }
 }

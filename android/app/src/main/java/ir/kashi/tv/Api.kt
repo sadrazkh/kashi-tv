@@ -244,9 +244,11 @@ interface Voice {
 interface Programs {
     /** A number that changes with every change of any of them. */
     val n: Long
+    /** One that changes only when a phone changes the list, and not with what became of a programme; `all` tells it as n. */
+    val edits: Long
     fun all(): JSONObject
-    /** All of them; false, and nothing changes, when one is none. */
-    fun put(a: JSONArray?): Boolean
+    /** All of them; false, and nothing changes, when one is none, or when they were made of the list of other [edits] than those of now. */
+    fun put(a: JSONArray?, of: Long? = null): Boolean
     fun has(id: String): Boolean
     /** This moment, with no question. Up to a minute. */
     fun now(id: String): String?
@@ -484,7 +486,13 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/voice/again" -> unless(box.voice.again(me.id, o.optString("id")))
             "POST /api/voice/remove" -> unless(box.voice.remove(me.id, o.optString("id")))
             "GET /api/daily" -> json(box.daily.all())
-            "POST /api/daily" -> done(box.daily.put(o.optJSONArray("programs")), tx("هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر ${Daily.MAX} تا", "Each one needs a time, a name and something to play, and there can be at most ${Daily.MAX}"))
+            // [n]: of which list it was made; a phone from before v0.22 does not say
+            "POST /api/daily" -> {
+                val of = if (o.isNull("n")) null else o.optLong("n")
+                if (box.daily.put(o.optJSONArray("programs"), of)) ok()
+                else if (of != null && of != box.daily.edits) json(JSONObject().put("error", tx("یک گوشی دیگر همین حالا این فهرست را عوض کرد. دوباره بزن.", "Another phone has just changed this list. Try again.")).put("n", box.daily.edits).put("changed", true), 409)
+                else error(409, tx("هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر ${Daily.MAX} تا", "Each one needs a time, a name and something to play, and there can be at most ${Daily.MAX}"))
+            }
             "POST /api/daily/now" -> o.optString("id").let { if (box.daily.has(it)) unless(box.daily.now(it)) else error(404, tx("این برنامه دیگر نیست", "This one is no longer there")) }
             "POST /api/daily/rest" -> if (box.daily.rest(o.optInt("after", -1))) ok() else error(400, tx("درخواست خوانا نبود", "The request could not be read"))
             "POST /api/daily/again" -> { box.daily.again(o.optBoolean("on")); ok() }
