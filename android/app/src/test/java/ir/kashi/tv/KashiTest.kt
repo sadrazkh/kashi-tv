@@ -58,17 +58,6 @@ class PairingTest {
         val kept = p.invite(); assertTrue(p.remove(a.id, b)); assertNull(p.pair(kept, "a")); assertNull(pairing(saved).pair(kept, "a")); assertNotNull(p.pair(p.invite(), "d"))
     }
 
-    @Test fun anAppComesLockedOrFromHome() {
-        for (good in listOf("https://a.ir/a.apk", "HTTPS://a.ir/a.apk?x=1", "http://192.168.1.5/a.apk", "http://10.0.2.2:8795/a.apk", "http://172.16.0.9", "http://127.0.0.1:8/a")) assertTrue(good, Links.safe(good))
-        for (bad in listOf("http://a.ir/a.apk", "http://8.8.8.8/a.apk", "http://192.168.1.5.evil.ir/a.apk", "http://192.168.1.5@evil.ir/a.apk", "http://300.1.1.1/a.apk", "ftp://a.ir/a.apk", "file:///a.apk", "")) assertFalse(bad, Links.safe(bad))
-        assertEquals(400, post("/api/install", phone("صدرا"), "url" to "http://a.ir/a.apk")); assertEquals(200, post("/api/install", phone("صدرا"), "url" to "https://a.ir/a.apk"))
-    }
-
-    @Test fun aHundredThousandBracketsAreNoRequest() {
-        for (path in listOf("/api/pair", "/api/go", "/api/state")) assertEquals(400, api.handle("POST", path, emptyMap(), null, ByteArray(60_000) { '['.code.toByte() }).status)
-        assertTrue(api.knows(phone("صدرا"))); assertFalse(api.knows("x")); assertFalse(api.knows(null))
-    }
-
     @Test fun aPhoneIsRemovedByAnyOtherButNotByItself() {
         val p = pairing()
         fun phone(name: String): Pairing.Device { p.open(); return p.device(p.pair(p.code.value!!, name))!! }
@@ -585,6 +574,17 @@ class ApiTest {
             assertEquals(400, post("/api/theme", second, "theme" to bad))
         }
         assertEquals(1, active())
+    }
+
+    @Test fun anAppComesLockedOrFromHome() {
+        for (good in listOf("https://a.ir/a.apk", "HTTPS://a.ir/a.apk?x=1", "http://192.168.1.5/a.apk", "http://10.0.2.2:8795/a.apk", "http://172.16.0.9", "http://127.0.0.1:8/a")) assertTrue(good, Links.safe(good))
+        for (bad in listOf("http://a.ir/a.apk", "http://8.8.8.8/a.apk", "http://192.168.1.5.evil.ir/a.apk", "http://192.168.1.5@evil.ir/a.apk", "http://300.1.1.1/a.apk", "ftp://a.ir/a.apk", "file:///a.apk", "")) assertFalse(bad, Links.safe(bad))
+        assertEquals(400, post("/api/install", phone("صدرا"), "url" to "http://a.ir/a.apk")); assertEquals(200, post("/api/install", phone("صدرا"), "url" to "https://a.ir/a.apk"))
+    }
+
+    @Test fun aHundredThousandBracketsAreNoRequest() {
+        for (path in listOf("/api/pair", "/api/go", "/api/state")) assertEquals(400, api.handle("POST", path, emptyMap(), null, ByteArray(60_000) { '['.code.toByte() }).status)
+        assertTrue(api.knows(phone("صدرا"))); assertFalse(api.knows("x")); assertFalse(api.knows(null))
     }
 
     @Test fun theLettersAreAsLargeAsTheyWereChosen() {
