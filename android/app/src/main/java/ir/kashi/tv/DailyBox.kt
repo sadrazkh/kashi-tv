@@ -66,7 +66,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         val inTheWay = when {
             !power.isInteractive -> Daily.ASLEEP to ""
             HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null || parts.pairing.code.value != null || parts.wifi.hotspot.open.value) -> Daily.STAYED to ""
-            p.kind in Daily.ONLINE && !hasNetwork(ctx) -> Daily.FAILED to tx("تلویزیون اینترنت نداشت.", "The TV had no internet.")
+            p.kind in Daily.ONLINE && !AndroidBox.hasNetwork(ctx) -> Daily.FAILED to tx("تلویزیون اینترنت نداشت.", "The TV had no internet.")
             else -> null
         }
         if (inTheWay != null) return list.holds(p.id, inTheWay.first, inTheWay.second)
