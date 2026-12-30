@@ -78,6 +78,7 @@ interface Box {
     val backup: Backup
     val care: Care
     val voice: Voice
+    val daily: Programs
 }
 
 /** The films and files of the box (docs/api.md). An object with "error" in it says what is in the way, as a String does. */
@@ -235,6 +236,20 @@ interface Voice {
     fun remove(phone: String, id: String): String?
 }
 
+/** What comes on the TV by itself at its hour, and the photos while nobody does anything (docs/api.md). */
+interface Programs {
+    /** A number that changes with every change of any of them. */
+    val n: Long
+    fun all(): JSONObject
+    /** All of them; false, and nothing changes, when one is none. */
+    fun put(a: JSONArray?): Boolean
+    fun has(id: String): Boolean
+    /** This moment, with no question. Up to a minute. */
+    fun now(id: String): String?
+    /** Minutes; false: not those. */
+    fun rest(after: Int): Boolean
+}
+
 /**
  * The phones' requests (docs/api.md). Plain HTTP and JSON with nothing Android in it: the web server
  * brings them from the home network and Away from the relay, and the JVM tests reach it directly.
@@ -267,7 +282,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n)) }
+            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n).put("daily", box.daily.n)) }
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("آیکون پیدا نشد", "Icon not found"))
             "POST /api/key" -> {
@@ -442,6 +457,10 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             }
             "POST /api/voice/again" -> unless(box.voice.again(me.id, o.optString("id")))
             "POST /api/voice/remove" -> unless(box.voice.remove(me.id, o.optString("id")))
+            "GET /api/daily" -> json(box.daily.all())
+            "POST /api/daily" -> done(box.daily.put(o.optJSONArray("programs")), tx("هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر ${Daily.MAX} تا", "Each one needs a time, a name and something to play, and there can be at most ${Daily.MAX}"))
+            "POST /api/daily/now" -> o.optString("id").let { if (box.daily.has(it)) unless(box.daily.now(it)) else error(404, tx("این برنامه دیگر نیست", "This one is no longer there")) }
+            "POST /api/daily/rest" -> if (box.daily.rest(o.optInt("after", -1))) ok() else error(400, tx("درخواست خوانا نبود", "The request could not be read"))
             "GET /api/live/groups" -> unlessError(box.live.groups())
             "GET /api/live/channels" -> unlessError(box.live.channels(query["in"] ?: "", query["q"] ?: "", query["from"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0))
             "GET /api/live/logo" -> box.live.logo(query["id"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("لوگو ندارد", "It has no logo"))

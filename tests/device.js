@@ -189,6 +189,9 @@ const kashi = async () => { sh(`am start -n ${PKG}/.HomeActivity`); return until
 const cover = async (pkg) => { await kashi(); await ask('open', { pkg }); return until(() => top().startsWith(pkg), 10); };
 /** Whether this sentence is over the whole TV within these seconds. */
 const says = async (text, seconds) => { let read = ''; const there = await until(async () => top().startsWith(PKG) && (read = (await screen()).text).includes(text), seconds); if (!there) note(`not on the TV: ${text}; ${top()} read: ${read}`); return !!there; };
+/** The box's own hour, [m] minutes from now; and how the last turn of the programme of this name ended. */
+const hour = async (m = 0) => { const { clock } = await state(), t = Math.floor(clock.now / 60000 + clock.offset) + m; return [Math.floor(t / 60) % 24, t % 60].map((x) => String(x).padStart(2, '0')).join(':'); };
+const went = async (label) => ((await ask('daily')).programs || []).find((p) => p.label === label)?.went || {};
 /** A finger on the phone's picture, at the middle of what the TV has there. */
 async function touch(node) {
   const [w, h] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number), [x1, y1, x2, y2] = node.bounds.match(/\d+/g).map(Number);
@@ -616,6 +619,10 @@ const socks = (port) => net.createServer((c) => {
   } else note('no decoder here that may be stopped: ' + decoders.join());
   await ask('message', { text: 'شام حاضر است' }); const p5 = await until(async () => { const p = await playing(); return p?.paused && p; }, 8); check('it waits under a message', p5 && (await screen()).text.includes('شام'), JSON.stringify(await playing()));
   await ask('key', { key: 'ok' }); check('and goes on after it', await until(async () => { const p = await playing(); return p && !p.paused && p.at > p5?.at; }, 10), JSON.stringify(await playing()));
+  // something else has its hour meanwhile: it asks, and leaves the film to those who watch it
+  const d0 = await ask('daily', { programs: [{ time: await hour(), kind: 'app', value: app.pkg, label: 'سر ساعت' }] }); check('what has its hour asks over a film', d0.status === 200 && await says('سر ساعت', 30), JSON.stringify(d0)); shot('daily-film');
+  const under = await playing(); check('which waits meanwhile', under?.paused === true, JSON.stringify(under));
+  check('and without an answer the film goes on', await until(async () => { const p = await playing(); return p && !p.paused && p.at > under?.at; }, 40) && top().startsWith(PKG) && (await went('سر ساعت')).how === 'stayed', JSON.stringify([await playing(), await went('سر ساعت')])); await ask('daily', { programs: [] });
   await ask('key', { key: 'back' }); check('Back ends it', await until(async () => !(await playing()), 5)); const left = await film(sent1.id); check('and it knows where it was', left.at > 40000 && !left.seen && left.until === null, JSON.stringify(left));
   await ask('films/play', { id: sent1.id }); const p6 = await until(async () => { const p = await playing(); return p && !p.waiting && p; }, 15); check('it goes on from there', p6?.at > 30000, JSON.stringify(p6));
   await ask('player', { do: 'seek', to: 89000 }); const seen = await until(async () => { const f = await film(sent1.id); return f.seen && f; }, 20); check('watched to its end, it goes in half an hour', seen && seen.until > Date.now() + 20 * 60000 && seen.until < Date.now() + 40 * 60000, JSON.stringify(seen || await playing()));
@@ -1103,6 +1110,27 @@ db.commit()`, file, ...mine3]);
   const had = (await state()).tiles; await ask('tiles', { tiles: [{ kind: 'call', label: 'به من زنگ بزن', target: 'call', color: 3 }, ...had.slice(0, 4)] }); await ask('key', { key: 'home' }); await sleep(1500); shot('call-tile');
   await tap(/^به من زنگ بزن$/); check('the tile asks first', await says('بگویم به تو زنگ بزنند؟', 10) && (await state()).call === null); shot('call-asks'); await tap(/^نه$/); check('and no is no', await says('کنترل با گوشی', 10) && (await state()).call === null);
   await tap(/^به من زنگ بزن$/); await tap(/^بله، بگو$/); const c2 = await within(async () => (await state()).call, 20); check('yes is for everybody', c2 && c2.mine === false, JSON.stringify(c2)); await says('خبرم به گوشی‌ای نرسید', 20); await ask('key', { key: 'ok' }); await ask('call/answer', { id: c2?.id }); await says('الان زنگ می‌زند', 10); await ask('key', { key: 'ok' }); await ask('tiles', { tiles: had });
+
+  // ---- what comes on by itself at its hour
+  check('nothing does yet', Number.isInteger((await state()).daily) && (await ask('daily')).programs?.length === 0 && (await ask('daily')).rest?.after === 0, JSON.stringify(await ask('daily')));
+  await ask('photo', fs.readFileSync(path.join(__dirname, 'photo.jpg'))); await ask('key', { key: 'home' }); await says('کنترل با گوشی', 10);
+  const d1 = await ask('daily', { programs: [{ time: await hour(), kind: 'app', value: app.pkg, label: 'برنامه‌ی سر ساعت', days: [] }] });
+  check('at its hour it asks first', d1.status === 200 && await says('برنامه‌ی سر ساعت', 30), JSON.stringify(d1)); shot('daily-asks');
+  check('and where nobody answers it comes by itself', await until(() => top().startsWith(app.pkg), 40) && await until(async () => (await went('برنامه‌ی سر ساعت')).how === 'played', 10), top() + JSON.stringify(await went('برنامه‌ی سر ساعت')));
+  await ask('daily', { programs: [{ time: await hour(), kind: 'photos', label: 'عکس‌های خانواده' }] }); check('over an app it asks, too', await says('عکس‌های خانواده', 30)); await tap(/^نه$/);
+  check('and no leads back to that app', await until(() => top().startsWith(app.pkg), 10) && (await went('عکس‌های خانواده')).how === 'no', top() + JSON.stringify(await went('عکس‌های خانواده')));
+  const d2 = (await ask('daily')).programs[0], d3 = await ask('daily/now', { id: d2.id }, BOX, token, 60); check('a phone brings it this moment, unasked', d3.status === 200 && await until(() => top().startsWith(PKG), 10) && (await went(d2.label)).how === 'played', top() + JSON.stringify(d3)); await ask('key', { key: 'home' });
+  // Android's own pictures lie over everything, and make way for it
+  const dreams = () => /mWakefulness=Dreaming/.test(sh('dumpsys power | grep mWakefulness=')); quiet(() => sh('am start -n com.android.systemui/.Somnambulator'));
+  if (await until(dreams, 10)) {
+    await sleep(3000); await ask('daily', { programs: [{ time: await hour(), kind: 'app', value: app.pkg, label: 'وقت برنامه' }] });
+    check('it comes over the screensaver', await says('وقت برنامه', 40) && !dreams(), sh('dumpsys power | grep mWakefulness=')); await tap(/^نه$/); await says('کنترل با گوشی', 10);
+  } else note('no screensaver here: ' + quiet(() => sh('dumpsys power | grep mWakefulness=')).trim());
+  await ask('daily', { programs: [] });
+  // the photos with a large clock, once nobody has touched anything for a while
+  check('only for so many minutes', (await ask('daily/rest', { after: 61 })).status === 400 && (await ask('daily/rest', { after: 1 })).status === 200 && (await ask('daily')).rest.after === 1); await ask('key', { key: 'home' });
+  check('left alone, the TV shows the photos', await until(async () => { const t = (await screen()).text; return top().startsWith(PKG) && !t.includes('کنترل با گوشی') && /[۰-۹]{2}:[۰-۹]{2}/.test(t); }, 100), (await screen()).text); await sleep(1500); shot('rest');
+  await ask('key', { key: 'ok' }); check('and any key brings the tiles back, and opens none', await says('کنترل با گوشی', 10), top()); await ask('daily/rest', { after: 0 });
 
   // nobody is there to see this one, and the box is started anew below
   const v6 = await speak('voice.webm', 'sound', 6); check('one is left unseen', await becomes(v6, 'there'));

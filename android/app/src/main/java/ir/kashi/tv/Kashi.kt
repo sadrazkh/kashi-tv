@@ -35,6 +35,10 @@ object Kashi {
     val message = MutableStateFlow<Message?>(null)
     /** «به من زنگ بزن» is on the screen, or what came of it. */
     val calling = MutableStateFlow<Calling?>(null)
+    /** What has its hour now, over everything but the family's words. */
+    val asks = MutableStateFlow<Asking?>(null)
+    /** Android's own pictures for an idle TV are on. */
+    @Volatile var dreams = false
     val step = MutableStateFlow(VpnKeeper.Step.NOTHING)
     val tiles = MutableStateFlow<List<Tile>>(emptyList())
     /** Every app of the box, as (package, label): the same list on the TV and on the phones. Null until it is known. */
@@ -94,6 +98,7 @@ object Kashi {
 
     /** Back to the tiles, from whatever of ours is on the screen. */
     fun toTiles(parts: Parts) = onMain {
+        asks.value?.let { parts.daily.end(it, Daily.NO, back = false) }
         slides.value = false; leaving.value = false; allApps.value = false; calling.value = null
         parts.cinema.run { player.close(); picture.value = null; screen.value = null }
         parts.pairing.close(); parts.wifi.hotspot.open.value = false
@@ -195,6 +200,7 @@ object Kashi {
             .also { prefs.edit().putString("secret", it).apply() }
         val away = Away(api, secret, link::call)
         val care = CareBox(ctx, this, boot)
+        val daily = DailyBox(ctx, this, prefs)
         var place: Away.Place?
             get() = prefs.getString("relay", null)?.let { Away.Place(it, prefs.getString("relayKey", "")!!) }
             set(v) { prefs.edit().putString("relay", v?.url).putString("relayKey", v?.key).apply() }

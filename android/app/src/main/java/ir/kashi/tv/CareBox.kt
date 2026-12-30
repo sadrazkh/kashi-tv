@@ -214,15 +214,11 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
     override fun power(on: Boolean): String? {
         if (awake == on) return null
         if (parts.shell.known && parts.shell.output("input keyevent ${if (on) KeyEvent.KEYCODE_WAKEUP else KeyEvent.KEYCODE_SLEEP}", 6) != null && turns(on)) return null
-        if (on) wake() else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) RemoteKeys.live?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+        if (on) parts.box.wake() else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) RemoteKeys.live?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
         return if (turns(on)) null
             else if (on) tx("از این‌جا بیدار نشد. با کنترل خود تلویزیون روشنش کن.", "It didn’t wake up from here. Turn it on with the TV’s own remote.")
             else tx("کاشی اجازه‌ی خواباندن این تلویزیون را ندارد. در گوشی «بیشتر» و بعد «دسترسی‌ها» را ببین.", "Kashi may not put this TV to sleep. On the phone look at “More”, then “Permissions”.")
     }
-
-    /** What an app may do by itself; a newer Android does not listen to every app. */
-    @Suppress("DEPRECATION")
-    private fun wake() = runCatching { power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "kashi:wake").acquire(3_000) }
 
     private fun turns(on: Boolean): Boolean {
         repeat(15) { if (awake == on) return true; Thread.sleep(200) }

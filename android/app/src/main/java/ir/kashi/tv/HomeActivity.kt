@@ -164,8 +164,9 @@ class HomeActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); shown = true }
+    override fun onUserInteraction() { super.onUserInteraction(); touched = SystemClock.elapsedRealtime() }
     override fun onResume() {
-        super.onResume(); live = this; comes++; turn.intValue++
+        super.onResume(); live = this; comes++; turn.intValue++; touched = SystemClock.elapsedRealtime()
         Kashi.of(this).run {
             inFront = true
             coming(intent); starts.came(way!!); way = null
@@ -262,6 +263,8 @@ class HomeActivity : ComponentActivity() {
         /** How often it came to the front. */
         @Volatile var comes = 0
             private set
+        /** When a key was pressed here last, or this screen came. */
+        @Volatile var touched = 0L
         /** It can be seen, also under a small window of somebody else's. */
         @Volatile var shown = false
             private set
@@ -321,16 +324,17 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
     var trouble by remember { mutableStateOf<String?>(null) }
     val screen = LocalContext.current as HomeActivity
     val calling by Kashi.calling.collectAsState()
+    val asks by Kashi.asks.collectAsState()
     fun seen() {
         val m = Kashi.message.value ?: return
         parts.box.seen(m)
-        if (m.over && Kashi.message.value == null && Kashi.calling.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
+        if (m.over && Kashi.message.value == null && Kashi.calling.value == null && Kashi.asks.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
     }
     fun callBack() { Kashi.message.value?.let { parts.box.callBack(it) } }
     fun called() {
         val c = Kashi.calling.value ?: return
         Kashi.calling.value = null
-        if (c.over && Kashi.message.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)
+        if (c.over && Kashi.message.value == null && Kashi.asks.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)
     }
 
     val theme by parts.theme.collectAsState()
@@ -340,10 +344,11 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
             val c = code
             val f = film
             // under a message it stays where it is, and goes on after it
-            if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null || calling != null) }
+            if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null || calling != null || asks != null) }
             when {
                 m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { if (m.mail != null && m.text.isEmpty()) key(m) { VoiceScreen(parts, m, m.mail, ::seen, ::callBack) } else key(m) { MessageScreen(parts, m, ::seen, ::callBack) } }
                 calling != null -> calling?.let { c -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { CallScreen(parts, c, ::called) } }
+                asks != null -> asks?.let { a -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { key(a.p.id) { DailyScreen(parts, a) } } }
                 f != null -> {}
                 wifi -> WifiScreen(parts)
                 leaving -> LeaveScreen(parts.box)
@@ -360,10 +365,10 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
                     HomeQuestion(wish, { if (wish == HomeKeeper.Wish.HOME) screen.askHome() else Kashi.homeTrouble.value = parts.box.askOver(screen) }, { parts.starts.answer() })
                 }
                 update -> Scaled { UpdateScreen(parts, newer, going, ::notNow) }
-                else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
+                else -> Resting(parts) { TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) } }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (calling != null) called() else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (homeless) parts.starts.answer() else if (update) notNow() } }
+            BackHandler { if (m != null) seen() else if (calling != null) called() else if (asks != null) asks?.let { parts.daily.end(it, Daily.NO) } else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (homeless) parts.starts.answer() else if (update) notNow() } }
         }
     }
 }
@@ -625,7 +630,8 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
     }
 }
 
-@Composable private fun Clock(clock: BoxClock, color: Color, id: Int) {
+/** The time and the day in the TV's words; no day while the clock cannot be right. */
+@Composable internal fun clockWords(clock: BoxClock): Pair<String, String> {
     // the minute and the zone: one set from a phone shows at once, and nothing is drawn anew in between
     val at by produceState(clock.ms() / 60_000 to clock.zone) { while (true) { delay(1_000); value = clock.ms() / 60_000 to clock.zone } }
     val (time, day) = remember(at.second) {
@@ -633,15 +639,19 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
         listOf(DateFormat.getPatternInstance("Hm", here), SimpleDateFormat("EEEE d MMMM", here)).onEach { it.timeZone = icu(at.second) }
     }
     val now = Date(at.first * 60_000)
-    val dayText = if (now.time >= BuildConfig.BUILT_AT) fa(day.format(now)) else ""
+    return fa(time.format(now)) to if (now.time >= BuildConfig.BUILT_AT) fa(day.format(now)) else ""
+}
+
+@Composable private fun Clock(clock: BoxClock, color: Color, id: Int) {
+    val (time, dayText) = clockWords(clock)
     if (id == 2 || id == 4 || id == 5) {
         Column(horizontalAlignment = if (id == 2) Alignment.Start else Alignment.End) {
-            Say(fa(time.format(now)), 41, color = color, bold = true)
+            Say(time, 41, color = color, bold = true)
             if (dayText.isNotEmpty()) Say(dayText, 19, color = color)
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Say(fa(time.format(now)), 34, color = color, bold = true)
+            Say(time, 34, color = color, bold = true)
             if (dayText.isNotEmpty()) Say(dayText, 18, color = color)
         }
     }

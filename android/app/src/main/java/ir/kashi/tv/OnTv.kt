@@ -149,6 +149,9 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         return if (on.pkg == pkg) on.act(what, ms) else tx("الان چیز دیگری روی تلویزیون است. نگاهش کن و دوباره بزن.", "Something else is on the TV now. Take a look and press again.")
     }
 
+    /** Something is on in the app in front, playing or held for a while. */
+    fun busy(): Boolean = on(wait = true) != null
+
     /** The play key. False: there is nothing here that it could be for. */
     fun toggle(): Boolean { (on(wait = true) ?: return false).act("toggle", 0); return true }
 

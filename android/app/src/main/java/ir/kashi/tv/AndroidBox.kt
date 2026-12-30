@@ -318,6 +318,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
      * [once]: where a slow box showed it late and something is over it again, the next way does not go over that.
      */
     private fun goHome(sure: Boolean = false, once: Boolean = false): Boolean {
+        rouse()
         if (HomeActivity.live != null) return true
         val before = HomeActivity.comes
         // where another launcher came over the chosen one, Android 11 and later may let that one back by itself
@@ -327,7 +328,26 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     /** Our own screen is there, and not on its way out: while another app opens over it, it is told of that a moment late. */
-    private fun stays(): Boolean = HomeActivity.live != null && run { Thread.sleep(600); HomeActivity.live != null }
+    fun stays(): Boolean = HomeActivity.live != null && run { Thread.sleep(600); HomeActivity.live != null }
+
+    /** Somebody would miss it if something else came: it plays, or was left for a moment. */
+    fun busy(): Boolean = audio.isMusicActive || if (stays()) parts.cinema.player.show.value != null else onTv.busy()
+
+    /** That channel is on already. */
+    fun isOn(channel: String): Boolean = HomeActivity.live == null && live.now().let { it.optBoolean("open") && it.optString("state") == Heard.PLAYING && it.optJSONObject("channel")?.optString("id") == channel }
+
+    /** Android's own pictures for an idle TV lie over every app, and what comes now is to be seen. */
+    private fun rouse() {
+        if (!Kashi.dreams) return
+        val here = Looper.myLooper() == Looper.getMainLooper()
+        if (!here && parts.shell.known) parts.shell.output("input keyevent ${KeyEvent.KEYCODE_WAKEUP}", 6)
+        if (Kashi.dreams) wake()
+        if (!here) repeat(15) { if (!Kashi.dreams) return; Thread.sleep(200) }
+    }
+
+    /** What an app may do by itself; a newer Android does not listen to every app. */
+    @Suppress("DEPRECATION")
+    fun wake() { runCatching { power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "kashi:wake").acquire(3_000) } }
 
     /** The same for what is to be seen on it. Null: it is there. */
     fun toFront(once: Boolean = false): String? = if (goHome(sure = true, once)) null else NOT_ALLOWED.toString()
@@ -487,6 +507,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     // ---- voices and videos of the family
 
     override val voice: Voice get() = parts.mail
+    override val daily: Programs get() = parts.daily
     init { parts.mail.changed = { thread(name = "voice") { runCatching { speak(now = true) }.onFailure { Log.w("Kashi", "speak", it) } } } }
     private var spoke = 0L
     /** The last one found no way onto the TV. */
@@ -519,7 +540,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     /** It is on the TV no more, and what it came over is there again. */
     private fun hide(m: Kashi.Message) {
-        if (Kashi.message.compareAndSet(m, null) && m.over) Kashi.onMain { if (Kashi.message.value == null && !Kashi.slides.value && Kashi.calling.value == null) HomeActivity.live?.moveTaskToBack(true) }
+        if (Kashi.message.compareAndSet(m, null) && m.over) Kashi.onMain { if (Kashi.message.value == null && !Kashi.slides.value && Kashi.calling.value == null && Kashi.asks.value == null) HomeActivity.live?.moveTaskToBack(true) }
     }
 
     /** «دیدم» was pressed. */

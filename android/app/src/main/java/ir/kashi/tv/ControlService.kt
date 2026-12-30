@@ -46,6 +46,8 @@ class ControlService : Service() {
         }
     }
 
+    private val dreams = object : BroadcastReceiver() { override fun onReceive(ctx: Context, intent: Intent) { Kashi.dreams = intent.action == Intent.ACTION_DREAMING_STARTED } }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -55,6 +57,7 @@ class ControlService : Service() {
         // from Android 8 on most of what is sent to all does not get to a receiver that is only in the manifest
         ContextCompat.registerReceiver(this, quick, IntentFilter().apply { for (a in BootReceiver.QUICK) addAction(a) }, ContextCompat.RECEIVER_EXPORTED)
         ContextCompat.registerReceiver(this, ends, IntentFilter().apply { for (a in listOf(Intent.ACTION_SHUTDOWN, Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON)) addAction(a) }, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(this, dreams, IntentFilter().apply { addAction(Intent.ACTION_DREAMING_STARTED); addAction(Intent.ACTION_DREAMING_STOPPED) }, ContextCompat.RECEIVER_EXPORTED)
         // the TV's language is known only once Kashi is made, and may be changed after that
         scope.launch { Tongue.tv.collect { getSystemService(NotificationManager::class.java).notify(41, notification()) } }
         scope.launch(Dispatchers.IO) { keepHome() }
@@ -81,6 +84,7 @@ class ControlService : Service() {
         scope.cancel()
         unregisterReceiver(quick)
         unregisterReceiver(ends)
+        unregisterReceiver(dreams)
         web?.stop()
         super.onDestroy()
     }
@@ -200,6 +204,7 @@ class ControlService : Service() {
         while (true) {
             runCatching { parts.box.remind() }.onFailure { Log.w(TAG, "remind", it) }
             runCatching { parts.box.speak() }.onFailure { Log.w(TAG, "speak", it) }
+            runCatching { parts.daily.look() }.onFailure { Log.w(TAG, "daily", it) }
             if (turn++ % 4 == 0) {
                 if (!RemoteKeys.REAL_KEYS && parts.shell.known && !parts.shell.up) parts.shell.connect(setUp = false)
                 runCatching { parts.access.keep() }.onFailure { Log.w(TAG, "access", it) }

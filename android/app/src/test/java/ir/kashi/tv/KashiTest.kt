@@ -287,6 +287,14 @@ class ApiTest {
             override fun again(phone: String, id: String): String? = (if (id == "v1") null else "نیست").also { asked += "again $id" }
             override fun remove(phone: String, id: String): String? = (if (id == "v1") null else "نیست").also { asked += "remove $id" }
         }
+        override val daily = object : Programs {
+            override val n = 7L
+            override fun all() = JSONObject().put("programs", JSONArray())
+            override fun put(a: JSONArray?) = (a != null && a.length() < 3).also { asked += "daily ${a?.length()}" }
+            override fun has(id: String) = id.startsWith("d")
+            override fun now(id: String): String? = (if (id == "d1") null else "تلویزیون خاموش است").also { asked += "now $id" }
+            override fun rest(after: Int) = (after == 10).also { asked += "rest $after" }
+        }
     }
     private var vpnWorks = true
     private var tvFree = true
@@ -302,6 +310,17 @@ class ApiTest {
         api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
     private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
+
+    @Test fun whatComesByItself() {
+        val me = phone("صدرا")
+        fun get(path: String, token: String? = me) = api.handle("GET", path, emptyMap(), token, ByteArray(0))
+        assertEquals(401, get("/api/daily", null).status); for (p in listOf("", "/now", "/rest")) assertEquals(p, 401, post("/api/daily$p", null, "id" to "d1", "after" to 10)); assertTrue(asked.isEmpty())
+        assertEquals(7, JSONObject(String(get("/api/state").body)).getInt("daily")); assertEquals(200, get("/api/daily").status)
+        assertEquals(200, post("/api/daily", me, "programs" to JSONArray("[{},{}]"))); assertEquals("daily 2", asked.last()); assertEquals(409, post("/api/daily", me, "programs" to JSONArray("[1,2,3]"))); assertEquals(409, post("/api/daily", me))
+        assertEquals(200, post("/api/daily/now", me, "id" to "d1")); assertEquals("now d1", asked.last()); assertEquals(409, post("/api/daily/now", me, "id" to "d2"))
+        val n = asked.size; assertEquals(404, post("/api/daily/now", me, "id" to "x")); assertEquals(404, post("/api/daily/now", me)); assertEquals(n, asked.size)
+        assertEquals(200, post("/api/daily/rest", me, "after" to 10)); assertEquals("rest 10", asked.last()); assertEquals(400, post("/api/daily/rest", me, "after" to 7)); assertEquals(400, post("/api/daily/rest", me))
+    }
 
     @Test fun voicesOfTheFamily() {
         val me = phone("صدرا"); val id = pairing.device(me)!!.id
