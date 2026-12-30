@@ -18,7 +18,7 @@ import java.util.concurrent.Executors
  * one's eyes: from here only an invitation pairs.
  *
  * The phones' app only has itself introduced here ([line], Link.call), and then speaks with this box by a
- * line of its own that the relay cannot read.
+ * line of its own that the relay cannot read. Where no such line comes about, what it asks comes here locked ([Sealed]).
  */
 class Away(private val api: Api, private val secret: String, private val line: (String, String) -> List<String>? = { _, _ -> null }) {
     data class Place(val url: String, val key: String)
@@ -66,9 +66,9 @@ class Away(private val api: Api, private val secret: String, private val line: (
 
     private fun answer(p: Place, a: JSONObject) {
         val path = a.getString("path"); val body = Base64.getDecoder().decode(a.getString("body"))
-        val query = a.getJSONObject("query").let { q -> q.keys().asSequence().associateWith { q.getString(it) } } + ("far" to "1") + (Api.OUTSIDE to "1")
+        val far = mapOf("far" to "1", Api.OUTSIDE to "1"); val query = a.getJSONObject("query").let { q -> q.keys().asSequence().associateWith { q.getString(it) } } + far
         val r = Tongue.speaking(Api.asked(query["lang"])) {
-            try { if (path == "/api/line") introduce(p, query["udp"], body) else api.handle(a.getString("method"), path, query, a.optString("token"), body) }
+            try { if (path == "/api/line") introduce(p, query["udp"], body) else if (path == "/api/sealed") api.sealed(body, far) else api.handle(a.getString("method"), path, query, a.optString("token"), body) }
             catch (e: Exception) { Api.error(500, tx("نشد", "That didn’t work")) }
         }
         val id = a.getString("id")

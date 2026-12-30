@@ -10,8 +10,6 @@ import android.icu.text.DateFormat
 import android.icu.text.SimpleDateFormat
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -166,8 +164,9 @@ class HomeActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); shown = true }
+    override fun onUserInteraction() { super.onUserInteraction(); touched = SystemClock.elapsedRealtime() }
     override fun onResume() {
-        super.onResume(); live = this; comes++; turn.intValue++
+        super.onResume(); live = this; comes++; turn.intValue++; arrived = SystemClock.elapsedRealtime()
         Kashi.of(this).run {
             inFront = true
             coming(intent); starts.came(way!!); way = null
@@ -264,6 +263,11 @@ class HomeActivity : ComponentActivity() {
         /** How often it came to the front. */
         @Volatile var comes = 0
             private set
+        /** When a key was pressed here last, and when this screen came. */
+        @Volatile var touched = 0L
+            private set
+        @Volatile var arrived = 0L
+            private set
         /** It can be seen, also under a small window of somebody else's. */
         @Volatile var shown = false
             private set
@@ -289,12 +293,17 @@ internal fun Modifier.always() = focusProperties { canFocus = true }
 /** The digits as the TV's language writes them. */
 internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")  // fa
 
-@Composable internal fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalLook.current.header, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) =
-    Text(text, modifier, color = color, fontSize = size.sp, maxLines = lines, overflow = TextOverflow.Ellipsis,
+@Composable internal fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalLook.current.header, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) {
+    // one with so many lines and no more gives way by itself: beside it there may be a name that never fitted
+    val screen = LocalFit.current; val own = remember(screen, text, size) { if (screen != null && lines != Int.MAX_VALUE) Fit(screen.by) else null }
+    val by = minOf(screen?.by ?: 1f, own?.by ?: 1f); val large = Letters.size(size, by)
+    Text(text, modifier, color = color, fontSize = large.sp, maxLines = lines, overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (by > 1f && (it.hasVisualOverflow || Letters.breaks(text, List(it.lineCount - 1, it::getLineEnd)))) (own ?: screen)?.tight() },
         style = TextStyle(fontFamily = VAZIR, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Medium,
             // in English there are Persian names and messages still: each runs its own way, from the same side as the rest
             textDirection = if (Tongue.english) TextDirection.ContentOrLtr else TextDirection.Unspecified,
-            lineHeight = (size * 1.5f).sp, textAlign = if (center) TextAlign.Center else if (Tongue.english) TextAlign.Left else TextAlign.Start))
+            lineHeight = (large * 1.5f).sp, textAlign = if (center) TextAlign.Center else if (Tongue.english) TextAlign.Left else TextAlign.Start))
+}
 
 @Composable private fun Home(parts: Kashi.Parts, turn: Int) {
     val saved by Kashi.tiles.collectAsState()
@@ -322,10 +331,18 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
     val homeless = wish != HomeKeeper.Wish.NOTHING && !answered
     var trouble by remember { mutableStateOf<String?>(null) }
     val screen = LocalContext.current as HomeActivity
+    val calling by Kashi.calling.collectAsState()
+    val asks by Kashi.asks.collectAsState()
     fun seen() {
         val m = Kashi.message.value ?: return
         parts.box.seen(m)
-        if (m.over && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
+        if (m.over && Kashi.message.value == null && Kashi.calling.value == null && Kashi.asks.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
+    }
+    fun callBack() { Kashi.message.value?.let { parts.box.callBack(it) } }
+    fun called() {
+        val c = Kashi.calling.value ?: return
+        Kashi.calling.value = null
+        if (c.over && Kashi.message.value == null && Kashi.asks.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)
     }
 
     val theme by parts.theme.collectAsState()
@@ -335,9 +352,11 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
             val c = code
             val f = film
             // under a message it stays where it is, and goes on after it
-            if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null) }
+            if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null || calling != null || asks != null) }
             when {
-                m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { MessageScreen(m, ::seen) }
+                m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { if (m.mail != null && m.text.isEmpty()) key(m) { VoiceScreen(parts, m, m.mail, ::seen, ::callBack) } else key(m) { Large { MessageScreen(parts, m, ::seen, ::callBack) } } }
+                calling != null -> calling?.let { c -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { CallScreen(parts, c, ::called) } }
+                asks != null -> asks?.let { a -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { key(a.p.id) { DailyScreen(parts, a) } } }
                 f != null -> {}
                 wifi -> WifiScreen(parts)
                 leaving -> LeaveScreen(parts.box)
@@ -348,16 +367,16 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
                     PhotosScreen(maxOf(0, all.indexOf(p)), { all }, { Pictures.small(it, 1920) }) { cinema.picture.value = null }
                 }
                 films != null -> films?.let { FilmsScreen(parts, it) }
-                allApps -> AppsScreen(parts.box, apps.orEmpty()) { cinema.showFilms() }
+                allApps -> Large { AppsScreen(parts.box, apps.orEmpty()) { cinema.showFilms() } }
                 // in the tiles' own place only: over nothing else
                 homeless -> Scaled {
                     HomeQuestion(wish, { if (wish == HomeKeeper.Wish.HOME) screen.askHome() else Kashi.homeTrouble.value = parts.box.askOver(screen) }, { parts.starts.answer() })
                 }
                 update -> Scaled { UpdateScreen(parts, newer, going, ::notNow) }
-                else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
+                else -> Resting(parts) { TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) } }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (homeless) parts.starts.answer() else if (update) notNow() } }
+            BackHandler { if (m != null) seen() else if (calling != null) called() else if (asks != null) asks?.let { parts.daily.end(it, Daily.NO) } else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (homeless) parts.starts.answer() else if (update) notNow() } }
         }
     }
 }
@@ -411,10 +430,15 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
 }
 
 /** Drawn for 960 x 540, whatever the TV has: the same share of it on 720p, 1080p and 4K. */
-@Composable internal fun Scaled(content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+@Composable internal fun Scaled(large: Boolean = true, content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     val density = LocalDensity.current
     val scale = minOf(maxWidth.value / 960f, maxHeight.value / 540f)
-    CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.15f))) { Box(Modifier.size(960.dp, 540.dp)) { content() } }
+    CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.15f))) { Box(Modifier.size(960.dp, 540.dp)) { if (large) Large(content) else content() } }
+}
+/** In here the letters are as large as the family chose. */
+@Composable internal fun Large(content: @Composable () -> Unit) {
+    val chosen by Kashi.letters.collectAsState()
+    CompositionLocalProvider(LocalFit provides remember(chosen) { Fit(Letters.of(chosen)) }, content = content)
 }
 
 @Composable private fun TilesScreen(parts: Kashi.Parts, tiles: List<Tile>, trouble: String?, onOpen: (Tile) -> Unit) {
@@ -430,7 +454,7 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
         // in here and a frame later: what is inside BoxWithConstraints is made after the effects outside it have run
         LaunchedEffect(tiles, id) { repeat(10) { withFrameNanos { }; if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
         CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.15f))) {
-            Box(Modifier.size(960.dp, 540.dp)) {
+            Box(Modifier.size(960.dp, 540.dp)) { Large {
                 if (id != 1) assetBitmap("theme-$id.webp", true)?.let {
                     Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
                 }
@@ -486,7 +510,7 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
                     }
                 }
                 VersionLabel(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 8.dp))
-            }
+            } }
         }
     }
 }
@@ -546,7 +570,8 @@ private fun Tile.said() = when (this) { PHONE -> tx("کنترل با گوشی", 
                         .border(if (focused) 5.dp else 1.dp, line, CircleShape), contentAlignment = Alignment.Center) {
                         HomeIcon(box, tile, 43, ink)
                     }
-                } else HomeIcon(box, tile, if (dense) 40 else 52, ink)
+                    // a strip is as low as it was drawn: two lines of larger letters leave less for what is above them
+                } else HomeIcon(box, tile, if (dense || strip && (LocalFit.current?.by ?: 1f) > 1f) 40 else 52, ink)
                 Say(label, size, color = if (circle) (if (focused) look.selected else look.text) else fg,
                     bold = true, lines = 2, center = id != 1)
             }
@@ -619,7 +644,8 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
     }
 }
 
-@Composable private fun Clock(clock: BoxClock, color: Color, id: Int) {
+/** The time and the day in the TV's words; no day while the clock cannot be right. */
+@Composable internal fun clockWords(clock: BoxClock): Pair<String, String> {
     // the minute and the zone: one set from a phone shows at once, and nothing is drawn anew in between
     val at by produceState(clock.ms() / 60_000 to clock.zone) { while (true) { delay(1_000); value = clock.ms() / 60_000 to clock.zone } }
     val (time, day) = remember(at.second) {
@@ -627,16 +653,20 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
         listOf(DateFormat.getPatternInstance("Hm", here), SimpleDateFormat("EEEE d MMMM", here)).onEach { it.timeZone = icu(at.second) }
     }
     val now = Date(at.first * 60_000)
-    val dayText = if (now.time >= BuildConfig.BUILT_AT) fa(day.format(now)) else ""
+    return fa(time.format(now)) to if (now.time >= BuildConfig.BUILT_AT) fa(day.format(now)) else ""
+}
+
+@Composable private fun Clock(clock: BoxClock, color: Color, id: Int) {
+    val (time, dayText) = clockWords(clock)
     if (id == 2 || id == 4 || id == 5) {
         Column(horizontalAlignment = if (id == 2) Alignment.Start else Alignment.End) {
-            Say(fa(time.format(now)), 41, color = color, bold = true)
-            if (dayText.isNotEmpty()) Say(dayText, 19, color = color)
+            Say(time, 41, color = color, bold = true)
+            if (dayText.isNotEmpty()) Say(dayText, 19, color = color, lines = 1)
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Say(fa(time.format(now)), 34, color = color, bold = true)
-            if (dayText.isNotEmpty()) Say(dayText, 18, color = color)
+            Say(time, 34, color = color, bold = true)
+            if (dayText.isNotEmpty()) Say(dayText, 18, color = color, lines = 1)
         }
     }
 }
@@ -737,17 +767,21 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
     LaunchedEffect(Unit) { runCatching { me.requestFocus() } }
 }
 
-@Composable private fun MessageScreen(m: Kashi.Message, onSeen: () -> Unit) {
-    if (m.ring) LaunchedEffect(m) {
-        val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() ?: return@LaunchedEffect
-        try { while (true) { repeat(3) { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); delay(900) }; delay(180_000) } } finally { tone.release() }
+@Composable private fun MessageScreen(parts: Kashi.Parts, m: Kashi.Message, onSeen: () -> Unit, onCall: () -> Unit) {
+    Aloud()
+    LaunchedEffect(m) {
+        if (m.ring) while (true) { bell(3); delay(180_000) }
+        else if (m.brief) { bell(2); delay(60_000); onSeen() }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Say(if (m.reminder != null) tx("یادآور", "Reminder") else tx("پیام از ${m.from}", "Message from ${m.from}"), 26)
+        if (!m.brief) Say(if (m.reminder != null) tx("یادآور", "Reminder") else tx("پیام از ${m.from}", "Message from ${m.from}"), 26)
         Spacer(Modifier.height(16.dp))
         Say(m.text, if (m.text.length < 80) 52 else 34, bold = true, center = true)
+        // one that waited for the TV says since when
+        if (m.mail != null && parts.clock.ms() - m.mail.at > 600_000) { Spacer(Modifier.height(12.dp)); Say(sentAt(m.mail.at, parts.clock.ms(), parts.clock.zone), 22) }
         Spacer(Modifier.height(36.dp))
-        BigButton(tx("دیدم", "Got it"), onClick = onSeen)
+        BigButton(if (m.brief) tx("باشه", "OK") else tx("دیدم", "Got it"), onClick = onSeen)
+        if (m.mail != null) { Spacer(Modifier.height(20.dp)); BigButton(tx("به من زنگ بزن", "Call me"), first = false, size = 24, onClick = onCall) }
     }
 }
 

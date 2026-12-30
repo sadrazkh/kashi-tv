@@ -17,7 +17,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--gold); font-weight: 800; }
 button { border: 0; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 button:active { filter: brightness(1.2); }
-.tongues { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-block: 12px; } .tongues button { min-height: 52px; border-radius: 12px; background: var(--line); font-weight: 800; } .tongues button[aria-pressed=true] { background: var(--gold); color: var(--ink); }
+.tongues { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-block: 12px; } #lettersPart .tongues { grid-template-columns: repeat(auto-fit, minmax(5.4rem, 1fr)); } .tongues button { min-height: 52px; border-radius: 12px; background: var(--line); font-weight: 800; } .tongues button[aria-pressed=true] { background: var(--gold); color: var(--ink); }
 :focus-visible { outline: 3px solid var(--cream); outline-offset: 2px; }
 input, select, textarea { width: 100%; min-height: 54px; padding: 0 16px; border: 2px solid var(--line); border-radius: 12px; background: var(--well); }
 input::placeholder { color: #8fa8a1; }
@@ -79,7 +79,7 @@ button:disabled, fieldset:disabled :is(button, input) { opacity: .55; }
 .join .hint { color: var(--cream); }
 .join .small { background: var(--gold); color: var(--ink); }
 #nets .join:first-child { padding: 12px 0 0; font-weight: inherit; }
-.tick { display: flex; align-items: center; gap: 10px; } .tick input { width: 26px; min-height: 26px; flex: none; accent-color: var(--gold); }
+.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; } .tick input { width: 26px; min-height: 26px; flex: none; accent-color: var(--gold); }
 #photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #photos button { aspect-ratio: 1; padding: 0; border-radius: 10px; overflow: hidden; background: var(--well); }
 #photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -90,6 +90,8 @@ button:disabled, fieldset:disabled :is(button, input) { opacity: .55; }
 .need { padding: 14px; border-radius: 12px; background: var(--well); display: grid; gap: 10px; }
 p.need { display: block; }
 #newer { gap: 12px; border: 2px solid var(--gold); } #newerText { font-weight: 800; }
+#calling { border: 2px solid var(--gold); } #callText { display: block; font-size: 1.1rem; line-height: 1.5; overflow-wrap: anywhere; } #callWhen { color: var(--soft); font-size: .95rem; }
+#callKeys { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; } #callKeys .small { min-height: 54px; font-size: 1rem; font-weight: 800; } #callYes { background: var(--gold); color: var(--ink); }
 #partsText bdi { white-space: nowrap; }
 #newerKeys { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } #newerKeys .small { min-height: 54px; font-size: 1rem; font-weight: 800; } #newerYes { background: var(--gold); color: var(--ink); }
 #aboutList, #backupList { margin-bottom: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; font-size: .95rem; } #aboutList dt, #backupList dt { color: var(--soft); } #aboutList dd, #backupList dd { margin: 0; overflow-wrap: anywhere; }
@@ -337,8 +339,8 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 /* one channel */
 #channelList li { flex-wrap: nowrap; gap: 2px; padding: 4px 0; }
 #channelList li:first-child { border: 0; padding-top: 0; }
-#channelList .channel { flex: 1 1 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; min-width: 0; min-height: 66px; padding: 5px; border-radius: 16px; }
-#channelList .channel[aria-current] { background: var(--well); box-shadow: 0 0 0 2px var(--gold) inset; }
+.channel { flex: 1 1 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; min-width: 0; min-height: 66px; padding: 5px; border-radius: 16px; }
+.channel[aria-current] { background: var(--well); box-shadow: 0 0 0 2px var(--gold) inset; }
 .channel .words b { font-size: 1.05rem; }
 .channel .words small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .channel[aria-current] small { color: var(--gold); font-weight: 800; opacity: 1; }
@@ -434,11 +436,11 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 
 /* ---------- what is on now (now.js) ---------- */
 #loud { display: flex; align-items: center; justify-content: center; }
-#volume #loud { flex: none; min-width: 0; font-size: .9rem; opacity: 1; }
+#volume #loud { flex: none; min-width: 0; font-size: min(.9rem, 5vw); opacity: 1; }
 #strip.on { grid-template-columns: minmax(0, 1fr) 104px 58px 58px; gap: 8px; padding-inline: 12px; }
 #strip:is(.on, .stage) #volume { position: relative; } #strip:is(.on, .stage) #volume > [data-key] { padding: 0 0 14px; }
 #strip:is(.on, .stage) #volume #loud { position: absolute; inset: auto 0 5px; height: auto; font-size: .74rem; line-height: 1.2; pointer-events: none; } #strip:is(.on, .stage) #loud svg { display: none; }
-#strip:is(.on, .stage) > * { min-width: 0; padding: 0; border-radius: 16px; font-size: .8rem; }
+#strip:is(.on, .stage) > * { min-width: 0; padding: 0; border-radius: 16px; font-size: min(.8rem, 4.6vw); }
 #strip.on #nowOpen { align-items: stretch; gap: 0; padding: 0 10px; border: 2px solid var(--gold); text-align: start; }
 #nowTitle { overflow: hidden; overflow-wrap: anywhere; font-size: .88rem; line-height: 1.35; text-align: var(--start); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #nowApp { overflow: hidden; color: var(--soft); font-size: .74rem; font-weight: 500; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
@@ -609,13 +611,73 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 
 /* ---------- looked after from afar (care.js) ---------- */
 #careStart { border: 0; } #careStartName { outline: 0; } #carePage .small { min-height: 54px; font-size: 1rem; font-weight: 800; }
-#careNow, #careNews { border: 1px solid var(--line); border-radius: 16px; background: var(--well); }
-:is(#careNow, #careNews) li { flex-wrap: nowrap; gap: 12px; padding: 12px 14px; } :is(#careNow, #careNews) li:first-child { border: 0; }
-:is(#careNow, #careNews) .drawing { flex: none; color: var(--soft); } :is(#careNow, #careNews) .drawing svg { width: 26px; height: 26px; }
-:is(#careNow, #careNews) span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; } #careNow span { font-weight: 800; }
-#careNews b { line-height: 1.5; } #careNews small { color: var(--soft); font-size: .9rem; line-height: 1.5; }
-#careNow .bad, #careNow .bad .drawing, #careNews .lasts :is(.drawing, small) { color: var(--gold); }
+#careNow, #careNews, #careCallList { border: 1px solid var(--line); border-radius: 16px; background: var(--well); }
+:is(#careNow, #careNews, #careCallList) li { flex-wrap: nowrap; gap: 12px; padding: 12px 14px; } :is(#careNow, #careNews, #careCallList) li:first-child { border: 0; }
+:is(#careNow, #careNews, #careCallList) .drawing { flex: none; color: var(--soft); } :is(#careNow, #careNews, #careCallList) .drawing svg { width: 26px; height: 26px; }
+:is(#careNow, #careNews, #careCallList) span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; } #careNow span { font-weight: 800; }
+:is(#careNews, #careCallList) b { line-height: 1.5; } :is(#careNews, #careCallList) small { color: var(--soft); font-size: .9rem; line-height: 1.5; }
+#careNow .bad, #careNow .bad .drawing, :is(#careNews, #careCallList) .lasts :is(.drawing, small) { color: var(--gold); }
 #careSaid { border: 2px solid var(--gold); font-weight: 800; } #careApp { display: grid; align-items: center; min-height: 44px; }
+
+/* ---------- voice and video messages (voice.js) ---------- */
+#voiceName { outline: 0; } #voiceName + .hint { margin-top: -8px; } #voice .small { min-height: 54px; font-size: 1rem; font-weight: 800; }
+#voiceKeys { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+#voiceKeys button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 124px; padding: 10px 6px; border: 2px solid var(--gold); border-radius: 20px; background: var(--well); font-size: 1.15rem; font-weight: 800; line-height: 1.35; }
+#app #voiceKeys svg { width: 46px; height: 46px; color: var(--gold); }
+#voiceDraft { border: 2px solid var(--gold); } #voiceDraft p { display: grid; } #voiceDraft small { color: var(--gold); font-size: .95rem; font-weight: 800; }
+#voiceApp { display: grid; align-items: center; min-height: 44px; } #voices:empty { display: none; }
+#voices li { flex-wrap: nowrap; align-items: flex-start; gap: 12px; padding: 14px 0; } #voices li > .kind { flex: none; margin-top: 3px; color: var(--soft); } #app #voices .kind svg { width: 28px; height: 28px; }
+#voices .words { flex: 1; font-weight: 500; } #voices .words small { font-size: .95rem; opacity: 1; overflow-wrap: anywhere; } #voices .words .when { color: var(--soft); font-size: .85rem; }
+#voices .words .far { color: var(--soft); font-size: .88rem; } #voices .seen .said { color: var(--gold); font-weight: 800; } #voices .wrong .said { font-weight: 800; } #voices .wrong > .kind { color: var(--gold); }
+#voices .does { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } #voices .does .small { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; font-size: .95rem; line-height: 1.3; } #app #voices .does svg { width: 22px; height: 22px; }
+#voicesAll { justify-self: center; padding-inline: 22px; }
+/* what one records in */
+#tapeOver { position: fixed; z-index: 4; inset: 0; max-width: 100vw; display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; justify-items: center; background: #000a; }
+#tape { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 560px; max-height: 100%; padding: max(12px, env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; border-radius: 26px 26px 0 0; background: var(--night); outline: 0; animation: rise .22s ease-out; }
+#tape[data-kind=video]:not([data-step=no]) { height: 100%; border-radius: 0; }
+#tapeHead { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 50px; } #tapeName { font-size: 1.3rem; }
+#tapeShut { display: grid; place-items: center; width: 54px; height: 50px; margin-inline-end: -12px; padding: 0; background: none; } #app #tapeShut svg { width: 30px; height: 30px; stroke-width: 2.500; }
+#tapeView { position: relative; flex: 1 1 0; min-height: 150px; overflow: hidden; border-radius: 20px; background: #000; } #tapeView video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } #tapeView .mirror { transform: scaleX(-1); }
+#tapeDesk { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } #tapeSaid { font-weight: 800; }
+#tapeTime { display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 3.2rem; font-weight: 800; line-height: 1.25; font-variant-numeric: tabular-nums; } #tapeTime:empty { display: none; }
+[data-kind=video] #tapeTime { font-size: 2rem; } [data-step=done] #tapeTime { font-size: 2rem; }
+[data-step=on] #tapeTime::before { content: ""; width: .42em; height: .42em; border-radius: 50%; background: var(--red); animation: breathe .8s infinite alternate ease-in-out; }
+#tapeHint { text-align: center; line-height: 1.6; } #tapeHint:empty { display: none; }
+.take { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 84px; padding: 8px 18px; border-radius: 24px; background: var(--gold); color: var(--ink); font-size: 1.4rem; font-weight: 800; line-height: 1.35; }
+.take .drawing { display: grid; } #app .take svg { width: 38px; height: 38px; } [data-step=on] #tapeGo { background: var(--red); color: #fff; } #tapePlay { min-height: 68px; border: 2px solid var(--gold); background: var(--well); color: inherit; }
+#tapeSend { min-height: 72px; border-radius: 20px; font-size: 1.4rem; }
+#tapeMore { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; } #tapeMore:not(:has(> :not([hidden]))) { display: none; } #tapeMore .small { min-height: 54px; font-size: 1rem; font-weight: 800; line-height: 1.3; }
+@media (max-height: 745px), (max-width: 360px) {
+  #tape { gap: 8px; padding: 4px 13px 13px; } #tapeView { min-height: 120px; } #tapeDesk { gap: 8px; } .take { min-height: 70px; font-size: 1.25rem; } #tapePlay { min-height: 58px; } #tapeSend { min-height: 62px; } #tapeTime { font-size: 2.4rem; } [data-kind=video] #tapeTime, [data-step=done] #tapeTime { font-size: 1.5rem; }
+  #voiceKeys button { min-height: 104px; font-size: 1.05rem; } #app #voiceKeys svg { width: 38px; height: 38px; } #tapeHint { font-size: .92rem; line-height: 1.45; } #tapeMore { gap: 8px; } #tapeMore .small { min-height: 48px; font-size: .95rem; }
+}
+/* held sideways: the picture beside what one taps */
+@media (max-height: 420px) {
+  #tape { max-width: 860px; } #tape[data-kind=video]:not([data-step=no]) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 14px; } #tape[data-kind=video] #tapeHead { grid-area: 1 / 2; } #tape[data-kind=video] #tapeView { grid-area: 1 / 1 / 3; } #tape[data-kind=video] #tapeDesk { grid-area: 2 / 2; align-content: start; overflow-y: auto; }
+}
+@media (prefers-reduced-motion: reduce) { [data-step=on] #tapeTime::before, #tape { animation: none; } }
+
+/* ---------- what comes on by itself (daily.js) ---------- */
+#dailySaid:empty, #pickSaid:empty, #dailyRestNow:empty { display: none; } #dailyMain .main { min-height: 68px; }
+#dailyList:empty { display: none; } #dailyList li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 0; } #dailyList li:first-child { border: 0; padding-top: 0; }
+.turn { display: flex; align-items: flex-start; gap: 12px; } .turn .switch { height: 44px; border-radius: 22px; } .turn .switch::after { top: 6px; } .turn .words { flex: 1; } .turn .words b { font-size: 1.12rem; -webkit-line-clamp: 3; } .turn .at { color: var(--gold); font-size: 1.3rem; margin-inline-end: 4px; }
+.turn small { color: var(--soft); font-size: .92rem; opacity: 1; overflow-wrap: anywhere; } .turn .said { color: inherit; } .wrong .said { color: var(--gold); font-weight: 800; } .rests .words { opacity: .75; }
+.does { display: flex; flex-wrap: wrap; gap: 8px; font-weight: 500; } .does .small { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; font-size: .95rem; font-weight: 800; } .does .bin { width: 52px; padding: 0; background: none; color: var(--soft); } .does .drawing svg { width: 22px; height: 22px; }
+:is(#dailyKinds, #dailyPick, #dailyForm) h2 { margin-bottom: 14px; outline: 0; font-size: 1.25rem; } #dailyPage > :is(div, form) > h2:empty { display: none; }
+#dailyKinds small { white-space: normal; } :is(#pickForm, #pickSaid, #pickAgain, #pickElse) { margin-bottom: 14px; } #pickText[dir=auto]:placeholder-shown { direction: var(--dir); } #pickForm:has(#pickGo[hidden]) { grid-template-columns: 1fr; } #pickMore { width: 100%; min-height: 56px; margin-top: 10px; font-weight: 800; } #pickMore[aria-busy] { opacity: .6; } #pickElse { min-height: 50px; font-weight: 800; }
+#pickList li { padding: 4px 0; } #pickList .head { border: 0; padding: 14px 0 4px; } #pickList .head:first-child { padding-top: 0; } #pickList .head + li, #pickList li:first-child { border: 0; } #pickList h3 { margin: 0; color: var(--soft); font-size: .95rem; }
+.logo.plain { background: var(--well); color: var(--soft); } .logo.plain img { padding: 0; background: none; } #app .logo.plain svg { width: 30px; height: 30px; }
+#dailyForm:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; } #dailyForm h2 { margin: 0; } #dailyForm > .main { min-height: 68px; }
+#planWhat { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 12px; padding: 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--well); } #planWhat .logo { width: 76px; height: 64px; }
+#planWhat input { min-height: 48px; padding: 0 12px; background: var(--night); font-size: 1.05rem; font-weight: 800; } #planOther { grid-column: 1 / -1; min-height: 46px; font-weight: 800; } #planNote .small { min-height: 48px; font-weight: 800; background: var(--gold); color: var(--ink); }
+#planGuide { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; } #guideTimes { margin: 0; padding-inline: 0; } #guideTimes button { display: grid; align-content: center; justify-items: start; min-height: 62px; max-width: 62vw; border-radius: 16px; line-height: 1.4; } #guideTimes span { max-width: 100%; overflow: hidden; font-size: .88rem; font-weight: 500; text-overflow: ellipsis; }
+#planWhen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } #planWhen > label { display: flex; align-items: center; gap: 14px; color: inherit; font-weight: 800; } #planTime { flex: 1; width: auto; min-width: 0; font-size: 1.25rem; font-weight: 800; }
+#planDays { display: flex; flex-wrap: wrap; gap: 8px; } #planDays button { flex: 1 0 auto; min-width: 48px; min-height: 48px; padding: 0 12px; border: 2px solid var(--line); border-radius: 14px; background: var(--well); font-weight: 800; } #planDays [aria-pressed=true] { border-color: var(--gold); background: var(--gold); color: var(--ink); }
+#planSays { font-weight: 800; line-height: 1.6; }
+#restAfter { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); } #restAfter label:first-child { grid-column: 1 / -1; border-bottom: 2px solid var(--line); } #restOdd { grid-column: 1 / -1; border-top: 2px solid var(--line); } #restAfter label:nth-child(n+3):not(#restOdd) { border-inline-start: 2px solid var(--line); }
+/* the way here from a channel */
+:is(#tubeDaily, #channelDaily, #programmes .door .small) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; font-weight: 800; } #programmes .door .small { flex: 1; background: var(--line); padding: 0 14px; } #programmes:has(.door) { max-height: 356px; } #programmes li:has(> .small) { gap: 8px; padding: 6px 0; } #programmes li > .small:not(:first-child) { flex: none; width: 48px; min-height: 48px; margin-inline: auto -10px; padding: 0; background: none; color: var(--soft); }
+#app :is(#tubeDaily, #channelDaily, #programmes) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 /* ---------- in English ---------- */
 /* what points back or on; what plays, and what points on the TV itself, stays */

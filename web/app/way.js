@@ -1,7 +1,7 @@
 'use strict';
 // How the app reaches a TV: by the straight line at home (line.js), else by such a line from wherever the
 // phone is, that the owner's relay only introduces; and where a network lets neither through, by the relay
-// itself. It knows every TV of this phone and speaks with the one that is open. app.js asks here for
+// itself, locked (seal.js). It knows every TV of this phone and speaks with the one that is open. app.js asks here for
 // what the box's own page asks the box itself.
 window.way = new class {
   /** Ends when another TV is opened, and with it all that was going on with this one. */
@@ -23,6 +23,11 @@ window.way = new class {
   /** The relay answers, and says the box is not there. [goneAt]: the last it heard of it, by this phone's clock; 0: it does not say. */
   off = false;
   goneAt = 0;
+  /** What went by the relay itself last was locked. */
+  sealed = false;
+  /** The relay says that the TV does not know this phone: it may be so, but only the TV's own word takes the key off the phone. */
+  unknown = false;
+  #seal = new Seal();
 
   /** The open TV; each tab has its own. */
   #print;
@@ -82,7 +87,7 @@ window.way = new class {
   saw(state) {
     const { here, all } = state.app || {}, [ip, print] = (here || '').split('-');
     const ips = [...new Set([ip, ...(all || [])])].filter((a) => /^(\d{1,3}\.){3}\d{1,3}$/.test(a));
-    this.#change(this.#print, { state, away: state.away?.url || '', ...(print === this.#print && ips.length && { ips }) });
+    this.#change(this.#print, { state, away: state.away?.url || '', seals: state.seals > 0 || this.box?.seals, ...(print === this.#print && ips.length && { ips }) });
     // Safari's address is what an iPhone's icon will be made with
     const at = this.address(this.token);
     if (navigator.standalone === false && location.hash !== at) history.replaceState(history.state, '', location.pathname + at);
@@ -107,9 +112,9 @@ window.way = new class {
   rename(print, name) { if (this.#fresh?.print === print) this.#fresh.name = name; else this.#change(print, { name }); }
   remove(print) { const k = this.#kept(); k.tvs = k.tvs.filter((b) => b.print !== print); this.#keep(k); if (print === this.#print) this.open(k.tvs[0]?.print || null); }
   /** The last word to a TV that is taken off this phone, by ways of its own: those of the open one close with it. */
-  async part({ print, ips, away, token }, path, body) {
+  async part({ print, ips, away, token, seals }, path, body) {
     const opts = { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) };
-    await Promise.allSettled([Line.open({ hosts: ips, port: 8766, print }, 6, opts.signal).then((l) => l.call('api/' + path, opts).finally(() => l.close())), away && fetch(away + 'api/' + path, opts)]);
+    await Promise.allSettled([Line.open({ hosts: ips, port: 8766, print }, 6, opts.signal).then((l) => l.call('api/' + path, opts).finally(() => l.close())), away && this.#seal.fetch(away, path, opts, seals)]);
   }
   /**
    * The open TV is about to be another one by a backup (backup.js), known by [print] and with [away] at its relay; with null, it
@@ -159,11 +164,11 @@ window.way = new class {
   /* ---------- the way to the open one ---------- */
   #leave() { this.#here.abort(); this.#here = new AbortController(); this.again(); this.line = null; }
   /** Looks for it from the start, at home first. */
-  again() { this.line?.close(); this.away = this.off = false; this.#anew(); }
+  again() { this.line?.close(); this.away = this.off = this.unknown = false; this.#anew(); }
   /** What is being tried belongs to another network, or another TV. */
   #anew() { this.#opening = this.#reaching = null; this.#tryAt = this.#reachAt = 0; this.#taken = false; }
-  /** 'home'; from afar 'straight', 'bridge' (both locked between phone and TV) or 'relay'. */
-  async how() { return !this.away ? 'home' : this.line?.up ? this.line.how() : 'relay'; }
+  /** 'home'; from afar 'straight', 'bridge' or 'sealed' (all locked between phone and TV), and 'relay' where the TV is from before that. */
+  async how() { return !this.away ? 'home' : this.line?.up ? this.line.how() : this.sealed ? 'sealed' : 'relay'; }
 
   #dial() {
     if (this.#opening) return this.#opening;
@@ -225,9 +230,12 @@ window.way = new class {
     }
     if (!line) { const [as, next] = this.#as('relay'); if (!as.away) throw new Error('no relay'); return this.#byRelay(as.away, path, opts, here, next); }
     if (line.far && state && Date.now() >= this.#homeAt) { this.#homeAt = Date.now() + 60000; this.#dial().catch(() => {}); }
-    // this one is asked every moment and answered at once: no answer is a dead line
-    const timer = state && setTimeout(() => line.close(), line.far ? 8000 : 3000);
-    try { return await line.call('api/' + path, opts); } finally { clearTimeout(timer); }
+    if (!state) return line.call('api/' + path, opts);
+    // this one is asked every moment and answered at once: no answer is a dead line, unless it only stands behind a film that is going
+    const all = () => line.moved + line.queued; let was = line.moved - all(), timer;
+    const answer = line.call('api/' + path, opts), look = () => { timer = setTimeout(() => { if (line.moved <= was) return line.close(); was = line.moved; look(); }, line.far ? 8000 : 3000); };
+    was += all(); look();
+    try { return await answer; } finally { clearTimeout(timer); }
   }
 
   async #byRelay(relay, path, opts, here, next) {
@@ -235,14 +243,19 @@ window.way = new class {
     this.away = true;
     for (const s of ends) s?.addEventListener('abort', stop);
     try {
-      if (tells) this.off = false;
-      const r = await fetch(relay + 'api/' + path, { ...opts, signal: ctl.signal }), body = await r.blob();
+      if (tells) this.off = this.unknown = false;
+      const { r, sealed, must } = await this.#seal.fetch(relay, path, { ...opts, signal: ctl.signal }, this.box?.seals), body = await r.blob(); this.sealed = sealed;
       // the relay's own word, not the box's: there is no way to the TV
-      if (tells && r.status >= 502) {
+      if (tells && !sealed && r.status >= 502) {
         const { since } = await body.text().then((t) => JSON.parse(t) || {}).catch(() => ({}));
         this.off = r.status > 502; this.goneAt = since > 0 ? Date.now() - since : 0; throw new Error('the box is not there');
       }
       if (next && r.ok) this.becomes();
+      // locked with an invitation that the box knows no more, it could not even be read there
+      if (!sealed && r.status === 401 && path.split('?')[0] === 'pair') return new Response(JSON.stringify({ error: tr`این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.` }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+      if (must && r.status === 401) { this.unknown = true; throw new Error('not known there, says the relay'); }
+      // what it says beside is not the TV's word either, so it is not shown as such
+      if (must && !sealed) return new Response(JSON.stringify({ error: r.status === 413 ? tr`این برای راه رله زیاد است. در خانه یا با اینترنت دیگری بفرست.` : r.status === 429 ? tr`رله می‌گوید کمی صبر کن.` : tr`تلویزیون جواب نمی‌دهد` }), { status: r.status, headers: { 'Content-Type': 'application/json' } });
       return new Response(body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
     } finally { for (const s of ends) s?.removeEventListener('abort', stop); }
   }

@@ -153,6 +153,21 @@ class Note(val tag: String, val soon: Boolean, val title: (String) -> String, va
             }
         })
 
+        /** Whoever is before the TV wants to be called: by this phone, or by any. */
+        fun call(mine: Boolean) = Note("call", true, { tx("$it: به من زنگ بزن", "$it: call me") }, {
+            if (mine) tx("همین الان زیر پیامت «به من زنگ بزن» را زدند.", "They pressed “Call me” under your message just now.") else tx("همین الان روی تلویزیون «به من زنگ بزن» را زدند.", "They pressed “Call me” on the TV just now.")
+        })
+        /** For the others who were asked. */
+        fun calls(name: String) = Note("call", true, { tx("$it: $name زنگ می‌زند", "$it: $name is calling") }, { tx("لازم نیست تو هم زنگ بزنی.", "You don’t need to call as well.") })
+        fun seen(m: VoiceMail.Mail) = Note("seen", false, { tx("$it: پیامت دیده شد", "$it: your message was seen") }, {
+            if (m.text.isNotEmpty()) "«${m.text.take(80)}${if (m.text.length > 80) "…" else ""}»" else if (m.video) tx("پیام تصویری‌ات را دیدند.", "They watched your video message.") else tx("پیام صوتی‌ات را شنیدند.", "They heard your voice message.")
+        })
+        /** [there]: it was on the TV. */
+        fun missed(r: Reminders.Reminder, there: Boolean) = Note("missed-${r.id}".take(64), true, { tx("$it: یادآور دیده نشد", "$it: a reminder was not seen") }, {
+            if (there) tx("«${r.text}» نیم ساعت است روی تلویزیون است و کسی «دیدم» را نزده.", "“${r.text}” has been on the TV for half an hour, and nobody pressed “Got it”.")
+            else tx("«${r.text}» روی تلویزیون نیامد. شاید تلویزیون خاموش است.", "“${r.text}” did not come on the TV. It may be off.")
+        })
+
         /** As a person says it: «۲۵ دقیقه», «۲ ساعت و ۱۰ دقیقه», «۳ روز»; "25 minutes", "2 h 10 min", "3 days". */
         fun lasted(ms: Long): String {
             val m = maxOf(1L, (ms + 30_000) / 60_000); val h = m / 60
@@ -213,9 +228,19 @@ class Pushes(stored: String?, private val save: (String) -> Unit, private val no
     /** [note] for each of them, for somebody else to send. */
     fun ready(note: Note): List<Push.Send> = synchronized(this) { subs }.map { Push.send(it, note, now()) }
 
-    /** To all of them. What an earlier one of its kind still had to say is out of date. */
-    @Synchronized fun tell(note: Note) {
-        for (s in subs) { queue.removeAll { it.phone == s.phone && it.note.tag == note.tag }; queue += Due(s.phone, note, elapsed() + TRIES) }
+    /** To all of them, or to those of [whom]. What an earlier one of its kind still had to say is out of date. */
+    @Synchronized fun tell(note: Note, whom: (String) -> Boolean = { true }) {
+        for (s in subs) if (whom(s.phone)) { queue.removeAll { it.phone == s.phone && it.note.tag == note.tag }; queue += Due(s.phone, note, elapsed() + TRIES) }
+    }
+
+    /** For somebody who waits before the TV: at this moment, to those of [whom]. Which phones' services took it within [wait] ms; the others are tried again as with all news. */
+    fun atOnce(note: Note, whom: (String) -> Boolean, wait: Long = 10_000): Set<String> {
+        val those = synchronized(this) { subs.filter { whom(it.phone) }.also { all -> queue.removeAll { d -> d.note.tag == note.tag && all.any { it.phone == d.phone } } } }
+        val end = System.nanoTime() + wait * 1_000_000
+        val said = those.map { s -> s to CompletableFuture<Int>().also { f -> thread(name = "push", isDaemon = true) { f.complete(runCatching { post(Push.send(s, note, now())) }.getOrDefault(0)) } } }
+        val took = said.filter { (_, f) -> try { f.get(maxOf(1L, end - System.nanoTime()), TimeUnit.NANOSECONDS) in 200..299 } catch (e: TimeoutException) { false } }.map { it.first.phone }.toSet()
+        tell(note) { p -> p !in took && those.any { it.phone == p } }
+        return took
     }
 
     /** Asked every few seconds: sends what is due. The internet may have only just come back, so what was not taken is tried again for some hours. */

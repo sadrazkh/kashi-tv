@@ -14,8 +14,6 @@ const sorry = (text) => { $('backupSorry').textContent = text; $('backupSorry').
 const longDate = (ms) => there(ms).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const inBdi = (list) => list.flatMap((name, i) => [...(i ? [tr`، `] : []), el('bdi', { textContent: name })]);
 
-/** As ask(); where the relay has no word of the box, that is no answer of the box's. */
-const askOnce = (path, body, seconds) => ask(path, body, seconds).catch((e) => { throw e.status >= 502 ? new Error('later') : e; });
 
 let drawnStep = 'none';
 function drawBackup() {

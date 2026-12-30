@@ -8,9 +8,10 @@ class Reminders(stored: String?, private val save: (String) -> Unit) {
     /**
      * [minute] of the day, [from] this moment on (in minutes since 1970). [day]: the last one it had its turn on.
      * [shown]: the day it was last on the TV, by its turn or because a phone asked, and when it was [seen] then, 0 while it was not.
+     * [tell]: the family is told when nobody has seen it; [told]: the last day that was so.
      */
     data class Reminder(val id: String, val text: String, val minute: Int, val once: Boolean = false, val from: Long = 0,
-                        val day: Long = 0, val shown: Long = 0, val seen: Long = 0)
+                        val day: Long = 0, val shown: Long = 0, val seen: Long = 0, val tell: Boolean = false, val told: Long = 0)
 
     private var list: List<Reminder> = read(stored)
     /** The moment it was last asked at. */
@@ -27,11 +28,11 @@ class Reminders(stored: String?, private val save: (String) -> Unit) {
             val id = o.optString("id"); val once = o.optBoolean("once")
             val old = list.firstOrNull { it.id == id }
             when {
-                old != null && old.minute == at && old.once == once -> old.copy(text = text)
+                old != null && old.minute == at && old.once == once -> old.copy(text = text, tell = if (o.has("tell")) o.optBoolean("tell") else old.tell)
                 // still on this phone's list, and gone since: its one time is over, or another phone took it away
                 old == null && id.isNotEmpty() -> null
                 // one made at ten for nine o'clock is for tomorrow; one for this minute comes now, even when that ends on the way here
-                else -> Reminder("${System.nanoTime()}$i", text, at, once, day * DAY + minute - 1)
+                else -> Reminder("${System.nanoTime()}$i", text, at, once, day * DAY + minute - 1, tell = o.optBoolean("tell"))
             }
         }
         list = next; write()
@@ -53,12 +54,23 @@ class Reminders(stored: String?, private val save: (String) -> Unit) {
 
     @Synchronized fun seen(id: String, day: Long, at: Long) = change(id) { it.copy(shown = day, seen = at) }
 
+    /** Those the family is to hear of, each once: their time came half an hour ago, and since then nobody pressed «دیدم». [ms]: this moment, as [seen] has it. */
+    @Synchronized fun missed(day: Long, minute: Int, ms: Long): List<Reminder> {
+        follow(day, minute)
+        val all = list.filter { r ->
+            val d = if (minute >= r.minute) day else day - 1; val at = d * DAY + r.minute; val since = day * DAY + minute - at
+            r.tell && r.told < d && at >= r.from && since in MISSED..HALF_DAY && r.seen < ms - (since + 1) * 60_000
+        }
+        for (r in all) { val d = if (minute >= r.minute) day else day - 1; change(r.id) { it.copy(told = d) } }
+        return all
+    }
+
     @Synchronized fun find(id: String): Reminder? = list.firstOrNull { it.id == id }
 
     @Synchronized fun json(day: Long, minute: Int): JSONArray {
         follow(day, minute)
         return JSONArray(list.sortedBy { it.minute }.map {
-            JSONObject().put("id", it.id).put("text", it.text).put("time", "%02d:%02d".format(java.util.Locale.ROOT, it.minute / 60, it.minute % 60)).put("once", it.once)
+            JSONObject().put("id", it.id).put("text", it.text).put("time", "%02d:%02d".format(java.util.Locale.ROOT, it.minute / 60, it.minute % 60)).put("once", it.once).put("tell", it.tell)
                 .put("shown", it.shown == day).put("seen", if (it.shown == day) it.seen else 0L)
         })
     }
@@ -80,7 +92,7 @@ class Reminders(stored: String?, private val save: (String) -> Unit) {
         val back = maxOf(0L, last - now)
         val days = if (back > DAY / 2) last / DAY - day else 0L
         last = now
-        val next = list.map { it.copy(from = minOf(it.from - back, now), day = it.day - days, shown = it.shown - days) }
+        val next = list.map { it.copy(from = minOf(it.from - back, now), day = it.day - days, shown = it.shown - days, told = it.told - days) }
             .filterNot { it.once && it.day > 0 && it.shown < day }
         if (next != list) { list = next; write() }
     }
@@ -88,12 +100,15 @@ class Reminders(stored: String?, private val save: (String) -> Unit) {
     private fun change(id: String, f: (Reminder) -> Reminder) { list = list.map { if (it.id == id) f(it) else it }; write() }
     private fun write() = save(JSONArray(list.map {
         JSONObject().put("id", it.id).put("text", it.text).put("minute", it.minute).put("once", it.once).put("from", it.from)
-            .put("day", it.day).put("shown", it.shown).put("seen", it.seen)
+            .put("day", it.day).put("shown", it.shown).put("seen", it.seen).put("tell", it.tell).put("told", it.told)
     }).toString())
 
     companion object {
         const val MAX = 12
         const val LATE = 120
+        /** Minutes after its time; and those after which it is no news any more. */
+        const val MISSED = 30L
+        private const val HALF_DAY = 720L
         private const val DAY = 1440L
 
         fun minuteOf(time: String): Int? = Regex("([01]\\d|2[0-3]):([0-5]\\d)").matchEntire(time)?.destructured?.let { (h, m) -> h.toInt() * 60 + m.toInt() }
@@ -104,7 +119,7 @@ class Reminders(stored: String?, private val save: (String) -> Unit) {
                 val day = it.getLong("day"); val seen = it.getLong("seen")
                 // before 0.4 [day] was also today's for one made for tomorrow: only a «دیدم» tells that it was on the TV
                 Reminder(it.getString("id"), it.getString("text"), it.getInt("minute"), it.optBoolean("once"), it.optLong("from"), day,
-                    it.optLong("shown", if (seen > 0) day else 0), seen)
+                    it.optLong("shown", if (seen > 0) day else 0), seen, it.optBoolean("tell"), it.optLong("told"))
             }
         } catch (e: Exception) { emptyList() }
     }

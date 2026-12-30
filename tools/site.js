@@ -16,11 +16,11 @@ function site(out, jsqr, name = version()) {
   const tag = name.replace(/[^\w.@/+-]/g, '');
   let html = fs.readFileSync(path.join(remote, 'index.html'), 'utf8');
   const put = (before, what) => { if (html.split(before).length !== 2) throw new Error('index.html has no single ' + before); html = html.replace(before, () => what + before); };
-  put('<title>', `<meta name="version" content="${tag}">\n<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; connect-src 'self' https:">\n`);
+  put('<title>', `<meta name="version" content="${tag}">\n<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https:">\n`);
   put('</head>', '<link rel="stylesheet" href="app.css">\n');
   put('<div id="app" hidden>', own('screens.html').replaceAll('VERSION', () => tag));
   put('    <div id="tiles"></div>', own('install.html'));
-  put('<script src="app.js">', '<script src="line.js"></script>\n<script src="way.js"></script>\n');
+  put('<script src="app.js">', '<script src="line.js"></script>\n<script src="seal.js"></script>\n<script src="way.js"></script>\n');
   put('</body>', '<script src="bell.js"></script>\n<script src="shell.js"></script>\n');
   fs.writeFileSync(path.join(out, 'index.html'), html);
 

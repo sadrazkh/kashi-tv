@@ -188,6 +188,7 @@
 
     // ---- the TVs of this phone
     '«{}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.': 'Remove “{}” from this phone? To get it back you’ll have to connect again.',
+    'پیامی که برایش هنوز نرفته هم پاک می‌شود.': 'A message that has not gone to it yet is deleted too.',
     'متصل به تلویزیون': 'Connected to the TV',
     'متصل به {}': 'Connected to {}',
     '{}، فهرست تلویزیون‌ها': '{}, list of TVs',

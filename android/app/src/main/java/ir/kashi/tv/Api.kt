@@ -31,6 +31,8 @@ interface Box {
     fun tiles(): List<Tile>
     fun saveTiles(tiles: List<Tile>)
     var theme: Int
+    /** How large the TV writes, of [Letters.SIZES]. */
+    var letters: Int
     /** The TV's own, of [Tongue.ALL]. */
     var language: String
     /** A sentence over the whole TV; [ring]: with a sound, until «دیدم» is pressed. */
@@ -77,6 +79,8 @@ interface Box {
     val cabinet: Cabinet
     val backup: Backup
     val care: Care
+    val voice: Voice
+    val daily: Programs
 }
 
 /** The films and files of the box (docs/api.md). An object with "error" in it says what is in the way, as a String does. */
@@ -123,6 +127,8 @@ interface YouTube {
     fun channel(id: String): JSONObject
     fun picture(id: String): ByteArray?
     fun play(id: String): String?
+    /** The video of that title, when it was opened from here lately. */
+    fun seen(title: String): String?
     /** Put by for later, or no more. */
     fun keep(id: String, on: Boolean): String?
     fun mine(id: String, name: String, on: Boolean): JSONObject
@@ -208,8 +214,48 @@ interface Care {
     /** Two seconds later. [by]: the name of the phone. */
     fun restart(by: String): String?
     fun close(pkg: String): String?
+    /** What the one before the TV asks of this phone: to be called. Null: nothing. */
+    fun call(phone: String): JSONObject?
+    /** This one calls now. */
+    fun answer(id: String, phone: String, name: String): String?
     /** Wakes the TV, or puts it to sleep. */
     fun power(on: Boolean): String?
+}
+
+/**
+ * What somebody says to the one before the TV, or shows them (docs/api.md). [phone]: whose request it is, by its id; no other's are
+ * known to it. "error" in an answer, or a String: what is in the way.
+ */
+interface Voice {
+    /** A number that changes with every change of any of them. */
+    val n: Long
+    fun list(phone: String): JSONObject
+    /** [from]: the phone's name. [seconds]: 0 where it does not know. */
+    fun begin(phone: String, from: String, kind: String, size: Long, seconds: Int): JSONObject
+    /** A written one, which has no pieces. */
+    fun write(phone: String, from: String, text: String): JSONObject
+    /** With the last one it is whole, and comes on the TV by itself. */
+    fun piece(phone: String, id: String, at: Long, b: ByteArray): JSONObject
+    fun again(phone: String, id: String): String?
+    fun remove(phone: String, id: String): String?
+}
+
+/** What comes on the TV by itself at its hour, and the photos while nobody does anything (docs/api.md). */
+interface Programs {
+    /** A number that changes with every change of any of them. */
+    val n: Long
+    fun all(): JSONObject
+    /** All of them; false, and nothing changes, when one is none. */
+    fun put(a: JSONArray?): Boolean
+    fun has(id: String): Boolean
+    /** This moment, with no question. Up to a minute. */
+    fun now(id: String): String?
+    /** Minutes; false: not those. */
+    fun rest(after: Int): Boolean
+    /** Whether it asks after a start about what was on before it. */
+    fun again(on: Boolean)
+    /** Somebody of the family does something with the TV. */
+    fun somebody()
 }
 
 /**
@@ -219,12 +265,27 @@ interface Care {
 class Api(private val box: Box, private val pairing: Pairing, private val reminders: Reminders, private val links: QuickLinks) {
     class Reply(val status: Int, val type: String, val body: ByteArray)
 
-    fun handle(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply =
-        Tongue.speaking(asked(query["lang"])) { answer(method, path, query, token, body) }
+    /** A phone of this box: only what it sends is worth keeping. */
+    fun knows(token: String?): Boolean = pairing.device(token) != null
 
-    private fun answer(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply {
+    /** [by]: the phone, where something else than its key has shown who it is. */
+    fun handle(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray, by: Pairing.Device? = null): Reply =
+        Tongue.speaking(asked(query["lang"])) { answer(method, path, query, token, body, by) }
+
+    private val sealed = Sealed()
+    /** One that came by the relay locked, and goes back so. [far]: what is known of where it came from. */
+    fun sealed(body: ByteArray, far: Map<String, String>): Reply {
+        val a = sealed.open(body, pairing.hashes()) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        val r = if (!sealed.fresh(a)) Reply(425, "application/json", "{}".toByteArray())
+            else try { handle(a.method, a.path, a.query + far, null, a.body, pairing.byHash(a.hash)) } catch (e: Exception) { error(500, tx("نشد", "That didn’t work")) }
+        return Reply(200, "application/octet-stream", sealed.close(a, r))
+    }
+
+    private fun answer(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray, by: Pairing.Device?): Reply {
         val o = if (method == "POST" && path !in RAW) {
-            try { JSONObject(String(body, Charsets.UTF_8).ifBlank { "{}" }) } catch (e: Exception) { return error(400, tx("درخواست خوانا نبود", "The request could not be read")) }
+            val unread = { error(400, tx("درخواست خوانا نبود", "The request could not be read")) }
+            // Android's reader calls itself for each bracket: with thousands of them that is no exception, and nobody above here would stop it
+            try { JSONObject(String(body, Charsets.UTF_8).ifBlank { "{}" }) } catch (e: Exception) { return unread() } catch (e: StackOverflowError) { return unread() }
         } else JSONObject()
         val what = "$method $path"
 
@@ -240,11 +301,12 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "GET /api/go" -> return links.find(query["c"])?.let { json(JSONObject().put("label", it.label)) } ?: error(404, GONE)
             "POST /api/go" -> return links.find(o.optString("c"))?.let { go(it) } ?: error(404, GONE)
         }
-        val me = pairing.device(token) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        val me = by ?: pairing.device(token) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        if (method == "POST") box.daily.somebody()
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1)) }
+            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("letters", box.letters).put("seals", 1).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n).put("daily", box.daily.n)) }
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("آیکون پیدا نشد", "Icon not found"))
             "POST /api/key" -> {
@@ -325,6 +387,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 if (n == null || n.toInt() !in THEMES || n.toDouble() != n.toInt().toDouble()) error(400, tx("شماره‌ی تم باید عددی صحیح بین ۱ و ۹ باشد", "The theme must be a whole number from 1 to 9"))
                 else { box.theme = n.toInt(); ok() }
             }
+            "POST /api/letters" -> (o.opt("size") as? Int).let { if (it == null || it !in Letters.SIZES) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else { box.letters = it; ok() } }
             "POST /api/tiles" -> {
                 val t = Tile.parseList(o.optJSONArray("tiles"))
                 if (t == null) error(400, tx("حداکثر ${Tile.MAX} کاشی، هر کدام با نام", "At most ${Tile.MAX} tiles, each with a name")) else { box.saveTiles(t); ok() }
@@ -338,7 +401,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             }
             "POST /api/install" -> {
                 val url = o.optString("url").trim()
-                if (!Links.allowed(url)) error(400, tx("این نشانی فایل نیست", "This address is not a file")) else unless(box.install(url))
+                if (!Links.allowed(url)) error(400, tx("این نشانی فایل نیست", "This address is not a file"))
+                else if (!Links.safe(url)) error(400, tx("برنامه فقط از نشانی‌ای نصب می‌شود که با https شروع شود", "An app is only installed from an address that starts with https")) else unless(box.install(url))
             }
             "POST /api/update" -> unless(box.update())
             "POST /api/update/later" -> { box.updateLater(); ok() }
@@ -405,6 +469,25 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/care/restart" -> unless(box.care.restart(me.name))
             "POST /api/care/close" -> o.optString("pkg").let { if (!APP.matches(it)) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.care.close(it)) }
             "POST /api/power" -> if (o.opt("on") !is Boolean) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.care.power(o.getBoolean("on")))
+            "POST /api/call/answer" -> unless(box.care.answer(o.optString("id"), me.id, me.name))
+            "GET /api/voice" -> json(box.voice.list(me.id))
+            "POST /api/voice/new" -> {
+                val kind = o.optString("kind"); val size = o.optLong("size")
+                if (kind == VoiceMail.TEXT) o.optString("text").trim().take(300).let { if (it.isEmpty()) error(400, tx("پیام خالی است", "The message is empty")) else unlessError(box.voice.write(me.id, me.name, it)) }
+                else if (kind != VoiceMail.SOUND && kind != VoiceMail.VIDEO) error(400, tx("درخواست خوانا نبود", "The request could not be read"))
+                else if (size <= 0) error(400, tx("این پیام خالی است", "This message is empty")) else unlessError(box.voice.begin(me.id, me.name, kind, size, o.optInt("seconds")))
+            }
+            "POST /api/voice/piece" -> {
+                val at = query["at"]?.toLongOrNull()
+                if (at == null || at < 0) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unlessError(box.voice.piece(me.id, query["id"] ?: "", at, body))
+            }
+            "POST /api/voice/again" -> unless(box.voice.again(me.id, o.optString("id")))
+            "POST /api/voice/remove" -> unless(box.voice.remove(me.id, o.optString("id")))
+            "GET /api/daily" -> json(box.daily.all())
+            "POST /api/daily" -> done(box.daily.put(o.optJSONArray("programs")), tx("هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر ${Daily.MAX} تا", "Each one needs a time, a name and something to play, and there can be at most ${Daily.MAX}"))
+            "POST /api/daily/now" -> o.optString("id").let { if (box.daily.has(it)) unless(box.daily.now(it)) else error(404, tx("این برنامه دیگر نیست", "This one is no longer there")) }
+            "POST /api/daily/rest" -> if (box.daily.rest(o.optInt("after", -1))) ok() else error(400, tx("درخواست خوانا نبود", "The request could not be read"))
+            "POST /api/daily/again" -> { box.daily.again(o.optBoolean("on")); ok() }
             "GET /api/live/groups" -> unlessError(box.live.groups())
             "GET /api/live/channels" -> unlessError(box.live.channels(query["in"] ?: "", query["q"] ?: "", query["from"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0))
             "GET /api/live/logo" -> box.live.logo(query["id"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("لوگو ندارد", "It has no logo"))
@@ -480,7 +563,9 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         /** The name of an app, with nothing in it that a shell could take for more. */
         val APP = Regex("[A-Za-z][A-Za-z0-9_]{0,99}(\\.[A-Za-z][A-Za-z0-9_]{0,99}){1,9}")
         /** What these bring is not JSON. */
-        val RAW = setOf("/api/photo", "/api/films/piece", "/api/files/piece", "/api/backup/piece")
+        /** Without a key: there a code of their own is what counts. */
+        val OPEN = setOf("/api/pair", "/api/go")
+        val RAW = setOf("/api/photo", "/api/films/piece", "/api/files/piece", "/api/backup/piece", "/api/voice/piece")
         /** The most a phone gets of a file at once. */
         const val PIECE = 1 shl 20
         private val GONE get() = tx("این لینک دیگر کار نمی‌کند", "This link no longer works")

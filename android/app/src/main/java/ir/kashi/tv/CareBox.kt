@@ -37,6 +37,7 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
     // each phone's keys are looked at on the way in, which is nothing to wait for at a start
     private val pushes by lazy { Pushes(prefs.getString("phones", null), { prefs.edit().putString("phones", it).apply() }, parts.clock::ms, SystemClock::elapsedRealtime, ::post) }
     private val watch = Watch(SystemClock::elapsedRealtime)
+    private val calls = Calls(prefs.getString("calls", null), { prefs.edit().putString("calls", it).commit() }, BuildConfig.BUILT_AT, parts.clock::ms)
 
     /** Whether there is internet, null while nobody knows; since when, and when it was last looked for. */
     @Volatile private var net: Boolean? = null
@@ -97,6 +98,10 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
         val since = online ?: return
         if (!news.steady) return
         for (what in news.begun()) pushes.tell(if (what == News.VPN) Note.VPN else Note.FULL)
+        // a box that has only just come back still shows what was due meanwhile: it is looked at first
+        if (SystemClock.elapsedRealtime() > 30 * 60_000) parts.box.clock().let { (day, minute) ->
+            for (r in parts.reminders.missed(day, minute, parts.clock.ms())) pushes.tell(Note.missed(r, there = r.shown >= if (minute >= r.minute) day else day - 1))
+        }
         val there = SystemClock.elapsedRealtime() - since
         val away = parts.away
         // whether the phones were told that it is gone, only the relay knows
@@ -137,7 +142,7 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
     private fun locks() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && RemoteKeys.live != null
 
     override fun all(phone: String): JSONObject = JSONObject().put("now", parts.clock.ms()).put("up", SystemClock.elapsedRealtime()).put("news", news.json())
-        .put("push", pushes.has(phone)).put("watch", watches())
+        .put("push", pushes.has(phone)).put("watch", watches()).put("calls", calls.json(phone))
 
     private fun watches(): String = when {
         parts.place == null -> "none"
@@ -150,6 +155,32 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
         if (!news.right) tx("ساعت باکس هنوز درست نیست. چند دقیقه‌ی دیگر دوباره بزن.", "The box’s clock is not right yet. Try again in a few minutes.") else pushes.add(to)
     override fun quiet(phone: String) = pushes.remove(phone)
     override fun speaks(phone: String, language: String) = pushes.speaks(phone, language)
+
+    // ---- «به من زنگ بزن»
+
+    override fun call(phone: String): JSONObject? = calls.open(phone)?.let { JSONObject().put("id", it.id).put("at", it.at).put("mine", it.to.isNotEmpty()) }
+    /** When that was last said, if it was a moment ago; 0: it was not. */
+    fun called(): Long = calls.lately(10 * 60_000)
+
+    /** Somebody before the TV wants to be called. Up to 10 seconds. The names of the phones that were reached. */
+    fun call(c: Calling): List<String> {
+        val it = calls.ask(c.to)
+        val took = pushes.atOnce(Note.call(mine = c.to.isNotEmpty()), it::isFor)
+        return parts.pairing.devices().filter { d -> d.id in took }.map { d -> d.name }
+    }
+
+    override fun answer(id: String, phone: String, name: String): String? {
+        val a = calls.answer(id, phone, name) ?: return tx("این درخواست دیگر نیست", "This request is no longer there")
+        // its first yes came, and only the answer to it was lost
+        if (!a.first && a.call.by == name) return null
+        if (!a.first) return tx("${a.call.by} زودتر جواب داد", "${a.call.by} answered first")
+        parts.box.answered(name)
+        pushes.tell(Note.calls(name)) { it != phone && a.call.isFor(it) }
+        return null
+    }
+
+    /** «دیدم» was pressed under it: whoever sent it is told. */
+    fun seen(m: VoiceMail.Mail) = pushes.tell(Note.seen(m)) { it == m.phone }
 
     override fun restart(by: String): String? {
         if (parts.box.backup.leaves) return tx("پشتیبان دارد برمی‌گردد. کمی صبر کن.", "A backup is being restored. Wait a moment.")
@@ -183,15 +214,11 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
     override fun power(on: Boolean): String? {
         if (awake == on) return null
         if (parts.shell.known && parts.shell.output("input keyevent ${if (on) KeyEvent.KEYCODE_WAKEUP else KeyEvent.KEYCODE_SLEEP}", 6) != null && turns(on)) return null
-        if (on) wake() else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) RemoteKeys.live?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+        if (on) parts.box.wake() else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) RemoteKeys.live?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
         return if (turns(on)) null
             else if (on) tx("از این‌جا بیدار نشد. با کنترل خود تلویزیون روشنش کن.", "It didn’t wake up from here. Turn it on with the TV’s own remote.")
             else tx("کاشی اجازه‌ی خواباندن این تلویزیون را ندارد. در گوشی «بیشتر» و بعد «دسترسی‌ها» را ببین.", "Kashi may not put this TV to sleep. On the phone look at “More”, then “Permissions”.")
     }
-
-    /** What an app may do by itself; a newer Android does not listen to every app. */
-    @Suppress("DEPRECATION")
-    private fun wake() = runCatching { power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "kashi:wake").acquire(3_000) }
 
     private fun turns(on: Boolean): Boolean {
         repeat(15) { if (awake == on) return true; Thread.sleep(200) }

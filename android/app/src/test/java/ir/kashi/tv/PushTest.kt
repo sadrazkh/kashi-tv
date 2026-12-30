@@ -112,7 +112,8 @@ class PushTest {
     private var now = 1_800_000_000_000L
     private var elapsed = 0L
     private var answer: (Push.Send) -> Int = { 201 }
-    private val out = ArrayList<Push.Send>()
+    /** Written to by several at once, where all are told in one moment. */
+    private val out: MutableList<Push.Send> = java.util.Collections.synchronizedList(ArrayList())
     private fun pushes(stored: String? = null) = Pushes(stored, { saved = it }, { now }, { elapsed }) { out += it; answer(it) }
     private fun told() = out.map { open(it.body).getString("title") }.also { out.clear() }
     private val hers = "endpoint" to "https://web.push.apple.com/hers"
@@ -160,6 +161,24 @@ class PushTest {
         answer = { 503 }; p.tell(Note.GONE); repeat(2_000) { p.work(); elapsed += 15_000 }; assertTrue("${out.size}", out.size in 10..30); out.clear(); answer = { 201 }; p.work(); assertEquals(0, out.size)
         // nor for a phone that is gone meanwhile
         answer = { 503 }; p.tell(Note.GONE); p.work(); out.clear(); p.remove("1"); elapsed += 3_600_000; p.work(); assertEquals(0, out.size)
+    }
+
+    @Test fun somebodyWaitsBeforeTheTv() {
+        val p = pushes(); assertNull(p.add(sub())); assertNull(p.add(sub("2", Tongue.EN, hers, "name" to "Mum’s TV"))); out.clear()
+        assertEquals(setOf("1", "2"), p.atOnce(Note.call(mine = false), { true })); assertEquals(setOf("تلویزیون مامان‌بزرگ: به من زنگ بزن", "Mum’s TV: call me"), told().toSet()); p.work(); assertEquals("once each", 0, out.size)
+        assertEquals(setOf("2"), p.atOnce(Note.call(mine = true), { it == "2" })); assertEquals(1, told().size); assertEquals(emptySet<String>(), p.atOnce(Note.call(true), { it == "9" }))
+        // the one that did not get it is told later, and only that one
+        answer = { if ("apple" in it.url) 503 else 201 }; assertEquals(setOf("1"), p.atOnce(Note.call(false), { true })); out.clear(); answer = { 201 }; p.work(); assertEquals(listOf("Mum’s TV: call me"), told())
+        // a service that never answers is not waited for
+        answer = { if ("apple" in it.url) Thread.sleep(1_500); 201 }; val from = System.nanoTime(); assertEquals(setOf("1"), p.atOnce(Note.call(false), { true }, wait = 300)); assertTrue((System.nanoTime() - from) / 1_000_000 < 1_200)
+        Thread.sleep(1_600); answer = { 201 }; out.clear(); p.tell(Note.calls("سارا")) { it == "1" }; p.tell(Note.GONE) { false }; p.work(); assertTrue(told().contains("تلویزیون مامان‌بزرگ: سارا زنگ می‌زند"))
+    }
+
+    @Test fun whatTheFamilyIsToldOfMessages() {
+        val m = VoiceMail.Mail("1", "p", "سارا", false, 0, 0, 0); val r = Reminders.Reminder("12345", "قرص فشار", 540)
+        val all = listOf(Note.call(true), Note.call(false), Note.calls("X"), Note.seen(m), Note.seen(m.copy(video = true)), Note.missed(r, true), Note.missed(r, false))
+        for (n in all) for (lang in Tongue.ALL) Tongue.speaking(lang) { assertTrue(n.title("خانه").startsWith("خانه: ")); assertTrue(n.body(), n.body().length in 5..150); assertTrue(n.tag.length <= 64) }
+        assertEquals("«سلام»", Note.seen(m.copy(text = "سلام")).body()); assertEquals(83, Note.seen(m.copy(text = "س".repeat(300))).body().length); assertEquals("two reminders are two", 2, setOf(Note.missed(r, true).tag, Note.missed(r.copy(id = "2"), true).tag).size)
     }
 
     // ---- what is left with the relay

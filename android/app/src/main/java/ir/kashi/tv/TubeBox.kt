@@ -198,6 +198,8 @@ class TubeBox(private val file: File, private val pictures: File, private val ke
         return null
     }
 
+    @Synchronized override fun seen(title: String): String? { load(); return seen.firstOrNull { it.title.isNotEmpty() && it.title.trim().equals(title.trim(), ignoreCase = true) }?.id }
+
     private fun keepSeen() = kept.put("seen", JSONArray(seen.map { it.toJson() }).toString())
 
     /** One that came as a link, and that no list told of: what YouTube tells of it to everybody. */

@@ -57,7 +57,7 @@ function el(tag, props, ...children) {
 const latin = (s) => s.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15).replace(/\D/g, '');
 
 function keepToken(t) { token = t; if (APP) way.keepToken(t); else if (t) localStorage.setItem('token', t); else localStorage.removeItem('token'); }
-function forget() { grow(false); keepToken(null); show(); }
+function forget() { grow(false); dropTape(); dropMail(token); keepToken(null); show(); }
 
 $('pairForm').onsubmit = async (e) => {
   e.preventDefault();
@@ -313,7 +313,7 @@ function drawTongue() {
   for (const b of document.querySelectorAll('[data-speak]')) b.setAttribute('aria-pressed', String(b.dataset.speak === (ENGLISH ? 'en' : 'fa')));
   for (const b of document.querySelectorAll('[data-tv-speaks]')) b.setAttribute('aria-pressed', String(b.dataset.tvSpeaks === state.lang));
 }
-for (const b of document.querySelectorAll('[data-speak]')) b.onclick = () => { if (b.dataset.speak !== (ENGLISH ? 'en' : 'fa')) speak(b.dataset.speak); };
+for (const b of document.querySelectorAll('[data-speak]')) b.onclick = () => { if (b.dataset.speak !== (ENGLISH ? 'en' : 'fa') && (!unsaved() || confirm(tr`زبان که عوض شود، این صفحه از نو باز می‌شود و چیزی که هنوز نرفته یا ذخیره نشده از دست می‌رود. عوض شود؟`))) speak(b.dataset.speak); };
 for (const b of document.querySelectorAll('[data-tv-speaks]')) b.onclick = async () => {
   const lang = b.dataset.tvSpeaks;
   if (lang !== state.lang && await tell('language', { lang }, tr`زبان تلویزیون عوض شد`)) { state.lang = lang; drawTongue(); }
@@ -339,9 +339,17 @@ function drawTheme() {
     });
   }
   $('themeName').textContent = THEMES[theme - 1];
+  // a box from before v0.20 writes in one size
+  $('lettersPart').hidden = !Number.isInteger(state.letters); if (!sizing) for (const b of document.querySelectorAll('[data-letters]')) b.setAttribute('aria-pressed', String(+b.dataset.letters === state.letters));
   for (const b of $('themes').children) b.setAttribute('aria-pressed', String(+b.dataset.theme === theme));
 }
 
+let sizing = 0;
+for (const b of document.querySelectorAll('[data-letters]')) b.onclick = async () => {
+  if (b.getAttribute('aria-pressed') === 'true') return;
+  for (const o of document.querySelectorAll('[data-letters]')) o.setAttribute('aria-pressed', String(o === b)); sizing++;
+  await tell('letters', { size: +b.dataset.letters }, tr`نوشته‌های تلویزیون: ${b.textContent}`); sizing--; refresh();
+};
 async function chooseTheme(theme) {
   if (!state?.owner || savingTheme || state.theme === theme) return;
   savingTheme = true;
@@ -363,6 +371,7 @@ function symbol(t) {
   if (t.kind === 'photos') return 3;
   if (t.kind === 'link') return 5;
   if (t.kind === 'films') return 7;
+  if (t.kind === 'call') return 9;
   if (/^yt$|youtube|smarttube|teamsmart/i.test(t.target)) return 0;
   if (/filimo/i.test(t.target)) return 1;
   if (/telewebion/i.test(t.target)) return 2;
@@ -378,7 +387,8 @@ function drawTiles() {
   const now = JSON.stringify(state.tiles);
   if (now === drawnTiles) return;
   drawnTiles = now;
-  $('tiles').replaceChildren(...state.tiles.map((t) => {
+  // «به من زنگ بزن» is for who stands before the TV, and nothing to press here
+  $('tiles').replaceChildren(...state.tiles.filter((t) => t.kind !== 'call').map((t) => {
     const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : t.kind === 'films' ? go('films') : openApp(t.target)) }, el('span', { textContent: t.label }));
     b.dataset.color = t.color;
     const id = symbol(t);
@@ -482,7 +492,7 @@ async function fetchFor(what, draw) {
   try { const r = await ask(what); if (asked === token) draw(r); } catch (e) { toast(why(e)); }
 }
 const loadPhones = () => fetchFor('devices', (d) => $('devices').replaceChildren(...d.devices.map((p) => el('li', {}, el('span', { textContent: p.me ? tr`${p.name} (همین گوشی)` : p.owner && !newer() ? tr`${p.name} (مدیر)` : p.name }),
-  ...(p.me ? [] : [el('button', { className: 'small', textContent: tr`قطع کن`, onclick: async () => { if (await tell('devices/remove', { id: p.id })) loadPhones(); } })])))));
+  ...(p.me ? [] : [el('button', { className: 'small', textContent: tr`قطع کن`, onclick: async () => { if (confirm(tr`${quoted(p.name)} دیگر به این تلویزیون راه نداشته باشد؟ دعوت‌هایی که هنوز کسی بازشان نکرده هم از کار می‌افتند. لینک‌های یک‌ضربه‌ای می‌مانند.`) && await tell('devices/remove', { id: p.id })) loadPhones(); } })])))));
 
 function drawApps() {
   $('apps').replaceChildren(...apps.map((a) => {
@@ -656,9 +666,11 @@ function drawReminders() {
   const now = JSON.stringify([newer(), reminders, reminders.map(today)]);
   if (now === drawnReminders) return;
   drawnReminders = now;
+  $('remindersPart').hidden = !reminders.length;
   $('reminders').replaceChildren(...reminders.map((r) => el('li', {}, el('span', { textContent: digits(r.time) + '  ' + r.text }),
     el('span', { className: 'hint', textContent: [newer() && (r.once ? tr`فقط یک بار` : tr`هر روز`), today(r)].filter(Boolean).join(tr`، `) }),
     ...(newer() ? [el('button', { className: 'small', textContent: tr`الان بفرست`, onclick: async () => { if (await tell('reminders/now', { id: r.id }, RINGS, 20)) readReminders().catch(() => {}); } })] : []),
+    ...('tell' in r ? [toggle(tr`ندید خبر بده`, r.tell, () => saveReminders((all) => all.map((x) => (x.id === r.id ? { ...x, tell: !r.tell } : x))))] : []),
     el('button', { className: 'small', textContent: tr`بردار`, onclick: () => saveReminders((all) => all.filter((x) => x.id !== r.id)) }))));
 }
 async function readReminders() {
@@ -680,7 +692,7 @@ $('sayForm').onsubmit = async (e) => {
   e.preventDefault();
   const text = sentence(); if (!text) return;
   $('sayNow').disabled = true;
-  if (await tell('message', newer() ? { text, ring: true } : { text }, newer() ? RINGS : tr`پیام روی تلویزیون است`, 20)) $('say').value = '';
+  if (hasCalls() ? await writeTo(text) : await tell('message', newer() ? { text, ring: true } : { text }, newer() ? RINGS : tr`پیام روی تلویزیون است`, 20)) $('say').value = '';
   $('sayNow').disabled = false;
 };
 $('sayLater').onclick = async () => {
@@ -689,7 +701,7 @@ $('sayLater').onclick = async () => {
   if (!time) { toast(tr`ساعتش را هم بگذار`); return $('sayTime').focus(); }
   if (text.length > 120) return toast(tr`برای یادآور کوتاه‌تر بنویس`);
   $('sayLater').disabled = true;
-  if (await saveReminders((all) => [...all, newer() ? { text, time, once: $('sayOnce').checked } : { text, time }])) {
+  if (await saveReminders((all) => [...all, newer() ? { text, time, once: $('sayOnce').checked, ...(hasCalls() && { tell: $('sayTell').checked }) } : { text, time }])) {
     toast(newer() && time === now ? tr`همین حالا می‌آید` : newer() && time < now ? tr`از فردا ساعت ${digits(time)} روی تلویزیون می‌آید` : tr`ساعت ${digits(time)} روی تلویزیون می‌آید`); $('sayForm').reset();
   }
   $('sayLater').disabled = false;
@@ -736,7 +748,7 @@ function drawGiven() {
 $('wifiLater').onclick = () => { $('wifiLater').hidden = true; const row = el('li', {}, joinForm(null, true, true)); $('given').append(row); row.querySelector('input').focus(); };
 function network(n) {
   const b = el('button', { className: 'net' }), here = n.ssid === wifi.ssid;
-  b.innerHTML = `<svg viewBox="0 0 24 24" role="img" aria-label="${tr`آنتن ${digits(n.level)} از ۴`}">${WAVES.map((d, i) => `<path d="${d}"${i < n.level ? '' : ' opacity=".25"'}/>`).join('')}</svg>`;
+  b.innerHTML = `<svg viewBox="0 0 24 24" role="img" aria-label="${tr`آنتن ${digits(Number(n.level) || 0)} از ۴`}">${WAVES.map((d, i) => `<path d="${d}"${i < n.level ? '' : ' opacity=".25"'}/>`).join('')}</svg>`;
   b.append(el('span', { textContent: n.ssid, dir: 'auto' }), el('small', { textContent: here ? tr`وصل است` : n.known ? tr`رمزش را دارد` : n.lock ? '' : tr`بی‌رمز` }));
   if (n.lock && !n.known) b.insertAdjacentHTML('beforeend', LOCK);
   const row = el('li', {}, b);
@@ -840,6 +852,7 @@ $('photoFiles').onchange = async () => {
 const FAR = {
   straight: tr`این گوشی همین حالا مستقیم و رمزشده به تلویزیون وصل است. رله فقط این دو را به هم معرفی کرده.`,
   bridge: tr`این گوشی همین حالا رمزشده وصل است. بسته‌ها از رله رد می‌شوند، ولی رله نمی‌تواند آن‌ها را بخواند.`,
+  sealed: tr`این گوشی همین حالا از خود رله وصل است، چون راه مستقیم از این‌جا باز نشد. همه چیز قفل‌شده رد می‌شود و رله نمی‌تواند آن را بخواند.`,
   relay: tr`این گوشی همین حالا از خود رله وصل است. برای راه مستقیم و رمزشده، رله و باکس باید نسخه‌ی ۰.۶ یا تازه‌تر باشند و پورت UDP 443 سرور باز.`
 };
 function drawAway() {
@@ -931,14 +944,14 @@ const TABS = ['home', 'keys', 'more'];
 /** The pages of what can be open on the TV: they share one tab (drawHere in now.js). [INNER]: what one of them has in it, with a way back of its own. */
 const STAGES = ['channels', 'youtube', 'films'], INNER = ['tubeFound', 'tubeChannel'];
 /** What a page asks the box for when it is opened, and what it does when it is left. */
-const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => loadLive(), sayPage: () => readReminders().catch((e) => toast(why(e))), photosPage: () => fetchFor('photos', (r) => { photos = r.photos; drawPhotos(); }),
+const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => loadLive(), sayPage: () => { readReminders().catch((e) => toast(why(e))); openVoice(); }, photosPage: () => { fetchFor('photos', (r) => { photos = r.photos; drawPhotos(); }); loadDaily(); },
   accessPage: () => watchAccess(), netPage: () => { if ('wifi' in state) lookForWifi(); }, appsPage: () => fetchFor('apps', (r) => { apps = r.apps; drawApps(); }), phonesPage: () => { loadPhones(); fetchFor('links', (r) => drawLinks(r.links)); } };
 const LEAVES = { keys: () => writing(false), netPage: () => leaveWifi() };
 /** What can lie over a page: the picture on the whole phone, and what now.js and the app (shell.js) add. */
 const OVER = { full: (on) => grow(on) }, lies = new Set();
 /** Besides a film on its way, what a page would lose if it were loaded anew: each says whether it has such a thing. */
 const UNSAVED = [], unsaved = () => onItsWay() || UNSAVED.some((f) => f());
-const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'carePage' ? hasCare() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
+const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'carePage' ? hasCare() : p === 'dailyPage' ? settings() && hasDaily() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
 const rowOf = (page) => document.querySelector(`#more [data-page="${page}"]`);
 
 /**
@@ -1015,7 +1028,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare(); otherVoice(); otherCalls(); otherDaily();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
@@ -1036,7 +1049,7 @@ async function refresh() {
     if (APP) { way.saw(state); way.lost(false); }
     drawKind(); drawTheme(); drawTongue(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
-    sawTube(); sawFiles(); sawBackup(sent); sawCare();
+    sawTube(); sawFiles(); sawBackup(sent); sawCare(); sawVoice(); sawCall(); sawDaily();
     // who sent one waits for its «دیدم»
     if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();

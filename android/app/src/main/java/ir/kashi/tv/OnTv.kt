@@ -149,6 +149,17 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         return if (on.pkg == pkg) on.act(what, ms) else tx("الان چیز دیگری روی تلویزیون است. نگاهش کن و دوباره بزن.", "Something else is on the TV now. Take a look and press again.")
     }
 
+    /** Something is on in the app in front, playing or held for a while. */
+    fun busy(): Boolean = on(wait = true) != null
+
+    /** The channel that is on, or the video of YouTube that was opened by Kashi. */
+    fun whole(): Last.On? {
+        liveNow.fresh().takeIf { it.optBoolean("open") && it.optString("state") == Heard.PLAYING }?.let { o -> return o.optJSONObject("channel")?.let { Last.On(Daily.LIVE, it.optString("id"), it.optString("name")) } }
+        val all = heard().map { it.first }; if (all.none { it.state == Heard.PLAYING }) return null
+        val h = Heard.choose(all, if (all.size == 1) null else RemoteKeys.live?.shown(), ctx.packageName, SystemClock.elapsedRealtime())?.takeIf { it.state == Heard.PLAYING && it.title.isNotEmpty() } ?: return null
+        return parts.box.youtube.seen(h.title)?.let { Last.On(Daily.VIDEO, it, h.title) }
+    }
+
     /** The play key. False: there is nothing here that it could be for. */
     fun toggle(): Boolean { (on(wait = true) ?: return false).act("toggle", 0); return true }
 

@@ -53,6 +53,10 @@
       <p id="newerText"></p>
       <div id="newerKeys"><button id="newerYes" class="small">نصب کن</button><button id="newerNo" class="small">بعداً</button></div>
     </section>
+    <section id="calling" class="need" role="status" hidden>
+      <p><b id="callText"></b><small id="callWhen"></small></p>
+      <div id="callKeys"><button id="callYes" class="small">الان زنگ می‌زنم</button><button id="callLater" class="small">بعداً</button></div>
+    </section>
     <div id="tiles"></div>
     <div id="ways" hidden>
       <button id="liveWay"><img src="symbol-8.png" alt="">زنده</button>
@@ -188,6 +192,7 @@
       <div id="tubeGroups" class="chips" role="group" aria-label="دسته‌ی ویدیوها" hidden></div>
       <section id="tubeShelf">
         <div id="tubeShelfHead" hidden><h2 id="tubeShelfName"></h2><small id="tubeBusy" role="status"></small><button id="tubeDrop" class="small" hidden>برداشتن کانال</button></div>
+        <button id="tubeDaily" class="small" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.300l3.500 2"/></svg>تازه‌ترینش، هر روز سر ساعت</button>
         <p id="tubeSaid" class="hint" role="status"></p>
         <button id="tubeAgain" class="small" hidden>دوباره</button>
         <ul class="clips"></ul>
@@ -215,6 +220,7 @@
     <div id="tubeChannel" hidden>
       <div id="channelHead"><span id="channelFace"></span><h2 id="channelName" tabindex="-1"></h2></div>
       <button id="channelHold" class="small" hidden></button>
+      <button id="channelDaily" class="small" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.300l3.500 2"/></svg>تازه‌ترینش، هر روز سر ساعت</button>
       <p id="channelSaid" class="hint" role="status"></p>
       <button id="channelAgain" class="small" hidden>دوباره</button>
       <ul class="clips"></ul>
@@ -297,7 +303,8 @@
   <main id="more" class="screen page" hidden>
     <section id="setup"></section>
     <div class="rows">
-      <button data-page="sayPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5"/></svg><span><b>پیام و یادآور</b><small>و باز کردن لینک روی تلویزیون</small></span></button>
+      <button data-page="sayPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5"/></svg><span><b>پیام و یادآور</b><small id="sayLine"></small></span></button>
+      <button data-page="dailyPage" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.300l3.500 2"/></svg><span><b>سر ساعت، خودش</b><small>مثلاً اخبار، هر شب ساعت ۲۰:۳۰</small></span></button>
       <button data-page="photosPage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 4 5"/></svg><span><b>عکس‌ها</b><small>عکس‌های خانواده روی تلویزیون</small></span></button>
       <button data-page="filesPage" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v10H3zM3 9h9"/></svg><span><b>فایل‌ها</b><small>مرتب کردن فایل‌های باکس و فلش</small></span></button>
       <button data-page="vpnPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.500 7.800-8 9-4.500-1.200-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5"/></svg><span><b>فیلترشکن</b><small id="vpnNow"></small></span></button>
@@ -333,10 +340,39 @@
             <label><input type="radio" name="often" id="sayOnce"><span>فقط یک بار</span></label>
           </div>
         </div>
+        <label id="sayTellRow" class="tick" hidden><input id="sayTell" type="checkbox"> اگر تا نیم ساعت «دیدم» را نزد، به ما خبر بده</label>
+        <p id="sayTellHow" class="hint" hidden>خبر به گوشی‌هایی می‌رسد که در «مراقبت» خبر گرفتن را روشن کرده‌اند.</p>
         <p id="sayAbroad" class="hint" hidden></p>
         <button id="sayLater" type="button" class="small">سر ساعت بگذار</button>
       </form>
-      <ul id="reminders"></ul>
+    </section>
+    <section id="voice" hidden>
+      <h2 id="voiceName" tabindex="-1">پیام با صدا یا ویدیو</h2>
+      <p class="hint">ضبط کن و بفرست تا روی تلویزیون پخش شود.</p>
+      <p id="voiceSaid" class="need" role="alert" hidden></p>
+      <div id="voiceDraft" class="need" hidden>
+        <p><b id="draftName"></b><small>هنوز نفرستاده‌ای</small></p>
+        <button id="draftOpen" class="main"></button>
+        <button id="draftBin" class="small">پاک کن</button>
+      </div>
+      <div id="voiceKeys">
+        <button id="voiceSound"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3.500"/></svg>با صدای خودت</button>
+        <button id="voiceVideo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.500" width="12.500" height="11" rx="2.500"/><path d="M15.500 10.500l5.500-3v9l-5.500-3"/></svg>با ویدیو</button>
+      </div>
+      <button id="voiceGallery" class="small" hidden>ویدیوی آماده از گالری</button>
+      <div id="voiceHow" class="need" hidden><p>ضبط صدا فقط در برنامه‌ی کاشی می‌شود، نه در این صفحه.</p><a id="voiceApp" hidden>باز کردن برنامه‌ی کاشی</a><button id="voiceFile" class="small">فرستادن یک فایل صدا</button></div>
+      <ul id="voices" aria-labelledby="voiceName"></ul>
+      <button id="voicesAll" class="small" hidden>پیام‌های قبلی</button>
+      <input id="voiceCam" type="file" accept="video/*" capture="user" aria-label="ویدیو با دوربین گوشی" hidden>
+      <input id="voiceGal" type="file" accept="video/*" aria-label="ویدیوی آماده از گالری" hidden>
+      <input id="voiceEar" type="file" accept="audio/*" aria-label="فرستادن یک فایل صدا" hidden>
+    </section>
+    <section id="remindersPart" hidden><h2>یادآورها</h2><ul id="reminders"></ul></section>
+    <section id="callPart" hidden>
+      <h2>دکمه‌ی «به من زنگ بزن»</h2>
+      <p class="hint">یک دکمه روی صفحه‌ی تلویزیون. هر وقت بزندش به گوشی‌ها خبر می‌رسد، و هر کس جواب بدهد اسمش روی تلویزیون می‌آید.</p>
+      <button id="callTile" class="small">«به من زنگ بزن» روی صفحه‌ی تلویزیون</button>
+      <button id="callBell" class="small" hidden>خبر گرفتن روی این گوشی</button>
     </section>
     <section>
       <h2>باز کردن لینک روی تلویزیون</h2>
@@ -347,13 +383,85 @@
     </section>
   </main>
 
+  <main id="dailyPage" class="screen page" hidden>
+    <div id="dailyMain">
+      <section>
+        <p id="dailySaid" role="status"></p>
+        <ul id="dailyList" aria-label="هر چه سر ساعت خودش می‌آید"></ul>
+        <button id="dailyAdd" class="main">یکی اضافه کن</button>
+        <p id="dailyFull" class="hint" hidden>بیشتر از ۱۲ تا جا نمی‌شود. اول یکی را پاک کن.</p>
+        <p class="hint">تلویزیون اول می‌پرسد «پخش کن» یا «نه». اگر کسی جواب ندهد و چیزی هم پخش نشود، بعد از ۲۰ ثانیه خودش می‌آید. تلویزیونی را که خاموش است روشن نمی‌کند.</p>
+      </section>
+      <div class="rows">
+        <button id="dailyRest"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 4 5"/></svg><span><b>عکس‌ها وقتی کسی کاری ندارد</b><small id="dailyRestNow"></small></span></button>
+      </div>
+      <section id="againPart" hidden>
+        <div class="turn"><span class="words"><b>بعد از رفتن برق، ادامه بده</b><small>شبکه، فیلم یا ویدیویی که روی تلویزیون بود. اگر بیشتر از نیم ساعت خاموش بوده، اول می‌پرسد.</small></span><button id="dailyAgain" class="switch" role="switch" aria-checked="true" aria-label="بعد از رفتن برق، ادامه بده"></button></div>
+      </section>
+    </div>
+    <div id="dailyKinds" hidden>
+      <h2 tabindex="-1">چه چیزی خودش بیاید؟</h2>
+      <div class="rows">
+        <button data-kind="live"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M8 2.500l4 3.500 4-3.500"/></svg><span><b>یک شبکه‌ی زنده</b><small>مثلاً اخبار، یا سریال هر شب</small></span></button>
+        <button data-kind="tube"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg><span><b>تازه‌ترین ویدیوی یک کانال</b><small>هر چه آخر از همه در یوتیوب گذاشته</small></span></button>
+        <button data-kind="photos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 4 5"/></svg><span><b>عکس‌های خانواده</b><small>همان‌ها که از گوشی فرستاده‌اید</small></span></button>
+        <button data-kind="film"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4"/></svg><span><b>یک فیلم</b><small>از فیلم‌هایی که روی باکس هست</small></span></button>
+        <button data-kind="app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.500 14v7M14 17.500h7"/></svg><span><b>یک برنامه</b><small>فقط بازش می‌کند، مثل فیلیمو</small></span></button>
+        <button data-kind="link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .500l3-3a4 4 0 0 0-5.700-5.700l-1.300 1.300M14 10a4 4 0 0 0-6-.500l-3 3a4 4 0 0 0 5.700 5.700l1.300-1.300"/></svg><span><b>یک لینک</b><small>یک سایت، یا یک ویدیوی یوتیوب</small></span></button>
+        <button data-kind="sleep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg><span><b>تلویزیون خاموش شود</b><small>برای شبی که جلویش خوابشان برده</small></span></button>
+      </div>
+    </div>
+    <div id="dailyPick" hidden>
+      <h2 id="pickWhich" tabindex="-1"></h2>
+      <form id="pickForm" class="line" role="search" novalidate>
+        <input id="pickText" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="500">
+        <button id="pickGo"></button>
+      </form>
+      <p id="pickSaid" class="hint" role="status"></p>
+      <button id="pickAgain" class="small" hidden>دوباره</button>
+      <button id="pickElse" class="small" hidden>آوردن فیلم روی باکس</button>
+      <ul id="pickList"></ul>
+      <button id="pickMore" class="small" hidden>بقیه‌ی شبکه‌ها</button>
+    </div>
+    <form id="dailyForm" novalidate hidden>
+      <h2 tabindex="-1">کی بیاید؟</h2>
+      <div id="planWhat"><span id="planPic"></span><label for="planName"><span id="planKind"></span><input id="planName" maxlength="60" dir="auto" autocomplete="off" aria-label="اسمش روی تلویزیون"></label><button id="planOther" type="button" class="small">عوض کن</button></div>
+      <div id="planNote" class="need" hidden><p id="planNoteText"></p><button id="planNoteDo" type="button" class="small"></button></div>
+      <div id="planGuide" hidden><b id="guideName">از برنامه‌ی امروز این شبکه</b><div id="guideTimes" class="chips" role="group" aria-labelledby="guideName"></div></div>
+      <div id="planWhen">
+        <label for="planTime">ساعت<input id="planTime" type="time"></label>
+        <div class="pick" role="radiogroup" aria-label="کدام روزها">
+          <label><input type="radio" name="planOften" id="planAll" checked><span>هر روز</span></label>
+          <label><input type="radio" name="planOften" id="planSome"><span>بعضی روزها</span></label>
+        </div>
+      </div>
+      <div id="planDays" role="group" aria-label="کدام روزها" hidden></div>
+      <p id="planAbroad" class="hint" hidden></p>
+      <p id="planSays" role="status"></p>
+      <button id="planKeep" class="main"></button>
+    </form>
+  </main>
+
   <main id="photosPage" class="screen page" hidden>
     <section>
       <div class="row"><button id="photosTile" class="small">روی صفحه</button><button id="photosShow" class="small">نشان بده</button></div>
       <label for="photoFiles">فرستادن عکس از این گوشی</label>
       <input id="photoFiles" type="file" accept="image/*" multiple>
-      <div id="photos"></div>
     </section>
+    <section id="restPart" hidden>
+      <h2 id="restName">وقتی کسی کاری ندارد</h2>
+      <p class="hint">اگر تلویزیون چند دقیقه روی صفحه‌ی خانه بماند و کسی دکمه‌ای نزند، عکس‌ها با ساعت و تاریخ بزرگ می‌آیند. با اولین دکمه هم می‌روند.</p>
+      <div id="restAfter" class="pick" role="radiogroup" aria-labelledby="restName">
+        <label><input type="radio" name="rest" value="0"><span>هیچ‌وقت خودشان نیایند</span></label>
+        <label><input type="radio" name="rest" value="5"><span>۵ دقیقه</span></label>
+        <label><input type="radio" name="rest" value="10"><span>۱۰ دقیقه</span></label>
+        <label><input type="radio" name="rest" value="20"><span>۲۰ دقیقه</span></label>
+        <label><input type="radio" name="rest" value="30"><span>۳۰ دقیقه</span></label>
+        <label id="restOdd" hidden><input type="radio" name="rest"><span></span></label>
+      </div>
+      <div id="restNone" class="need" hidden><p>هنوز عکسی روی تلویزیون نیست. تا نفرستی، چیزی نمی‌آید.</p><button id="restSend" class="small">فرستادن عکس</button></div>
+    </section>
+    <section><div id="photos"></div></section>
   </main>
 
   <main id="filesPage" class="screen page" hidden>
@@ -520,6 +628,11 @@
   </main>
 
   <main id="themePage" class="screen page" hidden>
+    <section id="lettersPart" hidden>
+      <h2>نوشته‌های تلویزیون</h2>
+      <div class="tongues" role="group" aria-label="نوشته‌های تلویزیون"><button data-letters="0">معمولی</button><button data-letters="1">درشت</button><button data-letters="2">خیلی درشت</button></div>
+      <p class="hint">صفحه‌ی خانه، پیام‌ها، یادآورها و پرسش‌های کاشی. برنامه‌های دیگر نوشته‌ی خودشان را دارند.</p>
+    </section>
     <section id="themePicker">
       <p class="hint">تم را انتخاب کن تا روی تلویزیون و همهٔ گوشی‌های متصل عوض شود.</p>
       <div id="themes" role="group" aria-label="انتخاب تم"></div>
@@ -594,6 +707,7 @@
       <p id="careWatch" class="hint"></p>
       <ul id="careNews"></ul>
       <button id="careAll" class="small" hidden>خبرهای قبلی</button>
+      <div id="careCalls" hidden><h2>خواسته زنگ بزنید</h2><ul id="careCallList"></ul></div>
     </section>
     <section>
       <h2>اگر گیر کرد</h2>
@@ -715,6 +829,27 @@
     <button data-tab="more" id="moreTab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7H3M21 7h-9M3 17h9M19 17h2"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>بیشتر</button>
   </nav>
 
+  <div id="tapeOver" hidden>
+    <section id="tape" role="dialog" aria-modal="true" aria-labelledby="tapeName" tabindex="-1">
+      <div id="tapeHead"><h2 id="tapeName"></h2><button id="tapeShut" aria-label="بستن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div id="tapeView" hidden><video id="tapeEye" playsinline muted></video></div>
+      <div id="tapeDesk">
+        <p id="tapeSaid" class="need" role="alert" hidden></p>
+        <div id="tapeTime" role="timer" dir="ltr"></div>
+        <p id="tapeHint" role="status"></p>
+        <button id="tapeGo" class="take"></button>
+        <button id="tapePlay" class="take" hidden></button>
+        <button id="tapeSend" class="main" hidden>بفرست</button>
+        <div id="tapeMore">
+          <button id="tapeAnew" class="small" hidden></button>
+          <button id="tapeOld" class="small" hidden>همان قبلی را نگه دار</button>
+          <button id="tapeTurn" class="small" hidden>دوربین دیگر</button>
+          <button id="tapePhone" class="small" hidden>با دوربین خود گوشی</button>
+          <button id="tapeGallery" class="small" hidden>از گالری</button>
+        </div>
+      </div>
+    </section>
+  </div>
   <div id="large" hidden>
     <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1">
       <button id="sheetShut" aria-label="بستن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
@@ -757,5 +892,8 @@
 <script src="files.js"></script>
 <script src="backup.js"></script>
 <script src="care.js"></script>
+<script src="voice.js"></script>
+<script src="calls.js"></script>
+<script src="daily.js"></script>
 </body>
 </html>

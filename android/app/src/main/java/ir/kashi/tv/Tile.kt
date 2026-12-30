@@ -2,9 +2,10 @@ package ir.kashi.tv
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.InetAddress
 
 /**
- * One tile of the TV's home: an installed app, a link, the family's photos, or the films. [color] is an index into the tile palette.
+ * One tile of the TV's home: an installed app, a link, the family's photos, the films, or the one that asks to be called. [color] is an index into the tile palette.
  * [label] is what it is kept with, [shown] what it is called where somebody reads it.
  */
 data class Tile(val kind: String, val label: String, val target: String, val color: Int) {
@@ -18,6 +19,7 @@ data class Tile(val kind: String, val label: String, val target: String, val col
         kind == PHOTOS -> 3
         kind == FILMS -> 7
         kind == LINK -> 5
+        kind == CALL -> 9
         Regex("youtube|smarttube|teamsmart", RegexOption.IGNORE_CASE).containsMatchIn(target) -> 0
         "filimo" in target.lowercase() -> 1
         "telewebion" in target.lowercase() -> 2
@@ -30,16 +32,20 @@ data class Tile(val kind: String, val label: String, val target: String, val col
         const val LINK = "link"
         const val PHOTOS = "photos"
         const val FILMS = "films"
+        /** «به من زنگ بزن». */
+        const val CALL = "call"
         const val COLORS = 6
         /** With the phone's own tile that is two rows of three: what fits at a size read from the sofa. */
         const val MAX = 5
 
         private val FILMS_NAME = Words("فیلم‌ها", "Films")
         private val PHOTOS_NAME = Words("عکس‌ها", "Photos")
+        private val CALL_NAME = Words("به من زنگ بزن", "Call me")
         private val LIVE_NAME = Words("کاشی لایو", "Kashi Live")
         private fun named(kind: String, target: String): Words? = when {
             kind == FILMS -> FILMS_NAME
             kind == PHOTOS -> PHOTOS_NAME
+            kind == CALL -> CALL_NAME
             kind == APP && target == LiveWay.PKG -> LIVE_NAME
             else -> null
         }
@@ -57,7 +63,7 @@ data class Tile(val kind: String, val label: String, val target: String, val col
                 val t = Tile(o.optString("kind"), o.optString("label").trim().take(24), o.optString("target").trim(), Math.floorMod(o.optInt("color"), COLORS))
                 if (t.label.isEmpty() || t.target.isEmpty()) return null
                 if (t.kind == LINK && !Links.allowed(t.target)) return null
-                if (t.kind !in listOf(LINK, APP, PHOTOS, FILMS)) return null
+                if (t.kind !in listOf(LINK, APP, PHOTOS, FILMS, CALL)) return null
                 // a phone in English sends back the name it was given: nobody renamed the tile
                 named(t.kind, t.target)?.takeIf { it.en == t.label }?.let { t.copy(label = it.fa) } ?: t
             }
@@ -83,6 +89,10 @@ data class Tile(val kind: String, val label: String, val target: String, val col
 object Links {
     /** Web links only: a link from a phone must not reach another app's private screens (intent:, file:, content:). */
     fun allowed(url: String): Boolean = url.length <= 2048 && Regex("^https?://[^\\s/]+\\S*$", RegexOption.IGNORE_CASE).matches(url)
+
+    /** What is installed must not be changed on its way: from the internet only locked, and as it is from a computer at home. */
+    fun safe(url: String): Boolean = allowed(url) && (url.startsWith("https://", true) ||
+        Regex("^http://((\\d{1,3}\\.){3}\\d{1,3})(:\\d+)?(/\\S*)?$", RegexOption.IGNORE_CASE).matchEntire(url)?.let { m -> runCatching { InetAddress.getByName(m.groupValues[1]).run { isSiteLocalAddress || isLoopbackAddress } }.getOrDefault(false) } == true)
 
     fun isYoutube(url: String): Boolean =
         Regex("^https?://((www|m|music)\\.)?(youtube\\.com|youtu\\.be)(/|$)\\S*", RegexOption.IGNORE_CASE).matches(url)

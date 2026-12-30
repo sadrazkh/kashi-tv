@@ -18,7 +18,9 @@
     '، ': ', ',
     '{}، {}': '{}, {}',
     ' و ': ' and ',
+    'زبان که عوض شود، این صفحه از نو باز می‌شود و چیزی که هنوز نرفته یا ذخیره نشده از دست می‌رود. عوض شود؟': 'In another language this page opens anew, and what has not been sent or saved yet is lost. Change it?',
     'زبان تلویزیون عوض شد': 'The TV’s language is changed',
+    'نوشته‌های تلویزیون: {}': 'Writing on the TV: {}',
 
     // the remote
     'اول روی تلویزیون برو روی جای نوشتن، بعد اینجا بنویس': 'First go to a place to type in on the TV, then type here',
@@ -289,6 +291,11 @@
     // another city
     'این گوشی همین حالا مستقیم و رمزشده به تلویزیون وصل است. رله فقط این دو را به هم معرفی کرده.': 'This phone is connected to the TV directly and encrypted right now. The relay only introduced the two.',
     'این گوشی همین حالا رمزشده وصل است. بسته‌ها از رله رد می‌شوند، ولی رله نمی‌تواند آن‌ها را بخواند.': 'This phone’s connection is encrypted right now. It passes through the relay, but the relay can’t read it.',
+    'رله می‌گوید تلویزیون این گوشی را نمی‌شناسد. اگر کسی آن را از «گوشی‌ها» برداشته، یک دعوت تازه بخواه. در خانه خودش معلوم می‌شود.': 'The relay says the TV doesn’t know this phone. If somebody took it off under “Phones”, ask for a new invitation. At home it will show by itself.',
+    'این برای راه رله زیاد است. در خانه یا با اینترنت دیگری بفرست.': 'This is too much for the way through the relay. Send it at home or over another connection.',
+    'رله می‌گوید کمی صبر کن.': 'The relay says to wait a little.',
+    'این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.': 'This invitation no longer works. Ask for a new one.',
+    'این گوشی همین حالا از خود رله وصل است، چون راه مستقیم از این‌جا باز نشد. همه چیز قفل‌شده رد می‌شود و رله نمی‌تواند آن را بخواند.': 'This phone is connected through the relay itself right now, as no direct way opened from here. Everything passes locked, and the relay can’t read it.',
     'این گوشی همین حالا از خود رله وصل است. برای راه مستقیم و رمزشده، رله و باکس باید نسخه‌ی ۰.۶ یا تازه‌تر باشند و پورت UDP 443 سرور باز.': 'This phone is connected through the relay itself right now. For a direct, encrypted way, the relay and the box have to be version 0.6 or newer, and the server’s UDP port 443 open.',
     'با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.': 'With a relay on your own server, the TV can be controlled from any city. Put the line here that the relay’s setup prints at the end.',
     'رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.': 'The relay isn’t answering. The TV tries again by itself.',
@@ -312,6 +319,7 @@
 
     // leaving
     'صفحه‌ی خود باکس آمد': 'The box’s own screen is up',
+    '{} دیگر به این تلویزیون راه نداشته باشد؟ دعوت‌هایی که هنوز کسی بازشان نکرده هم از کار می‌افتند. لینک‌های یک‌ضربه‌ای می‌مانند.': 'Disconnect {} from this TV? Invitations nobody has opened yet stop working too. One-tap links stay.',
     'کاشی از باکس حذف شود؟ کانفیگ فیلترشکن، کاشی‌ها، عکس‌ها و گوشی‌های وصل‌شده هم پاک می‌شوند.': 'Remove Kashi from the box? The VPN config, the tiles, the photos and the connected phones are deleted too.',
 
     // the page of a one-tap link

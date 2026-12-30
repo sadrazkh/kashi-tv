@@ -54,11 +54,7 @@ class Player(private val ctx: Context) {
 
     fun open(s: Show, from: Long) {
         close()
-        // what the box cannot decode itself, where the sound decoder came with this APK
-        val renderers = DefaultRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true)
-        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000)
-        val p = ExoPlayer.Builder(ctx, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build()
+        val p = made(ctx, C.AUDIO_CONTENT_TYPE_MOVIE)
         exo = p
         val breaks = Breaks()
         now.value = Now(at = from)
@@ -149,6 +145,17 @@ class Player(private val ctx: Context) {
         exo = null
         show.value = null
         p.release()
+    }
+
+    companion object {
+        /** One that plays [what], a C.AUDIO_CONTENT_TYPE; other apps are still while it does. */
+        fun made(ctx: Context, what: Int): ExoPlayer {
+            // what the box cannot decode itself, where the sound decoder came with this APK
+            val renderers = DefaultRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true)
+            val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000)
+            return ExoPlayer.Builder(ctx, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(what).build(), true).build()
+        }
     }
 
     private fun why(e: PlaybackException, s: Show): Words = when (e.errorCode) {

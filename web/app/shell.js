@@ -150,8 +150,9 @@ $('pasteForm').onsubmit = (e) => {
 /** Opens one of them; without one named, the last. */
 function openTv(print) { $('code').value = ''; way.open(print); bareAddress(); goOver(); }
 function removeTv(b) {
-  if (!confirm(tr`«${tvCalled(b)}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`)) return false;
-  way.remove(b.print); way.bell.leaves(b); return true;
+  const ask = tr`«${tvCalled(b)}» از این گوشی برداشته شود؟ برای برگشتنش باید دوباره وصل شوی.`;
+  if (!confirm(unsentTo(b.token) ? ask + ' ' + tr`پیامی که برایش هنوز نرفته هم پاک می‌شود.` : ask)) return false;
+  dropMail(b.token); way.remove(b.print); way.bell.leaves(b); return true;
 }
 /** With one TV this only says its name; the list behind it is for who looks for it. */
 function drawWhich() {
@@ -185,7 +186,7 @@ $('lostTvs').onclick = () => go('own');
 let noWay = false, spoke = 0;
 way.lost = (lost) => {
   noWay = lost; if (!lost) { spoke = Date.now(); $('code').value = ''; }         // its key is good: what the square said is of no more use
-  if (!token || !$('scan').hidden || !$('tvs').hidden || (lost && (stillTurns() || stillStarts()))) return;       // the hand is on something else
+  if (!token || !$('scan').hidden || !$('tvs').hidden || (lost && (stillTurns() || stillStarts() || tape))) return;       // the hand is on something else
   if (lost) { if ($('lost').hidden) drawLost(); $('lostWhy').textContent = whyLost(); }
   else if (!$('lost').hidden) { ownScreen(null); $('app').hidden = false; }
 };
@@ -197,6 +198,7 @@ function whyLost() {
   if (starting && !starting.late) return tr`باکس دارد از نو روشن می‌شود. یکی دو دقیقه صبر کن.`;
   if (installs()) return tr`تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.`;
   if (!navigator.onLine) return tr`این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.`;
+  if (way.away && way.unknown) return tr`رله می‌گوید تلویزیون این گوشی را نمی‌شناسد. اگر کسی آن را از «گوشی‌ها» برداشته، یک دعوت تازه بخواه. در خانه خودش معلوم می‌شود.`;
   if (way.off) return tr`باکس خاموش است یا اینترنت ندارد.` + sinceGone();
   if (way.box?.away) return tr`نه در خانه پیدایش کردم، نه از راه دور. اینترنت این گوشی را نگاه کن.`;
   if (navigator.connection?.type === 'cellular') return tr`این گوشی الان به وای‌فای وصل نیست. به وای‌فای خانه‌ی تلویزیون وصلش کن.`;
@@ -276,20 +278,22 @@ async function bringOver(text) {
 }
 
 /* ---------- a news that was tapped (sw.js) ---------- */
+/** Where the news of messages and calls lead; all else is «مراقبت». */
+const NEWS_AT = { call: 'home', seen: 'sayPage', missed: 'sayPage' };
 /** [tv]: the first digits of the certificate of the one it tells of. One that is no more on this phone opens nothing but the app. */
-function tapped(tv) {
+function tapped(tv, what) {
   const b = /^[0-9a-f]{8}$/.test(tv) && way.tvs.find((x) => x.print.startsWith(tv));
   if (!b || !b.token) return;
   if (b.print !== way.box?.print) openTv(b.print); else if (!$('tvs').hidden || !$('scan').hidden) goBack();
-  toCare();
+  toNews(Object.hasOwn(NEWS_AT, what) ? NEWS_AT[what] : 'carePage');
 }
-navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.news) tapped(e.data.news); });
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.news) tapped(e.data.news, String(e.data.what || '')); });
 
 /* ---------- the start ---------- */
 /** Takes what this page's address says, if it is news. */
 function arrived() {
-  const tv = /#care=(\w+)$/.exec(location.href)?.[1];
-  if (tv) { history.replaceState(history.state, '', location.pathname); if ($('app').hidden && $('lost').hidden) goOver(); tapped(tv); return true; }
+  const [, tv, what = ''] = /#care=(\w+)(?:&(\w+))?$/.exec(location.href) || [];
+  if (tv) { history.replaceState(history.state, '', location.pathname); if ($('app').hidden && $('lost').hidden) goOver(); tapped(tv, what); return true; }
   const p = way.read(location.href);
   if (!p || p.page || (p.token && !way.news(p.token))) return false;
   take(p); return true;

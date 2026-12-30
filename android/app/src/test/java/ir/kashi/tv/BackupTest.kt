@@ -96,7 +96,7 @@ class BackupTest {
 
     private val devices = """{"devices":[{"id":"1","name":"مامان","hash":"aa","since":5}],"invitations":[]}"""
     private val box: Map<String, Map<String, *>> = mapOf(
-        "kashi" to mapOf("theme" to 8, "vpnWanted" to true, "tiles" to "[{},{}]", "reminders" to "[{}]", "devices" to devices, "secret" to "s", "relay" to "https://r.example", "relayKey" to "k",
+        "kashi" to mapOf("theme" to 8, "letters" to 2, "restAfter" to 10, "again" to false, "wasOn" to "{}", "daily" to "[]", "vpnWanted" to true, "tiles" to "[{},{}]", "reminders" to "[{}]", "devices" to devices, "secret" to "s", "relay" to "https://r.example", "relayKey" to "k",
             "clock" to "{}", "start" to "{}", "inFront" to true, "lookedForNew" to 5L, "updateLater" to 5L, "vpnBack" to "a", "films" to "[]", "had" to setOf("keys"), "backupAt" to 5L),
         "irnetfree" to mapOf("servers" to "[{},{},{}]", "everConnected" to true, "updateCheckedAt" to 7L, "notifAsked" to true),
         "library" to mapOf("favorites" to "[\"a\"]", "folder:a" to 2, "auto" to false), "recorder" to mapOf("budget" to 5_000_000_000L, "folder" to "content://x"),
@@ -112,7 +112,7 @@ class BackupTest {
         val b = ByteArrayOutputStream().also { BackupWhat.write(it, what, files.values) }.toByteArray(); val to = File(d, "to").also { it.mkdirs() }
         val back = BackupWhat.read(ByteArrayInputStream(b), to, "0.12.0")
         assertEquals(mapOf(
-            "kashi" to box.getValue("kashi").filterKeys { it in setOf("theme", "vpnWanted", "tiles", "reminders", "devices", "secret", "relay", "relayKey") },
+            "kashi" to box.getValue("kashi").filterKeys { it in setOf("theme", "letters", "restAfter", "again", "daily", "vpnWanted", "tiles", "reminders", "devices", "secret", "relay", "relayKey") },
             "irnetfree" to mapOf("servers" to "[{},{},{}]", "everConnected" to true), "library" to box["library"], "recorder" to mapOf("budget" to 5_000_000_000L),
             "supplemental-guides" to mapOf("list" to "https://g.example"), "one-of-the-next-version" to box["one-of-the-next-version"]), BackupWhat.prefs(back))
         assertEquals("the same once more, from the file it is kept in", BackupWhat.prefs(back), BackupWhat.prefs(JSONObject(File(to, BackupWhat.WHAT).readText())))

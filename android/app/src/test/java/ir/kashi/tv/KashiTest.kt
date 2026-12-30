@@ -45,6 +45,19 @@ class PairingTest {
         assertFalse(p.code.value == code && p.pair(code, "x") != null)
     }
 
+    @Test fun afterTwentyWrongGuessesTheTvShowsNoCodeAnyMore() {
+        val p = pairing(); p.open()
+        repeat(Pairing.MAX_GUESSES - 1) { assertNull(p.pair("000000", "x")); assertNotNull(p.code.value) }
+        assertNull(p.pair("000000", "x")); assertNull(p.code.value); assertNull(p.pair("000000", "x"))
+        p.open(); assertNull(p.pair("000000", "x")); assertNotNull(p.pair(p.code.value!!, "مامان"))
+    }
+
+    @Test fun aRemovedPhoneHasNoInvitationToComeBackBy() {
+        val p = pairing(); fun phone(name: String): Pairing.Device { p.open(); return p.device(p.pair(p.code.value!!, name))!! }
+        val a = phone("a"); val b = phone("b"); val code = p.invite(); assertFalse(p.remove("nobody", b)); assertNotNull(p.pair(code, "c"))
+        val kept = p.invite(); assertTrue(p.remove(a.id, b)); assertNull(p.pair(kept, "a")); assertNull(pairing(saved).pair(kept, "a")); assertNotNull(p.pair(p.invite(), "d"))
+    }
+
     @Test fun aPhoneIsRemovedByAnyOtherButNotByItself() {
         val p = pairing()
         fun phone(name: String): Pairing.Device { p.open(); return p.device(p.pair(p.code.value!!, name))!! }
@@ -151,6 +164,7 @@ class ApiTest {
     private val asked = ArrayList<String>()
     val box = object : Box {
         override var theme = Api.DEFAULT_THEME
+        override var letters = 0
         override var language = Tongue.FA
         override fun state() = JSONObject()
         override fun key(k: Key) = true.also { asked += "key $k" }
@@ -221,6 +235,7 @@ class ApiTest {
             override fun channel(id: String) = JSONObject().put("id", id)
             override fun picture(id: String) = if (id == "x") byteArrayOf(1, 2, 3) else null
             override fun play(id: String): String? = (if (id == "gone") "نیست" else null).also { asked += "watch $id" }
+            override fun seen(title: String): String? = null
             override fun keep(id: String, on: Boolean): String? = (if (id == "gone") "نیست" else null).also { asked += "keep $id $on" }
             override fun mine(id: String, name: String, on: Boolean) = JSONObject().put("id", id).also { asked += "mine $id $name $on" }
             override fun mine(url: String) = JSONObject().put("id", "x").also { asked += "mine $url" }
@@ -274,13 +289,39 @@ class ApiTest {
             override fun restart(by: String): String? = null.also { asked += "restart by $by" }
             override fun close(pkg: String): String? = (if (pkg == "a.gone") "نیست" else null).also { asked += "close $pkg" }
             override fun power(on: Boolean): String? = null.also { asked += "power $on" }
+            override fun call(phone: String) = if (phone == calling) JSONObject().put("id", "c1") else null
+            override fun answer(id: String, phone: String, name: String): String? = (if (id == "c1") null else "سارا زودتر جواب داد").also { asked += "$name calls for $id ${phone == calling}" }
+        }
+        override val voice = object : Voice {
+            override val n = 42L
+            override fun list(phone: String) = JSONObject().put("whose", phone)
+            override fun begin(phone: String, from: String, kind: String, size: Long, seconds: Int) =
+                (if (size > 100) JSONObject().put("error", "بزرگ") else JSONObject().put("id", "v1").put("got", 0)).also { asked += "$kind of $size, $seconds s by $from ${phone == spoken.substringBefore(' ')}" }
+            override fun write(phone: String, from: String, text: String) = JSONObject().put("id", "t1").put("got", 0).also { asked += "$from writes $text" }
+            override fun piece(phone: String, id: String, at: Long, b: ByteArray) = if (id == "v1") JSONObject().put("got", at + b.size) else JSONObject().put("error", "نیست")
+            override fun again(phone: String, id: String): String? = (if (id == "v1") null else "نیست").also { asked += "again $id" }
+            override fun remove(phone: String, id: String): String? = (if (id == "v1") null else "نیست").also { asked += "remove $id" }
+        }
+        override val daily = object : Programs {
+            override val n = 7L
+            override fun all() = JSONObject().put("programs", JSONArray())
+            override fun put(a: JSONArray?) = (a != null && a.length() < 3).also { asked += "daily ${a?.length()}" }
+            override fun has(id: String) = id.startsWith("d")
+            override fun now(id: String): String? = (if (id == "d1") null else "تلویزیون خاموش است").also { asked += "now $id" }
+            override fun rest(after: Int) = (after == 10).also { asked += "rest $after" }
+            override fun somebody() { hands++ }
+            override fun again(on: Boolean) { asked += "again $on" }
         }
     }
     private var vpnWorks = true
+    /** How often somebody of the family did something. */
+    private var hands = 0
     private var tvFree = true
     /** The phone that gets the news, and the last one that said its language. */
     private var pushed = ""
     private var spoken = ""
+    /** The one that is to call. */
+    private var calling = ""
     private val pairing = Pairing(null, {})
     private val links = QuickLinks(null, {})
     private val api = Api(box, pairing, Reminders(null) {}, links)
@@ -288,6 +329,43 @@ class ApiTest {
         api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
     private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
+
+    @Test fun whatComesByItself() {
+        val me = phone("صدرا")
+        fun get(path: String, token: String? = me) = api.handle("GET", path, emptyMap(), token, ByteArray(0))
+        assertEquals(401, get("/api/daily", null).status); for (p in listOf("", "/now", "/rest")) assertEquals(p, 401, post("/api/daily$p", null, "id" to "d1", "after" to 10)); assertTrue(asked.isEmpty())
+        assertEquals(7, JSONObject(String(get("/api/state").body)).getInt("daily")); assertEquals(200, get("/api/daily").status)
+        assertEquals(200, post("/api/daily", me, "programs" to JSONArray("[{},{}]"))); assertEquals("daily 2", asked.last()); assertEquals(409, post("/api/daily", me, "programs" to JSONArray("[1,2,3]"))); assertEquals(409, post("/api/daily", me))
+        assertEquals(200, post("/api/daily/now", me, "id" to "d1")); assertEquals("now d1", asked.last()); assertEquals(409, post("/api/daily/now", me, "id" to "d2"))
+        val n = asked.size; assertEquals(404, post("/api/daily/now", me, "id" to "x")); assertEquals(404, post("/api/daily/now", me)); assertEquals(n, asked.size)
+        assertEquals(200, post("/api/daily/rest", me, "after" to 10)); assertEquals("rest 10", asked.last()); assertEquals(200, post("/api/daily/again", me, "on" to false)); assertEquals("again false", asked.last()); assertEquals(401, post("/api/daily/again", null, "on" to true)); assertEquals(400, post("/api/daily/rest", me, "after" to 7)); assertEquals(400, post("/api/daily/rest", me))
+        val k = hands; get("/api/state"); get("/api/daily"); post("/api/key", null, "key" to "ok"); assertEquals("to look is no sign of anybody, nor is a stranger", k, hands); post("/api/key", me, "key" to "ok"); assertEquals(k + 1, hands)
+    }
+
+    @Test fun voicesOfTheFamily() {
+        val me = phone("صدرا"); val id = pairing.device(me)!!.id
+        fun get(path: String, token: String? = me) = api.handle("GET", path, emptyMap(), token, ByteArray(0))
+        fun give(b: ByteArray, token: String?, vararg q: Pair<String, String>) = api.handle("POST", "/api/voice/piece", mapOf(*q), token, b)
+        assertEquals(401, get("/api/voice", null).status); for (p in listOf("new", "again", "remove")) assertEquals(p, 401, post("/api/voice/$p", null)); assertEquals(401, give(ByteArray(3), null, "id" to "v1", "at" to "0").status); assertTrue(asked.isEmpty())
+        assertEquals(42, JSONObject(String(get("/api/state").body)).getInt("voice")); assertEquals("each phone gets its own", id, JSONObject(String(get("/api/voice").body)).getString("whose"))
+        assertEquals(200, post("/api/voice/new", me, "kind" to "sound", "size" to 9, "seconds" to 4)); assertEquals("sound of 9, 4 s by صدرا true", asked.last()); assertEquals(200, post("/api/voice/new", me, "kind" to "video", "size" to 9))
+        assertEquals(409, post("/api/voice/new", me, "kind" to "video", "size" to 101)); val n = asked.size
+        assertEquals(400, post("/api/voice/new", me, "kind" to "film", "size" to 9)); assertEquals(400, post("/api/voice/new", me, "kind" to "sound")); assertEquals(400, post("/api/voice/new", me, "size" to 9)); assertEquals(n, asked.size)
+        assertEquals(200, post("/api/voice/new", me, "kind" to "text", "text" to " سلام ")); assertEquals("صدرا writes سلام", asked.last()); assertEquals(200, post("/api/voice/new", me, "kind" to "text", "text" to "x".repeat(400))); assertEquals("صدرا writes ".length + 300, asked.last().length)
+        val k = asked.size; assertEquals(400, post("/api/voice/new", me, "kind" to "text", "text" to "  ")); assertEquals(400, post("/api/voice/new", me, "kind" to "text")); assertEquals(k, asked.size)
+        // plain bytes, which no JSON is looked for in
+        val got = give(byteArrayOf(-1, 0, 7), me, "id" to "v1", "at" to "4"); assertEquals(200, got.status); assertEquals(7, JSONObject(String(got.body)).getInt("got"))
+        assertEquals(400, give(ByteArray(3), me, "id" to "v1").status); assertEquals(400, give(ByteArray(3), me, "id" to "v1", "at" to "-1").status); assertEquals(409, give(ByteArray(3), me, "id" to "no", "at" to "0").status)
+        for (p in listOf("again", "remove")) { assertEquals(200, post("/api/voice/$p", me, "id" to "v1")); assertEquals("$p v1", asked.last()); assertEquals(409, post("/api/voice/$p", me, "id" to "no")); assertEquals(409, post("/api/voice/$p", me)) }
+    }
+
+    @Test fun askedToCall() {
+        val me = phone("صدرا"); fun state() = JSONObject(String(api.handle("GET", "/api/state", emptyMap(), me, ByteArray(0)).body))
+        assertTrue(state().has("call")); assertTrue(state().isNull("call")); calling = pairing.device(me)!!.id; assertEquals("c1", state().getJSONObject("call").getString("id"))
+        assertEquals(401, post("/api/call/answer", null, "id" to "c1")); assertEquals(200, post("/api/call/answer", me, "id" to "c1")); assertEquals("صدرا calls for c1 true", asked.last()); assertEquals(409, post("/api/call/answer", me, "id" to "c0"))
+        val tile = JSONObject().put("kind", "call").put("label", "Call me").put("target", "call").put("color", 2); val t = Tile.parseList(JSONArray(listOf(tile)))!!.single()
+        assertEquals("به من زنگ بزن", t.label); assertEquals(9, t.symbol); assertEquals("Call me", Tongue.speaking(Tongue.EN) { t.shown })
+    }
 
     @Test fun careFromAfar() {
         val me = phone("صدرا"); val id = pairing.device(me)!!.id
@@ -498,6 +576,23 @@ class ApiTest {
         assertEquals(1, active())
     }
 
+    @Test fun anAppComesLockedOrFromHome() {
+        for (good in listOf("https://a.ir/a.apk", "HTTPS://a.ir/a.apk?x=1", "http://192.168.1.5/a.apk", "http://10.0.2.2:8795/a.apk", "http://172.16.0.9", "http://127.0.0.1:8/a")) assertTrue(good, Links.safe(good))
+        for (bad in listOf("http://a.ir/a.apk", "http://8.8.8.8/a.apk", "http://192.168.1.5.evil.ir/a.apk", "http://192.168.1.5@evil.ir/a.apk", "http://300.1.1.1/a.apk", "ftp://a.ir/a.apk", "file:///a.apk", "")) assertFalse(bad, Links.safe(bad))
+        assertEquals(400, post("/api/install", phone("صدرا"), "url" to "http://a.ir/a.apk")); assertEquals(200, post("/api/install", phone("صدرا"), "url" to "https://a.ir/a.apk"))
+    }
+
+    @Test fun aHundredThousandBracketsAreNoRequest() {
+        for (path in listOf("/api/pair", "/api/go", "/api/state")) assertEquals(400, api.handle("POST", path, emptyMap(), null, ByteArray(60_000) { '['.code.toByte() }).status)
+        assertTrue(api.knows(phone("صدرا"))); assertFalse(api.knows("x")); assertFalse(api.knows(null))
+    }
+
+    @Test fun theLettersAreAsLargeAsTheyWereChosen() {
+        val me = phone("صدرا"); fun size() = JSONObject(String(api.handle("GET", "/api/state", emptyMap(), me, ByteArray(0)).body)).getInt("letters")
+        assertEquals(0, size()); for (n in listOf(2, 1, 0, 2)) { assertEquals(200, post("/api/letters", me, "size" to n)); assertEquals(n, size()) }
+        assertEquals(401, post("/api/letters", null, "size" to 1)); for (bad in listOf(-1, 3, 1.5, "1", true, JSONObject.NULL)) assertEquals(400, post("/api/letters", me, "size" to bad)); assertEquals(400, post("/api/letters", me)); assertEquals(2, size())
+    }
+
     @Test fun aFingerOnThePictureAndTheWaitForTheNextOne() {
         val family = phone("مامان‌بزرگ")
         assertEquals(200, post("/api/tap", family, "x" to 0.5, "y" to 1))
@@ -652,6 +747,28 @@ class RemindersTest {
         assertNull(r.find("x")); assertEquals("قرص", r.find(id)!!.text)
     }
 
+    /** Midnight of day 0 is 0 ms here. */
+    private fun ms(day: Long, minute: Int) = (day * 1440 + minute) * 60_000
+    private fun Reminders.missing(day: Long, minute: Int) = missed(day, minute, ms(day, minute)).map { it.text }
+
+    @Test fun nobodyHasSeenIt() {
+        val r = Reminders(null) { saved = it }
+        r.set(100, 480, one("09:00").put("tell", true), one("09:10", "قطره"))
+        assertTrue(r.look(100, 480)[0].getBoolean("tell")); assertEquals("made after its time for today", emptyList<String>(), r.missing(100, 481))
+        r.comes(100, 540); assertEquals(emptyList<String>(), r.missing(100, 569)); assertEquals("only the one that is to be told of", listOf("قرص"), r.missing(100, 570)); assertEquals("once", emptyList<String>(), r.missing(100, 571)); assertEquals("after a restart, too", emptyList<String>(), Reminders(saved) {}.missed(100, 600, ms(100, 600)).map { it.text })
+        // seen in time, and seen late
+        val id = r.look(101, 0)[0].getString("id"); r.comes(101, 540); r.seen(id, 101, ms(101, 560)); assertEquals(emptyList<String>(), r.missing(101, 575))
+        // a «دیدم» of the morning, when a phone showed it, is not one for its time
+        r.shown(id, 102, 400, 0); r.seen(id, 102, ms(102, 401)); assertEquals("the TV was off at nine", listOf("قرص"), r.missing(102, 580))
+        // over midnight; and hours later it is no news
+        assertEquals("twelve hours are the end of it", emptyList<String>(), r.missing(103, 541 + 720))
+        val n = Reminders(null) {}; n.set(100, 480, one("23:50", "شب").put("tell", true)); n.comes(100, 1430); assertEquals(emptyList<String>(), n.missing(101, 19)); assertEquals(listOf("شب"), n.missing(101, 20)); assertEquals(emptyList<String>(), n.missing(101, 21))
+        n.comes(101, 1430); n.seen(n.look(101, 1430)[0].getString("id"), 102, ms(102, 5)); assertEquals("seen after midnight", emptyList<String>(), n.missing(102, 30))
+        // a phone that knows nothing of it leaves it as it is, and one that does may turn it off
+        val a = r.look(104, 1300); r.set(104, 1300, *a.map { JSONObject(it.toString()).apply { remove("tell") } }.toTypedArray()); assertTrue(r.look(104, 1300)[0].getBoolean("tell"))
+        r.set(104, 1300, *a.map { it.put("tell", false) }.toTypedArray()); assertEquals(emptyList<String>(), r.missing(105, 600))
+    }
+
     @Test fun theClockIsPutRight() {
         fun at(day: Long, minute: Int, vararg time: String) = Reminders(null) { saved = it }.also { r -> r.set(day, minute, *time.map { one(it, it) }.toTypedArray()) }
         // back: what came today does not come again, on whatever day that is now
@@ -757,6 +874,32 @@ class AwayTest {
             // and an older one again
             relay.raw = false; away.up = false
             assertFalse(ask("8", "GET", "/api/state", token, JSONObject()).raw); assertEquals("", away.version)
+        } finally { relay.stop() }
+    }
+
+    @Test fun aLockedRequestIsReadHereAndNowhereElse() {
+        val relay = Relay().apply { start(5_000, true); raw = true }
+        try {
+            val pairing = Pairing(null, {}); val api = Api(ApiTest().box, pairing, Reminders(null) {}, QuickLinks(null, {}))
+            val away = Away(api, "s".repeat(64)); val place = Away.Place("http://127.0.0.1:${relay.listeningPort}", "key")
+            fun send(b: ByteArray): Relay.Answer {
+                relay.asks.add(JSONObject().put("id", "1").put("method", "POST").put("path", "/api/sealed").put("query", JSONObject()).put("token", "").put("body", Base64.getEncoder().encodeToString(b)))
+                away.wait(place)
+                return relay.answers.poll(5, TimeUnit.SECONDS)!!
+            }
+            fun SealedTest.Phone.says(path: String, body: String = "", method: String = "POST"): Pair<Int, JSONObject> {
+                val a = send(ask(path, body, method)); assertEquals(200, a.status)
+                val (head, out) = read(a.body); return head.getInt("s") to JSONObject(String(out))
+            }
+            // an invitation is a lock, and once: with what it brings the phone is a phone
+            val code = pairing.invite(); assertTrue(code.startsWith("5ea1")); assertTrue(Pairing.isInvitation(code)); val guest = SealedTest.Phone(code)
+            assertEquals(425, guest.says("/api/pair").first); assertEquals("an invitation is no phone", 401, guest.says("/api/state", method = "GET").first)
+            val (ok, got) = guest.says("/api/pair", JSONObject().put("code", code).put("name", "مامان").toString()); assertEquals(200, ok)
+            val token = got.getString("token"); assertTrue(token.startsWith("5ea1")); assertEquals(64, token.length); assertEquals("مامان", pairing.device(token)!!.name); assertEquals(401, send(guest.ask("/api/pair")).status)
+            val me = SealedTest.Phone(token); assertEquals(425, me.says("/api/message", "{}").first); assertEquals(1, me.says("/api/state", method = "GET").second.getInt("seals")); assertEquals(200, me.says("/api/message", """{"text":"سلام"}""").first)
+            assertEquals(404, me.says("/api/sealed", "{}").first); pairing.open(); assertEquals("six digits before the TV alone", 403, me.says("/api/pair", JSONObject().put("code", pairing.code.value!!).toString()).first)
+            // one that was taken off is not even answered so
+            val other = pairing.pair(pairing.code.value!!, "صدرا")!!; assertTrue(pairing.remove(pairing.devices()[0].id, pairing.device(other)!!)); assertEquals(401, send(me.ask("/api/state")).status); assertEquals(401, send(ByteArray(3)).status)
         } finally { relay.stop() }
     }
 

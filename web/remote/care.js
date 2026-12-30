@@ -8,8 +8,8 @@ const hasCare = () => !!state?.care;
 let cared = null, caredFor = null, askingCare = false, drawnNews = '', allNews = false, bellWaits = false;
 /** A start anew that this phone asked for: { at, late, asks }. And what the page says when it is over. */
 let starting = null, startSaid = '';
-/** A tap on a news leads here, as soon as the box is known to have it: till when. */
-let heading = 0;
+/** A tap on a news leads to [headTo], as soon as the box is known to have it: till when. */
+let heading = 0, headTo = '';
 UNSAVED.push(() => !!starting);
 
 /* ---------- how it is said ---------- */
@@ -74,7 +74,7 @@ function drawCare() {
   $('careRestart').hidden = !care.restart; $('careMay').hidden = care.restart && care.sleep;
   sayIn($('careMayText'), !care.restart && !care.sleep ? tr`کاشی هنوز اجازه ندارد باکس را از نو روشن کند، برنامه‌ی گیرکرده را ببندد یا تلویزیون را بخواباند.`
     : !care.restart ? tr`کاشی هنوز اجازه ندارد باکس را از نو روشن کند یا برنامه‌ی گیرکرده را ببندد.` : tr`کاشی هنوز اجازه ندارد تلویزیون را بخواباند.`);
-  drawBell(); drawNewsOf();
+  drawBell(); drawNewsOf(); drawCalls();
 }
 function drawBell() {
   // by the box itself the page has no way to a phone that is asleep: the app has
@@ -150,15 +150,16 @@ async function seeStart() {
 function sawCare() {
   const row = rowOf('carePage'); row.hidden = !hasCare(); if (!hasCare()) return;
   sayIn($('careLine'), state.network ? tr`حال باکس و خبرهایش` : tr`اینترنت ندارد`); $('careLine').classList.toggle('left', !state.network);
-  if (heading > Date.now()) toCare();
+  if (heading > Date.now()) toNews(headTo);
   if (starting) { if (!starting.asks && Date.now() - starting.at > 3000) seeStart(); return; }
   if (way.bell?.wonders() || (tab === 'carePage' && (state.care.n !== caredFor || Date.now() - cared?.came > 6e4))) askCare();
   if (tab === 'carePage') drawCare();
 }
-/** To this page, from a news that was tapped (web/app/shell.js): also on a phone that hides the settings, for it asked for the news. */
-function toCare() {
-  if (!hasCare()) { heading = Date.now() + 3e4; return; }
-  heading = 0; if (settings()) go('more'); go('carePage');
+/** To this page or another, from a news that was tapped (web/app/shell.js): to this one also on a phone that hides the settings, for it asked for the news. */
+function toNews(page) {
+  if (!hasCare()) { heading = Date.now() + 3e4; headTo = page; return; }
+  heading = 0; if (page === 'home' || !may(page)) return go('home');
+  if (settings()) go('more'); go(page);
 }
 /** The app goes over to another box. */
 function otherCare() { cared = caredFor = starting = null; drawnNews = startSaid = ''; allNews = bellWaits = false; heading = 0; $('careNews').replaceChildren(); $('carePower').disabled = $('careClose').disabled = false; drawCare(); }

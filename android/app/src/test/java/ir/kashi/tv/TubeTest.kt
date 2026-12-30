@@ -194,6 +194,7 @@ class TubeBoxTest {
         assertEquals("one that no list told of", "A video", Tongue.speaking(Tongue.EN) { box().all().getJSONArray("seen").getJSONObject(1).getString("title") })
         for (n in 10..40) b.play(id(n)); assertEquals(20, b.all().getJSONArray("seen").length()); assertEquals(id(40), b.all().ids("seen")[0])
         assertNull(box().play(id(5))); assertEquals("پنج", box().all().getJSONArray("seen").getJSONObject(0).getString("title"))      // told of before the restart
+        assertEquals("as an app's player calls it", id(5), box().seen(" پنج ")); assertNull(box().seen("شش")); assertNull(box().seen(""))
     }
 
     @Test fun aVideoThatCameAsALinkGetsItsNameAfterwards() {

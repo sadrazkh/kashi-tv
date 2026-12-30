@@ -34,10 +34,11 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: node tools/parts.js ${{ github.ref_type == 'tag' && '--strict' || '' }}
-      # The tag of a commit that a branch's whole run found good is not driven through the emulators once more. No answer: it is.
+      # The tag of a commit that a branch's whole run found good is not driven through the emulators once more, nor is main when it is
+      # brought up to a release. No answer: it is.
       - name: Was this very commit tested already
         id: tested
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -80,6 +81,8 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/hev"; mkdir -p "$work"; cd "$work"
           git clone --recursive --depth 1 --branch 2.16.0 https://github.com/heiher/hev-socks5-tunnel jni
+          # a tag can be moved, and what is built here goes into the signed app
+          test "$(git -C jni rev-parse HEAD)" = 0a05221275a51a884d93328c55fc2fbc9e9b6974
           ndk-build -j"$(nproc)" APP_ABI="arm64-v8a armeabi-v7a x86" APP_PLATFORM=android-29
           for abi in arm64-v8a armeabi-v7a x86; do
             install -D "libs/$abi/libhev-socks5-tunnel.so" "$GITHUB_WORKSPACE/vpn/android/app/src/main/jniLibs/$abi/libhev-socks5-tunnel.so"
@@ -222,7 +225,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - name: The check of the parts
-        run: node --test tests/parts.js
+        run: node --test tests/parts.js tests/seal.js
       - name: Every sentence in both languages
         run: node tests/words.js
       - name: The relay
@@ -281,7 +284,7 @@ jobs:
         working-directory: link
         run: |
           set -o pipefail
-          { go vet . && go build -race -o ../kashilink . ; } 2>&1 | tee "$RUNNER_TEMP/go.log"
+          { go vet . && go test . && go build -race -o ../kashilink . ; } 2>&1 | tee "$RUNNER_TEMP/go.log"
       - name: The line
         run: node tests/line.js ./kashilink
       # reads a QR code where the phone's browser cannot

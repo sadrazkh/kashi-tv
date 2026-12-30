@@ -21,6 +21,7 @@ import android.os.Process
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.KeyEvent
 import androidx.core.graphics.drawable.toBitmap
 import com.irnetfree.vpn.core.DeepLink
@@ -235,7 +236,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         return start(view)?.toString()
     }
 
-    fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); Tile.FILMS -> parts.cinema.showFilms(); else -> openApp(t.target) }
+    fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); Tile.FILMS -> parts.cinema.showFilms(); Tile.CALL -> null.also { Kashi.calling.value = Calling("", "") }; else -> openApp(t.target) }
 
     /** Where the Home key and every start lead to; Android itself while it would ask which one. */
     private fun home(): String? = pm.resolveActivity(HOME, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
@@ -317,16 +318,58 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
      * [once]: where a slow box showed it late and something is over it again, the next way does not go over that.
      */
     private fun goHome(sure: Boolean = false, once: Boolean = false): Boolean {
+        rouse()
         if (HomeActivity.live != null) return true
         val before = HomeActivity.comes
         // where another launcher came over the chosen one, Android 11 and later may let that one back by itself
         val from = starter() ?: ctx.takeIf { sure && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && isHome() }
         val way = if (RemoteKeys.live != null) "keys" else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) "free" else if (Settings.canDrawOverlays(ctx)) "over" else "home"
-        return (from != null && start(HomeActivity.intent(ctx, way), from) == null && (!sure || shows())) || once && HomeActivity.comes != before || byShell()
+        val there = (from != null && start(HomeActivity.intent(ctx, way), from) == null && (!sure || shows())) || once && HomeActivity.comes != before || byShell()
+        late = if (there) null else before to SystemClock.elapsedRealtime()
+        return there
+    }
+
+    /** Our own screen was asked for and did not come in time; how often it had come until then, and when that was. */
+    @Volatile private var late: Pair<Int, Long>? = null
+
+    /**
+     * Something else has the TV, and is to have it back. That is not so of Android's own pictures over Kashi's home, nor of a TV that was
+     * only just switched on; and it still is where a slow box brought our screen over it after all.
+     */
+    fun covered(): Boolean {
+        if (power.isInteractive) {
+            val dreamt = Kashi.dreams; rouse()
+            for (i in 1..10) { if (HomeActivity.live != null || !dreamt && !parts.inFront) break; Thread.sleep(200) }
+        }
+        return !stays() || late?.let { (comes, at) -> HomeActivity.comes == comes + 1 && HomeActivity.touched < at && SystemClock.elapsedRealtime() - at < 60_000 } == true
     }
 
     /** Our own screen is there, and not on its way out: while another app opens over it, it is told of that a moment late. */
-    private fun stays(): Boolean = HomeActivity.live != null && run { Thread.sleep(600); HomeActivity.live != null }
+    fun stays(): Boolean = HomeActivity.live != null && run { Thread.sleep(600); HomeActivity.live != null }
+
+    /** Somebody would miss it if something else came: it plays, or was left for a moment. */
+    fun busy(): Boolean = audio.isMusicActive || if (stays()) parts.cinema.player.show.value != null else onTv.busy()
+
+    /** That channel is on already. */
+    fun isOn(channel: String): Boolean = HomeActivity.live == null && live.now().let { it.optBoolean("open") && it.optString("state") == Heard.PLAYING && it.optJSONObject("channel")?.optString("id") == channel }
+
+    /** What is on, as far as it could be brought back after a power cut. */
+    fun what(): Last.On? = parts.cinema.player.show.value?.let { s ->
+        if (parts.cinema.player.now.value.ended) null else if (s.id.isNotEmpty()) Last.On(Daily.FILM, s.id, s.title) else s.file?.let { Last.On(Last.FILE, it.path, s.title) }
+    } ?: if (HomeActivity.live != null) null else onTv.whole()
+
+    /** Android's own pictures for an idle TV lie over every app, and what comes now is to be seen. */
+    private fun rouse() {
+        if (!Kashi.dreams) return
+        val here = Looper.myLooper() == Looper.getMainLooper()
+        if (!here && parts.shell.known) parts.shell.output("input keyevent ${KeyEvent.KEYCODE_WAKEUP}", 6)
+        if (Kashi.dreams) wake()
+        if (!here) repeat(15) { if (!Kashi.dreams) return; Thread.sleep(200) }
+    }
+
+    /** What an app may do by itself; a newer Android does not listen to every app. */
+    @Suppress("DEPRECATION")
+    fun wake() { runCatching { power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "kashi:wake").acquire(3_000) } }
 
     /** The same for what is to be seen on it. Null: it is there. */
     fun toFront(once: Boolean = false): String? = if (goHome(sure = true, once)) null else NOT_ALLOWED.toString()
@@ -381,7 +424,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override fun vpnUp(seconds: Int): Boolean {
         repeat(seconds * 2) { if (VpnState.state.value == ConnState.CONNECTED) return true; Thread.sleep(500) }
-        return false
+        return VpnState.state.value == ConnState.CONNECTED
     }
 
     fun connect(): String? = Kashi.onMain {
@@ -425,6 +468,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override var theme: Int
         get() = parts.theme.value
         set(value) { parts.saveTheme(value) }
+    override var letters: Int
+        get() = Kashi.letters.value
+        set(value) { parts.saveLetters(value) }
     override var language: String
         get() = Tongue.tv.value
         set(value) { parts.speak(value) }
@@ -434,6 +480,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     /** A reminder with no way onto the TV yet, or put aside unseen by a message: it is on the home screen as soon as that shows, and is tried again. */
     @Volatile private var waiting: Kashi.Message? = null
     private var tried = 0L
+    /** Since when a message of the family keeps [waiting] from the TV; 0: none does. */
+    private var held = 0L
 
     override fun message(from: String, text: String, ring: Boolean): String? = say(Kashi.Message(from, text, ring))
 
@@ -449,7 +497,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     /** Over whatever is on the TV, this moment. What cannot come there is not left lying, to appear hours later unasked. */
     @Synchronized private fun say(m: Kashi.Message): String? {
         val before = Kashi.message.value
-        m.over = !stays() || before?.over == true
+        val looked = HomeActivity.live != null
+        m.over = covered() || before?.over == true
         Kashi.message.value = m
         if (!goHome(sure = true)) {
             Kashi.message.compareAndSet(m, before)
@@ -458,18 +507,36 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         }
         if (before?.reminder != null && before.reminder != m.reminder) waiting = before
         else if (waiting?.reminder == m.reminder) waiting = null
+        // one left there unseen stays for when the TV has nothing else on; taken from somebody's eyes, it is the next again
+        if (looked && before?.mail != null && before.mail.id != m.mail?.id) parts.mail.wait(before.mail.id)
         return null
     }
 
-    /** Called every few seconds. One at a time: what is on the screen and not seen yet is not written over. */
+    /**
+     * Called every few seconds. One at a time: what is on the screen and not seen yet is not written over. But what the family said may stay there
+     * for hours with nobody in the room, and a medicine has its hour: with the time that message takes over, the reminder comes before it.
+     */
     @Synchronized fun remind() {
         if (parts.clock.ms() < BuildConfig.BUILT_AT) return
         val on = Kashi.message.value                // before [waiting]: see seen()
         val covered = HomeActivity.live == null     // one that was left there unseen holds up no other
-        if (waiting == null && (on == null || covered)) waiting = clock().let { (day, minute) -> parts.reminders.due(day, minute) }?.let { message(it) }
-        val m = waiting ?: return
-        if (on !== m) { if (on != null && !covered) return; Kashi.message.value = m }
-        if (!stays()) {
+        if (waiting == null && (on == null || covered || on.mail != null)) waiting = clock().let { (day, minute) -> parts.reminders.due(day, minute) }?.let { message(it) }
+        val m = waiting ?: return run { held = 0 }
+        if (on !== m) {
+            if (on != null && !covered) {
+                val mail = on.mail ?: return
+                val t = SystemClock.elapsedRealtime()
+                if (held == 0L) held = t
+                if (t - held < minOf(mail.seconds * 1000L + 2 * 60_000, 30 * 60_000L)) return
+                m.over = on.over
+            }
+            if (!Kashi.message.compareAndSet(on, m)) return
+            if (!covered) on?.mail?.let { parts.mail.wait(it.id) }           // and comes again after it
+        }
+        held = 0
+        val over = covered()
+        if (over && HomeActivity.live != null) m.over = true
+        else if (over) {
             val now = SystemClock.elapsedRealtime()
             if (now - tried < 20_000 || !power.isInteractive) return
             tried = now
@@ -480,13 +547,85 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         waiting = null
     }
 
+    // ---- voices and videos of the family
+
+    override val voice: Voice get() = parts.mail
+    override val daily: Programs get() = parts.daily
+    init { parts.mail.changed = { thread(name = "voice") { runCatching { speak(now = true) }.onFailure { Log.w("Kashi", "speak", it) } } } }
+    private var spoke = 0L
+    /** The last one found no way onto the TV. */
+    @Volatile private var speechless = false
+
+    /** What keeps the next one from the TV at this moment, or nothing. */
+    fun noVoice(): String = if (!power.isInteractive) tx("تلویزیون خاموش است. روشن که شد خودش می‌آید.", "The TV is off. It comes by itself once the TV is on.")
+        else if (speechless) tx("هنوز راهی به روی تلویزیون ندارد. در «بیشتر»، «دسترسی‌ها» را ببین. تا آن وقت، هر بار که تلویزیون به خانه برود می‌آید.", "It has no way onto the TV yet. Look at “More”, “Permissions”. Until then it comes whenever the TV goes Home.")
+        else ""
+
+    /** Called every few seconds, and [now], when something has become of one: the next that waits comes on the TV. One at a time, and after the reminders. */
+    @Synchronized fun speak(now: Boolean = false) {
+        parts.mail.sweep()
+        Kashi.message.value?.let { m -> if (m.mail != null && parts.mail.find(m.mail.id) == null) hide(m) }           // its sender took it back
+        val on = Kashi.message.value
+        val live = HomeActivity.live != null
+        // asked for once more while it is there: from its beginning
+        if (live && on?.mail != null && parts.mail.find(on.mail.id)?.state == VoiceMail.State.WAITING) {
+            if (Kashi.message.compareAndSet(on, Kashi.Message(on.mail).also { it.over = on.over })) parts.mail.shown(on.mail.id)
+            return
+        }
+        if (waiting != null || on != null && live) return
+        val next = parts.mail.next(idle = live && on == null && !Kashi.slides.value && parts.cinema.player.show.value == null) ?: return
+        val t = SystemClock.elapsedRealtime()
+        if (!power.isInteractive || !live && !now && t - spoke < 20_000) return
+        spoke = t
+        speechless = say(Kashi.Message(next)) != null
+        if (!speechless) parts.mail.shown(next.id)
+    }
+
+    /** It is on the TV no more, and what it came over is there again. */
+    private fun hide(m: Kashi.Message) {
+        if (Kashi.message.compareAndSet(m, null) && m.over) Kashi.onMain { if (Kashi.message.value == null && !Kashi.slides.value && Kashi.calling.value == null && Kashi.asks.value == null) HomeActivity.live?.moveTaskToBack(true) }
+    }
+
     /** «دیدم» was pressed. */
     fun seen(m: Kashi.Message) {
+        if (m.mail != null) {
+            parts.mail.seen(m.mail.id)
+            if (parts.mail.find(m.mail.id)?.state == VoiceMail.State.SEEN) parts.care.seen(m.mail)
+            // the next one follows at once, before the TV goes back to its film
+            val next = if (waiting == null) parts.mail.next(idle = true) else null
+            if (next != null && Kashi.message.compareAndSet(m, Kashi.Message(next).also { it.over = m.over })) return parts.mail.shown(next.id)
+        }
         if (m.reminder != null) {
             if (waiting === m) { shown(m, Int.MAX_VALUE); waiting = null }
             parts.reminders.seen(m.reminder, clock().first, parts.clock.ms())
         }
         Kashi.message.compareAndSet(m, null)
+    }
+
+    // ---- «به من زنگ بزن»
+
+    /** They are told now: [c] is what was asked on the TV. */
+    fun call(c: Calling) {
+        val sends = c.copy(step = Calling.Step.SENDS)
+        Kashi.calling.value = sends
+        thread(name = "call") {
+            val told = runCatching { parts.care.call(sends) }.onFailure { Log.w("Kashi", "call: ${it.javaClass.simpleName}") }.getOrDefault(emptyList())
+            Kashi.calling.compareAndSet(sends, sends.copy(step = Calling.Step.TOLD, told = told))
+        }
+    }
+
+    /** Under a message: it was seen, and its sender alone is asked. */
+    fun callBack(m: Kashi.Message) {
+        call(Calling(m.mail?.phone ?: "", m.from, over = m.over))
+        seen(m)
+    }
+
+    /** One of them calls now. Who waits for it hears so; nobody is taken away from another message for it. */
+    fun answered(name: String) {
+        val c = Kashi.calling.value
+        if (c != null && HomeActivity.live != null) { Kashi.calling.value = c.copy(step = Calling.Step.ANSWERED, told = listOf(name)); return }
+        if (Kashi.message.value != null && HomeActivity.live != null || !power.isInteractive) return
+        thread(name = "call") { runCatching { say(Kashi.Message("", tx("$name الان زنگ می‌زند.", "$name is calling now."), ring = false, brief = true)) }.onFailure { Log.w("Kashi", "answered", it) } }
     }
 
     private fun shown(m: Kashi.Message, late: Int) = clock().let { (day, minute) -> parts.reminders.shown(m.reminder!!, day, minute, m.at, late) }

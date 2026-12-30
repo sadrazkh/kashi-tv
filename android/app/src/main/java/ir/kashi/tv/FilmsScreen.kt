@@ -76,10 +76,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Small drawings on a field of 24 x 24. */
-private object Draw {
+internal object Draw {
     const val FOLDER = "M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
     const val FILM = "M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"
     const val SOUND = "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"
+    const val VOICE = "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"
     const val PICTURE = "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"
     const val FILE = "M6 2c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6H6zm7 7V3.5L18.5 9H13z"
     const val PLAY = "M8 5v14l11-7z"
@@ -87,7 +88,7 @@ private object Draw {
     fun of(kind: String) = when (kind) { Names.FOLDER -> FOLDER; Names.VIDEO -> FILM; Names.SOUND -> SOUND; Names.PICTURE -> PICTURE; else -> FILE }
 }
 
-@Composable private fun Drawing(d: String, size: Int, color: Color, modifier: Modifier = Modifier) {
+@Composable internal fun Drawing(d: String, size: Int, color: Color, modifier: Modifier = Modifier) {
     val path = remember(d) { PathParser().parsePathString(d).toPath() }
     Canvas(modifier.size(size.dp)) { val k = this.size.width / 24f; scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) { drawPath(path, color) } }
 }
@@ -228,7 +229,7 @@ private fun roomOf(p: Places.Place) = (p.root.usableSpace to p.root.totalSpace).
     }
 }
 
-@Composable private fun Track(part: Float, modifier: Modifier, color: Color) =
+@Composable internal fun Track(part: Float, modifier: Modifier, color: Color) =
     Box(modifier.clip(CircleShape).background(color.copy(alpha = .25f))) { Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0f, 1f)).clip(CircleShape).background(color)) }
 
 @Composable private fun PlaceTab(name: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -264,7 +265,8 @@ private fun roomOf(p: Places.Place) = (p.root.usableSpace to p.root.totalSpace).
             // in the way the films run, whatever way the letters do
             c.part?.let { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Track(it, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth().height(6.dp), Color.White) } }
         }
-        Column(Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 11.dp, vertical = 6.dp)) {
+        val chosen by Kashi.letters.collectAsState()
+        Column(Modifier.fillMaxWidth().height((66 * Letters.of(chosen)).dp).padding(horizontal = 11.dp, vertical = 6.dp)) {
             Say(c.title, 17, color = ink, bold = true, lines = 1)
             Say(c.note, 14, color = ink.copy(alpha = .8f), lines = 1)
         }

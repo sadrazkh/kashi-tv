@@ -24,17 +24,18 @@ self.addEventListener('fetch', (e) => {
 // Here nobody can say which language the phone reads: what the box sends is in the right one, and these are in both.
 const TITLE = 'تلویزیون · TV', SOME = 'خبری از تلویزیون آمد. برنامه را باز کن.\nThere is news of the TV. Open the app.', ANEW = 'یک بار برنامه را باز کن تا خبرهای تلویزیون باز هم بیاید.\nOpen the app once, so that news of the TV keeps coming.';
 const text = (s, most) => (typeof s === 'string' ? [...s.trim()].slice(0, most).join('') : '');
-const show = (title, body, tv = '', tag = tv || 'kashi') => self.registration.showNotification(title || TITLE, { body: body || SOME, tag, renotify: true, icon: 'icon-192.png', data: { tv } });
+const show = (title, body, tv = '', tag = tv || 'kashi') => self.registration.showNotification(title || TITLE, { body: body || SOME, tag, renotify: true, icon: 'icon-192.png', data: { tv, what: /-(call|seen|missed)\b/.exec(tag)?.[1] || '' } });
 self.addEventListener('push', (e) => {
   let said = {}; try { said = e.data.json() || {}; } catch { /* not for us to read: but Safari takes the permission away where nothing is shown */ }
   e.waitUntil(show(text(said.title, 80), text(said.body, 300), /^[0-9a-f]{8}$/.test(said.tv) ? said.tv : '', text(said.tag, 64) || undefined));
 });
 self.addEventListener('notificationclick', (e) => {
-  const { tv = '' } = e.notification.data || {}, to = self.registration.scope + (tv && '#care=' + tv); e.notification.close();
+  // [what]: what it was about, for the page it leads to
+  const { tv = '', what = '' } = e.notification.data || {}, to = self.registration.scope + (tv && '#care=' + tv + (what && '&' + what)); e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (all) => {
     const c = all.find((x) => x.focused) || all.find((x) => x.visibilityState === 'visible') || all[0];
     if (!c) return self.clients.openWindow(to);
-    c.postMessage({ news: tv });
+    c.postMessage({ news: tv, what });
     try { await c.focus(); } catch { await self.clients.openWindow(to); }
   }));
 });

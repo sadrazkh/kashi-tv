@@ -5,6 +5,13 @@ const chrome = [process.env.CHROME, '/usr/bin/google-chrome', 'C:/Program Files/
 
 /** SHIFT: so much is added to each port, for the tests of two copies of Kashi beside each other. */
 const port = (n) => n + Number(process.env.SHIFT || 0);
+/** A line that did not come about at all is tried again: nothing was asked on it yet. And why one broke is said, which «fetch failed» alone does not. */
+const plain = globalThis.fetch; globalThis.fetch = async (...o) => {
+  for (let turn = 1; ; turn++) try { return await plain(...o); } catch (e) {
+    if (turn < 4 && ['UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT', 'EADDRNOTAVAIL'].includes(e.cause?.code)) { await sleep(500); continue; }
+    if (e.cause && e.message === 'fetch failed') e.stack = `fetch failed: ${e.cause.code || ''} ${e.cause.message} (${String(o[0]?.url || o[0])})\n${e.stack}`; throw e;
+  }
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(f, seconds = 8) { for (let i = 0; i < seconds * 10; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(100); } return null; }
 let failed = 0, over = false; const told = [];
@@ -13,9 +20,16 @@ const check = (what, ok, more = '') => { if (over) return; told.push(`${ok ? 'pa
 /** Starts it. [pictures]: the folder of shot(). The answer opens tabs. */
 async function browser(debug, pictures, ...flags) {
   if (!chrome) throw new Error('no Chrome here; name it in CHROME');
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), `kashi-chrome-${process.pid}-`));
-  const child = spawn(chrome, ['--headless=new', '--no-sandbox', `--remote-debugging-port=${debug}`, `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', ...flags, 'about:blank'], { stdio: 'ignore' });
-  const version = await until(() => fetch(`http://127.0.0.1:${debug}/json/version`).then((r) => r.json()), 20);
+  let profile, child, version;
+  // three that start on a machine that has only just been switched on: one of them may take long, or fall
+  for (let turn = 1; !version && turn <= 3; turn++) {
+    profile = fs.mkdtempSync(path.join(os.tmpdir(), `kashi-chrome-${process.pid}-`)); let said = '', gone = null;
+    const mine = child = spawn(chrome, ['--headless=new', '--no-sandbox', `--remote-debugging-port=${debug}`, `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', ...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    mine.stderr.unref?.(); mine.stderr.setEncoding('utf8').on('data', (d) => { said = (said + d).slice(-600); }); mine.on('exit', (code, by) => { gone = `it ended by itself: ${code ?? by}`; }); mine.on('error', (e) => { gone = String(e); });
+    const from = Date.now(); while (!version && !gone && Date.now() - from < 45000) version = await until(() => fetch(`http://127.0.0.1:${debug}/json/version`).then((r) => r.json()), 1);
+    if (!version) { console.log(`Chrome did not come up, try ${turn}: ${gone || 'no answer in 45 s'}  ${said}`); mine.kill(); await sleep(1000); }
+  }
+  if (!version) throw new Error('Chrome did not come up');
 
   /** A tab of its own; [before] runs in it ahead of the page's own script. */
   async function page(width, height, scale, mobile, url, before) {

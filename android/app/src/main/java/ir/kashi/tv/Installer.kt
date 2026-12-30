@@ -197,6 +197,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
     private fun follow(url: String): HttpURLConnection {
         var at = URL(url)
         repeat(6) {                                     // HttpURLConnection does not follow from http to https
+            if (!Links.safe(at.toString())) throw java.io.IOException("not locked")
             val c = at.openConnection() as HttpURLConnection
             c.connectTimeout = 15_000; c.readTimeout = 30_000; c.instanceFollowRedirects = false
             if (c.responseCode !in 300..399) return c

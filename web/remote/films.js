@@ -40,6 +40,7 @@ const ICONS = {
   other: '<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>', bin: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>', box: '<rect x="3" y="8" width="18" height="9" rx="2"/><path d="M7 12.5h.1M17 12.5h-5"/>', flash: '<rect x="7" y="9" width="10" height="13" rx="2"/><path d="M9 9V3h6v6M11 6h.1M13 6h.1"/>'
 };
 ICONS.sub = ICONS.other;
+ICONS.moon = '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>';
 const drawing = (name) => el('i', { className: 'drawing', innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.other}</svg>` });
 /** A button with a drawing, and beside it its word. */
 const sign = (name, label, onclick) => el('button', { className: 'small', onclick }, drawing(name), label);

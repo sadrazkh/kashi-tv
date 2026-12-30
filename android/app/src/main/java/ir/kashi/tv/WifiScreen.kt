@@ -91,7 +91,7 @@ private enum class Way { OWN, PHONE, REMOTE }
     if (now.step in listOf(Hotspot.Step.FAILED, Hotspot.Step.LOCATION, Hotspot.Step.PERMISSION)) LaunchedEffect(now) { delay(600_000); close() }
     if (now.step == Hotspot.Step.DONE) LaunchedEffect(now) { delay(6_000); close() }
 
-    Scaled {
+    Scaled(large = false) {
         if (way == Way.REMOTE) Remote(parts, close)
         else Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             val byPhone = tx("با هات‌اسپات گوشی", "With the phone’s hotspot") to { trouble = null; way = Way.PHONE }

@@ -25,13 +25,22 @@ import kotlin.concurrent.thread
 object Kashi {
     const val PORT = 8765
 
-    /** [from]: the phone; empty with a [reminder], which is the one it is of. [ring]: with a sound, until it is seen. [at]: when it was made, by Kashi's clock. */
-    class Message(val from: String, val text: String, val ring: Boolean, val reminder: String? = null, val at: Long = 0) {
+    /** [from]: the phone; empty with a [reminder], which is the one it is of. [ring]: with a sound, until it is seen. [at]: when it was made, by Kashi's clock. [mail]: what the phone keeps an eye on, and to be heard or watched where it has no [text]. [brief]: it goes by itself after a minute. */
+    class Message(val from: String, val text: String, val ring: Boolean, val reminder: String? = null, val at: Long = 0, val mail: VoiceMail.Mail? = null, val brief: Boolean = false) {
+        constructor(m: VoiceMail.Mail) : this(m.from, m.text, ring = m.text.isNotEmpty(), mail = m)
         /** It came over another app, which is gone back to after it. */
         @Volatile var over = false
     }
 
     val message = MutableStateFlow<Message?>(null)
+    /** «به من زنگ بزن» is on the screen, or what came of it. */
+    val calling = MutableStateFlow<Calling?>(null)
+    /** What has its hour now, over everything but the family's words. */
+    val asks = MutableStateFlow<Asking?>(null)
+    /** Android's own pictures for an idle TV are on. */
+    @Volatile var dreams = false
+    /** How large the TV writes ([Letters.SIZES]). */
+    val letters = MutableStateFlow(0)
     val step = MutableStateFlow(VpnKeeper.Step.NOTHING)
     val tiles = MutableStateFlow<List<Tile>>(emptyList())
     /** Every app of the box, as (package, label): the same list on the TV and on the phones. Null until it is known. */
@@ -91,7 +100,8 @@ object Kashi {
 
     /** Back to the tiles, from whatever of ours is on the screen. */
     fun toTiles(parts: Parts) = onMain {
-        slides.value = false; leaving.value = false; allApps.value = false
+        asks.value?.let { parts.daily.end(it, Daily.NO, back = false) }
+        slides.value = false; leaving.value = false; allApps.value = false; calling.value = null
         parts.cinema.run { player.close(); picture.value = null; screen.value = null }
         parts.pairing.close(); parts.wifi.hotspot.open.value = false
     }
@@ -110,6 +120,13 @@ object Kashi {
             require(id in Api.THEMES)
             prefs.edit().putInt("theme", id).commit()          // the power may go the next moment
             activeTheme.value = id
+        }
+
+        init { letters.value = prefs.getInt("letters", 0).takeIf { it in Letters.SIZES } ?: 0 }
+        @Synchronized fun saveLetters(size: Int) {
+            require(size in Letters.SIZES)
+            prefs.edit().putInt("letters", size).commit()
+            letters.value = size
         }
 
         init { Tongue.tv.value = prefs.getString("lang", null)?.takeIf { it in Tongue.ALL } ?: Tongue.FA }
@@ -176,6 +193,9 @@ object Kashi {
         private val links = QuickLinks(prefs.getString("links", null), { prefs.edit().putString("links", it).apply() }, clock::ms)
         val photos = Photos(File(ctx.filesDir, "photos"))
         val shell = ShellKeys(ctx.filesDir, ctx.applicationInfo.sourceDir, ctx.packageName)
+        private val pen = Executors.newSingleThreadExecutor()
+        val mail = VoiceMail(File(ctx.filesDir, "voice"), clock::ms, BuildConfig.BUILT_AT, SystemClock::elapsedRealtime, why = ::noVoice, later = { pen.execute(it) })
+        private fun noVoice() = box.noVoice()
         val systemTime = SystemTime(shell)
         val wifi = Wifi(ctx, shell)
         val screen = Screen(ctx, shell)
@@ -190,6 +210,7 @@ object Kashi {
             .also { prefs.edit().putString("secret", it).apply() }
         val away = Away(api, secret, link::call)
         val care = CareBox(ctx, this, boot)
+        val daily = DailyBox(ctx, this, prefs, boot)
         var place: Away.Place?
             get() = prefs.getString("relay", null)?.let { Away.Place(it, prefs.getString("relayKey", "")!!) }
             set(v) { prefs.edit().putString("relay", v?.url).putString("relayKey", v?.key).apply() }
