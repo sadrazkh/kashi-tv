@@ -12,10 +12,10 @@ import java.security.SecureRandom
  * What the family says to the one before the TV: with their own voice, with their picture, or written (docs/api.md). Each lies in [dir] under
  * its id, all of them noted in one file beside them: what was not seen comes again after a power cut. [now]: Kashi's clock, not to be
  * believed before [sane]; [up]: one that nobody puts right. [free]: the room on the box. [why]: what keeps the TV from showing one at
- * this moment, or nothing.
+ * this moment, or nothing. [later]: writes down what a press on the TV changed, which is not to wait for the box's slow memory.
  */
 class VoiceMail(private val dir: File, private val now: () -> Long, private val sane: Long, private val up: () -> Long,
-                private val free: () -> Long = { dir.usableSpace }, private val why: () -> String = { "" }) : Voice {
+                private val free: () -> Long = { dir.usableSpace }, private val why: () -> String = { "" }, private val later: (() -> Unit) -> Unit = { it() }) : Voice {
     enum class State { COMING, WAITING, THERE, SEEN, BROKEN }
 
     /** [phone]: whose it is, and [from] its name at that time. [due]: since when it waits for the TV. [shown] and [seen]: when, 0 while it was not. */
@@ -90,7 +90,7 @@ class VoiceMail(private val dir: File, private val now: () -> Long, private val 
         if (at != here || b.isEmpty()) return JSONObject().put("got", here)
         if (at + b.size > m.size) return no(tx("این پیام عوض شده. دوباره بفرست.", "This message has changed. Send it again."))
         val whole = at + b.size == m.size
-        try { RandomAccessFile(file(id), "rw").use { it.seek(at); it.write(b); if (whole) it.fd.sync() } } catch (e: IOException) { return no(Films.full(bin = false).toString()) }
+        try { RandomAccessFile(file(id), "rw").use { it.seek(at); it.write(b); if (whole || at / STEP != (at + b.size) / STEP) it.fd.sync() } } catch (e: IOException) { return no(Films.full(bin = false).toString()) }
         touched[id] = up()
         if (whole) { got.remove(id); touched.remove(id); change(id) { it.copy(state = State.WAITING, due = now()) }; changed() } else { got[id] = at + b.size; n++ }
         return JSONObject().put("got", at + b.size)
@@ -113,12 +113,12 @@ class VoiceMail(private val dir: File, private val now: () -> Long, private val 
     /** The one whose turn it is. [idle]: the TV has nothing else on, and what was shown and not seen, before a power cut or under something else, may come again. */
     @Synchronized fun next(idle: Boolean): Mail? = list.filter { it.state == State.WAITING || idle && it.state == State.THERE }.minByOrNull { it.due }
 
-    @Synchronized fun shown(id: String) = change(id) { if (it.open) it.copy(state = State.THERE, shown = if (it.shown > 0) it.shown else now()) else it }
+    @Synchronized fun shown(id: String) = change(id, soon = true) { if (it.open) it.copy(state = State.THERE, shown = if (it.shown > 0) it.shown else now()) else it }
     /** Something else came over it before it was seen: it is the next one again. */
-    @Synchronized fun wait(id: String) = change(id) { if (it.open) it.copy(state = State.WAITING) else it }
+    @Synchronized fun wait(id: String) = change(id, soon = true) { if (it.open) it.copy(state = State.WAITING) else it }
     /** «دیدم» was pressed. What this box could not play stays so: nobody has seen it. */
-    @Synchronized fun seen(id: String) = change(id) { if (it.open) it.copy(state = State.SEEN, seen = now()) else it }
-    @Synchronized fun broken(id: String) = change(id) { it.copy(state = State.BROKEN) }
+    @Synchronized fun seen(id: String) = change(id, soon = true) { if (it.open) it.copy(state = State.SEEN, seen = now()) else it }
+    @Synchronized fun broken(id: String) = change(id, soon = true) { it.copy(state = State.BROKEN) }
 
     /** Those older than a month, and those nothing more came of for an hour. */
     @Synchronized fun sweep() {
@@ -131,16 +131,27 @@ class VoiceMail(private val dir: File, private val now: () -> Long, private val 
 
     private fun mine(phone: String, id: String) = list.firstOrNull { it.id == id && it.phone == phone }
     private fun drop(m: Mail) { file(m.id).delete(); got.remove(m.id); touched.remove(m.id); list = list.filter { it.id != m.id } }
-    private fun change(id: String, f: (Mail) -> Mail) { val next = list.map { if (it.id == id) f(it) else it }; if (next != list) { list = next; write() } }
+    private fun change(id: String, soon: Boolean = false, f: (Mail) -> Mail) { val next = list.map { if (it.id == id) f(it) else it }; if (next != list) { list = next; write(soon) } }
     private fun no(why: String) = JSONObject().put("error", why)
 
     /** The power may go at any moment: the old notes are there until the new ones are. */
-    private fun write() {
+    private fun write(soon: Boolean = false) {
         n++
+        val mine = ++version
         val a = JSONArray(list.map {
             JSONObject().put("id", it.id).put("phone", it.phone).put("from", it.from).put("video", it.video).put("size", it.size).put("seconds", it.seconds).put("at", it.at)
                 .put("state", it.state.name).put("due", it.due).put("shown", it.shown).put("seen", it.seen).put("text", it.text)
         })
+        if (soon) later { write(a, mine) } else write(a, mine)
+    }
+
+    private var version = 0L
+    private var written = 0L
+    private val pen = Any()
+    /** What was to be written later may be older than what is there by then. */
+    private fun write(a: JSONArray, version: Long): Unit = synchronized(pen) {
+        if (version <= written) return@synchronized
+        written = version
         val fresh = File(dir, "list.new")
         try {
             FileOutputStream(fresh).use { it.write(a.toString().toByteArray()); it.fd.sync() }
@@ -164,6 +175,8 @@ class VoiceMail(private val dir: File, private val now: () -> Long, private val 
         const val MOST = 200L * 1000 * 1000
         private const val ALL = 500L * 1000 * 1000
         private const val SPARE = 300L * 1000 * 1000
+        /** So much at most is still on its way to the box's memory when the last piece comes. */
+        private const val STEP = 8L * 1000 * 1000
         const val MANY = 30
         private const val HOUR = 3_600_000L
         private const val MONTH = 30 * 24 * HOUR

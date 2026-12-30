@@ -1100,6 +1100,14 @@ db.commit()`, file, ...mine3]);
   check('under it one asks to be called, and hears that nobody was reached', await says('خبرم به گوشی‌ای نرسید', 20)); shot('call-nobody'); const c1 = (await state()).call; check('its sender finds it, for them alone', c1?.mine === true && (await voiceOf(t1)).state === 'seen', JSON.stringify([c1, await voiceOf(t1)]));
   const ans = await ask('call/answer', { id: c1?.id }); check('who answers is named on the TV', ans.status === 200 && await says('الان زنگ می‌زند', 10), JSON.stringify(ans)); shot('call-answered'); check('and it is asked of nobody any more', (await state()).call === null && (await care()).calls?.[0]?.done > 0 && (await ask('call/answer', { id: 'x' })).status === 409, JSON.stringify((await care()).calls));
   await ask('key', { key: 'ok' }); check('after that the app is there again', await until(() => top().startsWith(app.pkg)), top()); const after0 = await loud(); check('as low as it was', after0.level === low.level && after0.muted === low.muted, JSON.stringify([low, after0]));
+  // muted, it is heard too, and muted again afterwards: as loud as it had been, which it does not tell while it is mute
+  if (!low.fixed && Number.isFinite(low.level)) {
+    for (let i = 0; i < 40 && (await loud()).level < low.max * 0.6; i++) await ask('key', { key: 'volup' });
+    const was = await loud(); await ask('key', { key: 'mute' }); const mute = await until(async () => { const v = await loud(); return v.muted && v; }, 5);
+    await ask('message', { text: 'چای حاضر است' }); await says('چای حاضر است', 10); const heard = await loud(); await ask('key', { key: 'ok' }); await says('کنترل با گوشی', 10); const now = await until(async () => { const v = await loud(); return v.muted && v; }, 5);
+    await ask('key', { key: 'mute' }); const back = await loud(); check('a muted TV is heard, and as it was after that', mute && !heard.muted && heard.level > 0 && now && !back.muted && back.level === was.level, JSON.stringify([was, mute, heard, now, back]));
+    await quietly();
+  }
   // the tile of the home screen, which asks first
   const had = (await state()).tiles; await ask('tiles', { tiles: [{ kind: 'call', label: 'به من زنگ بزن', target: 'call', color: 3 }, ...had.slice(0, 4)] }); await ask('key', { key: 'home' }); await sleep(1500); shot('call-tile');
   await tap(/^به من زنگ بزن$/); check('the tile asks first', await says('بگویم به تو زنگ بزنند؟', 10) && (await state()).call === null); shot('call-asks'); await tap(/^نه$/); check('and no is no', await says('کنترل با گوشی', 10) && (await state()).call === null);
@@ -1108,6 +1116,12 @@ db.commit()`, file, ...mine3]);
 
   // nobody is there to see this one, and the box is started anew below
   const v6 = await speak('voice.webm', 'sound', 6); check('one is left unseen', await becomes(v6, 'there'));
+  // a medicine has its hour, and that message is on the TV with nobody in the room: two minutes, on one of them alone
+  if (sdk === 34) {
+    const { clock } = await state(), m = Math.floor(clock.now / 60000 + clock.offset); await ask('reminders', { reminders: [{ text: 'قرص شب', time: [Math.floor(m / 60) % 24, m % 60].map((x) => String(x).padStart(2, '0')).join(':'), once: true }] });
+    await sleep(20000); check('a reminder leaves the message its time', top().startsWith(PKG) && !(await screen()).text.includes('قرص شب')); check('and comes over it then', await says('قرص شب', 140), JSON.stringify(await ask('voice')));
+    await ask('key', { key: 'ok' }); check('after which the message is there again', await until(async () => (await screen()).text.includes('پیام صوتی'), 20) && (await voiceOf(v6)).state === 'there', JSON.stringify(await voiceOf(v6))); await ask('reminders', { reminders: [] });
+  }
 
   // ---- a restart that takes the box's own ADB away, and one of the permissions with it
   if (hears) { await sleep(22000); sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); }       // seen by Kashi as given, and then gone

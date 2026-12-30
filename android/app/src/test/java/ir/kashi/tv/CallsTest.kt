@@ -10,7 +10,8 @@ import org.junit.Test
 class CallsTest {
     private var saved: String? = null
     private var now = 1_800_000_000_000L
-    private fun calls(stored: String? = null) = Calls(stored, { saved = it }) { now }
+    private val sane = 1_700_000_000_000L
+    private fun calls(stored: String? = null) = Calls(stored, { saved = it }, sane) { now }
 
     @Test fun oneOfThemAnswers() {
         val c = calls(); assertNull(c.open("a")); assertEquals(0L, c.lately(60_000))
@@ -30,6 +31,12 @@ class CallsTest {
         val c = calls(); val first = c.ask("").id; now += 5_000; val second = c.ask("").id; assertNotEquals(first, second); assertEquals(1, c.json("a").length()); assertNull(c.answer(first, "a", "سارا"))
         val again = calls(saved); assertEquals("after a power cut, too", second, again.open("a")!!.id); now += 86_400_000; assertNull("a day later it is no news", again.open("a"))
         repeat(30) { c.answer(c.ask("").id, "a", "سارا") }; assertEquals(20, c.json("a").length()); assertNull(calls("{ broken").open("a"))
+    }
+
+    @Test fun askedForWithAWrongClock() {
+        now = 1_230_000_000_000L; val c = calls(); val id = c.ask("").id; assertEquals(id, c.open("a")!!.id); now += 5_000; assertEquals(now - 5_000, c.lately(60_000))
+        now = 1_800_000_000_000L; assertEquals("the clock was put right: it is still asked for", id, c.open("a")!!.id); assertEquals(now, calls(saved).json("a").getJSONObject(0).getLong("at"))
+        now += 86_400_000; assertNull("and a day later it is over", c.open("a"))
     }
 
     @Test fun whomItReached() {

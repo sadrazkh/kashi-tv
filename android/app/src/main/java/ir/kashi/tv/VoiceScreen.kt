@@ -104,9 +104,11 @@ internal fun sentAt(at: Long, now: Long, zone: ZoneId): String {
             if (e == Lifecycle.Event.ON_RESUME) came = true
             else if (e == Lifecycle.Event.ON_STOP && came && turn != Turn.BROKEN) { exo.stop(); turn = Turn.ASKS }
         }
-        exo.addListener(heard); owner.lifecycle.addObserver(gone); view.keepScreenOn = true
+        exo.addListener(heard); owner.lifecycle.addObserver(gone)
         onDispose { view.keepScreenOn = false; owner.lifecycle.removeObserver(gone); exo.release() }
     }
+    // one that waits for somebody lets the TV sleep: it is there again when the TV is
+    LaunchedEffect(turn, paused) { view.keepScreenOn = turn == Turn.BELL || turn == Turn.PLAYS && !paused }
     LaunchedEffect(turn) {
         paused = false
         if (turn != Turn.PLAYS) exo.stop()
@@ -187,11 +189,15 @@ internal fun sentAt(at: Long, now: Long, zone: ZoneId): String {
     val ctx = LocalContext.current
     DisposableEffect(Unit) {
         val audio = ctx.getSystemService(AudioManager::class.java); val music = AudioManager.STREAM_MUSIC
-        val least = (audio.getStreamMaxVolume(music) * 2 + 4) / 5; val was = audio.getStreamVolume(music); val mute = audio.isStreamMute(music)
-        val low = !audio.isVolumeFixed && (mute || was < least)
-        if (low) runCatching { if (mute) audio.adjustStreamVolume(music, AudioManager.ADJUST_UNMUTE, 0); if (audio.getStreamVolume(music) < least) audio.setStreamVolume(music, least, 0) }
+        val least = (audio.getStreamMaxVolume(music) * 2 + 4) / 5; val mute = audio.isStreamMute(music)
+        val low = !audio.isVolumeFixed && (mute || audio.getStreamVolume(music) < least)
+        // a TV that is off says zero: how loud it was it tells only after that
+        if (low && mute) runCatching { audio.adjustStreamVolume(music, AudioManager.ADJUST_UNMUTE, 0) }
+        val was = audio.getStreamVolume(music)
+        if (low && was < least) runCatching { audio.setStreamVolume(music, least, 0) }
+        val put = audio.getStreamVolume(music)
         // whoever has touched it meanwhile wants it as it is now
-        onDispose { if (low && audio.getStreamVolume(music) == maxOf(was, least)) runCatching { audio.setStreamVolume(music, was, 0); if (mute) audio.adjustStreamVolume(music, AudioManager.ADJUST_MUTE, 0) } }
+        onDispose { if (low && !audio.isStreamMute(music) && audio.getStreamVolume(music) == put) runCatching { if (was != put) audio.setStreamVolume(music, was, 0); if (mute) audio.adjustStreamVolume(music, AudioManager.ADJUST_MUTE, 0) } }
     }
 }
 

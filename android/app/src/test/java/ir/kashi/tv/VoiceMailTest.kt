@@ -74,6 +74,15 @@ class VoiceMailTest {
         repeat(VoiceMail.MANY - 2) { m.write("me", "", "x") }; m.write("me", "", "y").also { o -> assertFalse("the one that was seen made room", o.has("error")) }; m.write("me", "", "z").no()
     }
 
+    @Test fun whatIsPressedDoesNotWaitForTheMemory() {
+        val todo = ArrayList<() -> Unit>(); val d = File(tmp.root, "later"); fun box() = VoiceMail(d, { now }, sane, { up }, { free }, later = { todo += it })
+        val m = box(); val a = m.write("me", "", "یک").getString("id"); val b = m.write("me", "", "دو").getString("id")
+        m.shown(a); m.seen(a); assertEquals("written down nowhere yet", VoiceMail.State.WAITING, box().find(a)!!.state); assertEquals(VoiceMail.State.SEEN, m.find(a)!!.state)
+        m.write("me", "", "سه"); assertEquals("with the next that cannot wait", VoiceMail.State.SEEN, box().find(a)!!.state)
+        todo.forEach { it() }; assertEquals("and nothing older is written over it", 3, box().list("me").getJSONArray("messages").length()); assertEquals(VoiceMail.State.SEEN, box().find(a)!!.state)
+        todo.clear(); m.seen(b); todo.single()(); assertEquals(VoiceMail.State.SEEN, box().find(b)!!.state)
+    }
+
     @Test fun afterAPowerCut() {
         val m = mail(); val seen = m.send(); m.seen(seen); val there = m.send(); m.shown(there); val waits = m.send(); val gone = m.send(); val big = 5 * 1024 * 1024L
         val half = m.begin("me", "سارا", "video", big, 9).getString("id"); m.piece("me", half, 0, ByteArray(4_500_000)); m.file(gone).writeText("x"); File(dir, "0000").writeText("stray"); val n = m.n

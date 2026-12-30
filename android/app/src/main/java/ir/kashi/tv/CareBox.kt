@@ -37,7 +37,7 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
     // each phone's keys are looked at on the way in, which is nothing to wait for at a start
     private val pushes by lazy { Pushes(prefs.getString("phones", null), { prefs.edit().putString("phones", it).apply() }, parts.clock::ms, SystemClock::elapsedRealtime, ::post) }
     private val watch = Watch(SystemClock::elapsedRealtime)
-    private val calls = Calls(prefs.getString("calls", null), { prefs.edit().putString("calls", it).commit() }, parts.clock::ms)
+    private val calls = Calls(prefs.getString("calls", null), { prefs.edit().putString("calls", it).commit() }, BuildConfig.BUILT_AT, parts.clock::ms)
 
     /** Whether there is internet, null while nobody knows; since when, and when it was last looked for. */
     @Volatile private var net: Boolean? = null
