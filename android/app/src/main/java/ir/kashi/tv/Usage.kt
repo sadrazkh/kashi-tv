@@ -179,7 +179,7 @@ class Usage(private val dir: File, private val boot: String, private val built: 
             })
         }
         return JSONObject().put("today", "$day")
-            .put("days", JSONArray(last(SPANS.last()).map { (d, all) -> JSONArray(listOf("$d", all.values.sumOf { it.direct }, all.values.sumOf { it.vpn })) }))
+            .put("days", JSONArray(last(SPANS.last()).filterValues { it.isNotEmpty() }.map { (d, all) -> JSONArray(listOf("$d", all.values.sumOf { it.direct }, all.values.sumOf { it.vpn })) }))
             .put("sums", JSONObject().apply { for (n in SPANS) put("$n", sums(n)) })
     }
 
