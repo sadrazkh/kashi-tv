@@ -705,7 +705,7 @@ const socks = (port) => net.createServer((c) => {
 
   // ---- the user's own archive: one address, and it is a shelf of films with posters
   {
-    const wrong = await ask('archive', { url: `http://10.0.2.2:${SITE}/nothing.json?key=hidden-one` }); check('a wrong address of an archive is said so', wrong.status === 409 && wrong.error.includes('404') && !(await state()).films.archive, JSON.stringify(wrong));
+    const wrong = await ask('archive', { url: `http://10.0.2.2:${SITE}/nothing.json?key=hidden-one` }); check('a wrong address of an archive is said so', wrong.status === 409 && wrong.error.includes('۴۰۴') && !(await state()).films.archive, JSON.stringify(wrong));
     const given = await ask('archive', { url: `http://10.0.2.2:${SITE}/my/archive.json?key=hidden-one` }, BOX, token, 40); check('the archive is read', given.status === 200 && given.name === ARCHIVE.name && given.items === 72 && given.skipped === 1, JSON.stringify(given));
     const books = await ask('archive?from=0'), [rain, house] = books.items || [], houseOf = () => ask('archive/item?id=' + encodeURIComponent(house.id));
     check('the phone gets it in pages', books.total === 72 && books.items.length === 60 && (await ask('archive?from=60')).items.length === 12 && (await ask('archive?q=' + encodeURIComponent('باراني'))).items[0].id === rain.id, JSON.stringify(books).slice(0, 400));

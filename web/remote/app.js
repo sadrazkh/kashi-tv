@@ -389,7 +389,7 @@ function drawTiles() {
   drawnTiles = now;
   // «به من زنگ بزن» is for who stands before the TV, and nothing to press here
   $('tiles').replaceChildren(...state.tiles.filter((t) => t.kind !== 'call').map((t) => {
-    const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : t.kind === 'films' ? go('films') : openApp(t.target)) }, el('span', { textContent: t.label }));
+    const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : t.kind === 'films' ? go(t.target === 'archive' && mayArchive() ? 'archive' : 'films') : openApp(t.target)) }, el('span', { textContent: t.label }));
     b.dataset.color = t.color;
     const id = symbol(t);
     const img = el('img', { src: 'symbol-' + id + '.png', alt: '' });
@@ -403,7 +403,7 @@ function drawTiles() {
 
 /** What has a page here and no tile on the TV has a way of its own. */
 function drawWays() {
-  const live = !hasLive() || state.tiles.some((t) => t.target === LIVE), films = !hasFilms() || (state.tiles.some((t) => t.kind === 'films') && !onItsWay());
+  const live = !hasLive() || state.tiles.some((t) => t.target === LIVE), films = !hasFilms() || (filmsOnHome() && !onItsWay());
   const tube = !hasYoutube() || state.tiles.some((t) => isTube(t.target));
   $('liveWay').hidden = live; $('filmsWay').hidden = films; $('tubeWay').hidden = tube; $('vpnWay').hidden = !settings() || !hasServers(); $('ways').hidden = live && films && tube && $('vpnWay').hidden;
 }
@@ -496,7 +496,7 @@ async function putOnHome(a, on, kind = 'app') {
   const used = new Set(rest.map((t) => t.color));
   const color = [0, 1, 2, 3, 4, 5].find((i) => !used.has(i)) ?? 0;
   const tiles = on ? [...rest, { kind, label: a.label, target: a.pkg, color }] : rest;
-  if (await tell('tiles', { tiles })) { state.tiles = tiles; drawTiles(); drawWays(); drawApps(); drawPhotos(); drawFilmsTile(); }
+  if (await tell('tiles', { tiles })) { state.tiles = tiles; drawTiles(); drawWays(); drawApps(); drawPhotos(); drawFilmsTile(); drawArchiveTile(); }
 }
 
 /* ---------- installing ---------- */
@@ -933,16 +933,16 @@ $('showMore').onclick = () => { localStorage.removeItem('kashi-plain'); drawTabs
 
 const TABS = ['home', 'keys', 'more'];
 /** The pages of what can be open on the TV: they share one tab (drawHere in now.js). [INNER]: what one of them has in it, with a way back of its own. */
-const STAGES = ['channels', 'youtube', 'films'], INNER = ['tubeFound', 'tubeChannel'];
+const STAGES = ['channels', 'youtube', 'films', 'archive'], INNER = ['tubeFound', 'tubeChannel', 'archive', 'archiveItem', 'archiveSet'];
 /** What a page asks the box for when it is opened, and what it does when it is left. */
-const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => loadLive(), sayPage: () => { readReminders().catch((e) => toast(why(e))); openVoice(); }, photosPage: () => { fetchFor('photos', (r) => { photos = r.photos; drawPhotos(); }); loadDaily(); },
+const OPENS = { keys: () => look(), films: () => { loadFilms(); loadArchive(); }, channels: () => loadLive(), sayPage: () => { readReminders().catch((e) => toast(why(e))); openVoice(); }, photosPage: () => { fetchFor('photos', (r) => { photos = r.photos; drawPhotos(); }); loadDaily(); },
   accessPage: () => watchAccess(), netPage: () => { if ('wifi' in state) lookForWifi(); }, appsPage: () => fetchFor('apps', (r) => { apps = r.apps; drawApps(); }), phonesPage: () => { loadPhones(); fetchFor('links', (r) => drawLinks(r.links)); } };
 const LEAVES = { keys: () => writing(false), netPage: () => leaveWifi() };
 /** What can lie over a page: the picture on the whole phone, and what now.js and the app (shell.js) add. */
 const OVER = { full: (on) => grow(on) }, lies = new Set();
 /** Besides a film on its way, what a page would lose if it were loaded anew: each says whether it has such a thing. */
 const UNSAVED = [], unsaved = () => onItsWay() || UNSAVED.some((f) => f());
-const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'carePage' ? hasCare() : p === 'dailyPage' ? settings() && hasDaily() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
+const may = (p) => (p === 'films' ? hasFilms() : p === 'archive' ? mayArchive() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'carePage' ? hasCare() : p === 'dailyPage' ? settings() && hasDaily() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
 const rowOf = (page) => document.querySelector(`#more [data-page="${page}"]`);
 
 /**
@@ -973,7 +973,7 @@ function turn(anew) {
   for (const m of document.querySelectorAll('#app > main')) m.hidden = m.id !== tab;
   const under = STAGES.includes(tab) ? 'here' : trail.filter((p) => TABS.includes(p)).pop();
   for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.tab === under);
-  $('top').hidden = TABS.includes(tab) || (STAGES.includes(tab) && !trail.some((p) => INNER.includes(p))); $('topName').textContent = { films: tr`فیلم`, channels: tr`زنده`, youtube: tr`یوتیوب` }[tab] || rowOf(tab)?.querySelector('b').textContent || '';
+  $('top').hidden = TABS.includes(tab) || (STAGES.includes(tab) && !trail.some((p) => INNER.includes(p))); $('topName').textContent = { films: tr`فیلم`, archive: tr`آرشیو من`, channels: tr`زنده`, youtube: tr`یوتیوب` }[tab] || rowOf(tab)?.querySelector('b').textContent || '';
   showLive(); drawNow();
   if (was !== tab) { if (rowOf(tab)) $(tab).scrollTop = 0; (rowOf(was) && tab === 'more' ? rowOf(was) : $('top').hidden && STAGES.includes(tab) ? $(tab) : $('topName')).focus({ preventScroll: true }); }
   if (was !== tab || anew) OPENS[tab]?.();
@@ -1019,7 +1019,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare(); otherVoice(); otherCalls(); otherDaily();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare(); otherVoice(); otherCalls(); otherDaily(); otherArchive();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
@@ -1040,7 +1040,7 @@ async function refresh() {
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTongue(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
-    sawTube(); sawFiles(); sawBackup(sent); sawCare(); sawVoice(); sawCall(); sawDaily();
+    sawTube(); sawFiles(); sawBackup(sent); sawCare(); sawVoice(); sawCall(); sawDaily(); sawArchive();
     // who sent one waits for its «دیدم»
     if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();
