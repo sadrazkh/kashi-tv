@@ -35,7 +35,7 @@ object BackupWhat {
     /** Of this one box or moment: its Wi-Fi, what was measured or looked for, what is downloaded or being recorded. */
     private val STAYS = setOf("wifi", "care", "irnf-service", "irnf-diag", "source_health", "probe", "guide-check", "stream-check", "static-v1", "record_index", "online-list", "live-hd")
     private val STAY = mapOf(
-        "kashi" to Regex("clock|start|inFront|lookedForNew|updateLater|vpnBack|films|had|backupAt"),
+        "kashi" to Regex("clock|start|inFront|lookedForNew|updateLater|vpnBack|films|had|backupAt|wasOn"),
         "irnetfree" to Regex("update(CheckedAt|Latest|Url|Dismissed)|notifAsked|batteryCardDismissed"),
         "recorder" to Regex("folder"),
         PACKS to Regex("etag|checked|attempt|next|generation"),
