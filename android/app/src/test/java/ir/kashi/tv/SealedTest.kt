@@ -26,7 +26,7 @@ class SealedTest {
         var n = ""
 
         fun ask(path: String, body: String = "", method: String = "POST"): ByteArray {
-            n = "%024x".format(++count); val iv = ByteArray(12) { (count + it).toByte() }
+            n = hash.take(12) + "%012x".format(++count); val iv = ByteArray(12) { (count + it).toByte() }
             val head = JSONObject().put("m", method).put("p", path).put("q", JSONObject()).put("e", e).put("t", t).put("n", n).toString() + "\n"
             return byteArrayOf(1) + make("kashi sealed name").copyOf(8) + iv + cipher(Cipher.ENCRYPT_MODE, iv, "ask").doFinal((head + body).toByteArray())
         }

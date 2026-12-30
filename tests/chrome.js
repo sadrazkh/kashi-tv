@@ -20,9 +20,16 @@ const check = (what, ok, more = '') => { if (over) return; told.push(`${ok ? 'pa
 /** Starts it. [pictures]: the folder of shot(). The answer opens tabs. */
 async function browser(debug, pictures, ...flags) {
   if (!chrome) throw new Error('no Chrome here; name it in CHROME');
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), `kashi-chrome-${process.pid}-`));
-  const child = spawn(chrome, ['--headless=new', '--no-sandbox', `--remote-debugging-port=${debug}`, `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', ...flags, 'about:blank'], { stdio: 'ignore' });
-  const version = await until(() => fetch(`http://127.0.0.1:${debug}/json/version`).then((r) => r.json()), 20);
+  let profile, child, version;
+  // three that start on a machine that has only just been switched on: one of them may take long, or fall
+  for (let turn = 1; !version && turn <= 3; turn++) {
+    profile = fs.mkdtempSync(path.join(os.tmpdir(), `kashi-chrome-${process.pid}-`)); let said = '', gone = null;
+    const mine = child = spawn(chrome, ['--headless=new', '--no-sandbox', `--remote-debugging-port=${debug}`, `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', ...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    mine.stderr.unref?.(); mine.stderr.setEncoding('utf8').on('data', (d) => { said = (said + d).slice(-600); }); mine.on('exit', (code, by) => { gone = `it ended by itself: ${code ?? by}`; }); mine.on('error', (e) => { gone = String(e); });
+    const from = Date.now(); while (!version && !gone && Date.now() - from < 45000) version = await until(() => fetch(`http://127.0.0.1:${debug}/json/version`).then((r) => r.json()), 1);
+    if (!version) { console.log(`Chrome did not come up, try ${turn}: ${gone || 'no answer in 45 s'}  ${said}`); mine.kill(); await sleep(1000); }
+  }
+  if (!version) throw new Error('Chrome did not come up');
 
   /** A tab of its own; [before] runs in it ahead of the page's own script. */
   async function page(width, height, scale, mobile, url, before) {
