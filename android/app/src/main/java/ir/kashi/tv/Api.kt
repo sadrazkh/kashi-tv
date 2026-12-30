@@ -125,6 +125,8 @@ interface YouTube {
     fun channel(id: String): JSONObject
     fun picture(id: String): ByteArray?
     fun play(id: String): String?
+    /** The video of that title, when it was opened from here lately. */
+    fun seen(title: String): String?
     /** Put by for later, or no more. */
     fun keep(id: String, on: Boolean): String?
     fun mine(id: String, name: String, on: Boolean): JSONObject
@@ -248,6 +250,8 @@ interface Programs {
     fun now(id: String): String?
     /** Minutes; false: not those. */
     fun rest(after: Int): Boolean
+    /** Whether it asks after a start about what was on before it. */
+    fun again(on: Boolean)
     /** Somebody of the family does something with the TV. */
     fun somebody()
 }
@@ -464,6 +468,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/daily" -> done(box.daily.put(o.optJSONArray("programs")), tx("هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر ${Daily.MAX} تا", "Each one needs a time, a name and something to play, and there can be at most ${Daily.MAX}"))
             "POST /api/daily/now" -> o.optString("id").let { if (box.daily.has(it)) unless(box.daily.now(it)) else error(404, tx("این برنامه دیگر نیست", "This one is no longer there")) }
             "POST /api/daily/rest" -> if (box.daily.rest(o.optInt("after", -1))) ok() else error(400, tx("درخواست خوانا نبود", "The request could not be read"))
+            "POST /api/daily/again" -> { box.daily.again(o.optBoolean("on")); ok() }
             "GET /api/live/groups" -> unlessError(box.live.groups())
             "GET /api/live/channels" -> unlessError(box.live.channels(query["in"] ?: "", query["q"] ?: "", query["from"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0))
             "GET /api/live/logo" -> box.live.logo(query["id"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("لوگو ندارد", "It has no logo"))

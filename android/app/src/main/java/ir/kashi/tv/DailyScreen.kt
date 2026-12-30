@@ -59,13 +59,13 @@ private const val ASKS = 20
     }
     Scaled {
         Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)) {
-            if (a.step == Asking.Step.ASKS) Say(tx("ساعت ${fa(a.p.time)}", "It’s ${a.p.time}"), 26)
+            if (a.step == Asking.Step.ASKS) Say(if (a.again) tx("پیش از خاموش شدن، این بود", "Before the TV went off, this was on") else tx("ساعت ${fa(a.p.time)}", "It’s ${a.p.time}"), 26)
             Say(if (still) tx("هنوز نگاه می‌کنی؟", "Are you still watching?") else a.p.label, if (a.p.label.length < 30) 48 else 34, bold = true, center = true, lines = 2)
             when (a.step) {
                 Asking.Step.ASKS -> {
                     val s = Names.digits(left)
                     Say(if (a.plays) tx("اگر نمی‌خواهی، کاری نکن. $s ثانیه‌ی دیگر می‌رود.", "If you don’t want it, do nothing. It goes away in $s seconds.") else tx("$s ثانیه‌ی دیگر خودش می‌آید.", "It comes on by itself in $s seconds."), 22, center = true)
-                    BigButton(when (a.p.kind) { Daily.APP, Daily.LINK -> tx("باز کن", "Open it"); Daily.PHOTOS -> tx("نشان بده", "Show them"); else -> tx("پخش کن", "Play it") }) { parts.daily.yes(a) }
+                    BigButton(if (a.again) tx("ادامه بده", "Go on") else when (a.p.kind) { Daily.APP, Daily.LINK -> tx("باز کن", "Open it"); Daily.PHOTOS -> tx("نشان بده", "Show them"); else -> tx("پخش کن", "Play it") }) { parts.daily.yes(a) }
                     BigButton(tx("نه", "No"), first = false, size = 24) { parts.daily.end(a, Daily.NO) }
                 }
                 Asking.Step.STILL -> {

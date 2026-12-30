@@ -336,6 +336,11 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     /** That channel is on already. */
     fun isOn(channel: String): Boolean = HomeActivity.live == null && live.now().let { it.optBoolean("open") && it.optString("state") == Heard.PLAYING && it.optJSONObject("channel")?.optString("id") == channel }
 
+    /** What is on, as far as it could be brought back after a power cut. */
+    fun what(): Last.On? = parts.cinema.player.show.value?.let { s ->
+        if (parts.cinema.player.now.value.ended) null else if (s.id.isNotEmpty()) Last.On(Daily.FILM, s.id, s.title) else s.file?.let { Last.On(Last.FILE, it.path, s.title) }
+    } ?: if (HomeActivity.live != null) null else onTv.whole()
+
     /** Android's own pictures for an idle TV lie over every app, and what comes now is to be seen. */
     private fun rouse() {
         if (!Kashi.dreams) return

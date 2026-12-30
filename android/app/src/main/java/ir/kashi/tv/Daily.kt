@@ -181,8 +181,11 @@ class Alone(private val after: Long = 3 * 3_600_000L) {
     }
 }
 
-/** The question on the TV for one of them. [over]: it came over another app. [plays]: something did, so without an answer it goes; else it begins. */
-data class Asking(val p: Daily.Program, val over: Boolean, val plays: Boolean, val step: Step = Step.ASKS, val why: String = "") {
+/**
+ * The question on the TV for one of them. [over]: it came over another app. [plays]: something did, so without an answer it goes;
+ * else it begins. [again]: it is no programme but what was on when the box went off ([Last]); [plays] then says that this was long ago.
+ */
+data class Asking(val p: Daily.Program, val over: Boolean, val plays: Boolean, val step: Step = Step.ASKS, val why: String = "", val again: Boolean = false) {
     /** STILL: it has been on for hours, and nobody was seen. */
     enum class Step { ASKS, OPENS, FAILED, STILL }
 }

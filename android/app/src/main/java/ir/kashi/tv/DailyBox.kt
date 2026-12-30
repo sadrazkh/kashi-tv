@@ -6,27 +6,33 @@ import android.media.AudioManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import java.io.File
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Brings on the TV what has its hour (Daily), and keeps after how many idle minutes the family's photos come. */
-class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private val prefs: SharedPreferences) : Programs {
+class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private val prefs: SharedPreferences, boot: String) : Programs {
     private val power = ctx.getSystemService(PowerManager::class.java)
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val alone = Alone()
     private val list = Daily(prefs.getString("daily", null)) { prefs.edit().putString("daily", it).apply() }
+    private val last = Last(prefs.getString("wasOn", null), { prefs.edit().putString("wasOn", it).apply() }, boot)
+    /** After a start it asks about what was on before it. */
+    private var again: Boolean
+        get() = prefs.getBoolean("again", true)
+        set(v) { prefs.edit().putBoolean("again", v).apply() }
     /** 0: never. */
     val after = MutableStateFlow(prefs.getInt("restAfter", 0))
     private var tried = 0L
     private var asked = 0L
 
-    override val n: Long get() = list.n * 100 + after.value
+    override val n: Long get() = list.n * 200 + after.value * 2 + if (again) 1 else 0
 
     override fun all(): JSONObject {
         val (day, minute) = parts.box.clock(); val ms = parts.clock.ms()
-        return JSONObject().put("now", ms).put("programs", list.json(day, minute, ms)).put("rest", JSONObject().put("after", after.value).put("photos", parts.photos.list().size))
+        return JSONObject().put("now", ms).put("programs", list.json(day, minute, ms)).put("rest", JSONObject().put("after", after.value).put("photos", parts.photos.list().size)).put("again", again)
     }
 
     override fun put(a: JSONArray?): Boolean = parts.box.clock().let { (day, minute) -> list.put(a, day, minute, parts.clock.ms()) }
@@ -36,6 +42,8 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         prefs.edit().putInt("restAfter", after).apply(); this.after.value = after
         return true
     }
+
+    override fun again(on: Boolean) { again = on; if (!on) last.done() }
 
     override fun somebody() = alone.somebody()
 
@@ -53,16 +61,17 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     /** Called every few seconds. What the family says to the one before the TV goes before it. */
     @Synchronized fun look() {
         if (parts.clock.ms() < BuildConfig.BUILT_AT) return
+        if (turns++ % 3 == 0) last.look(parts.clock.ms(), if (power.isInteractive) parts.box.what() else null)
         val p = parts.box.clock().let { (day, minute) -> list.due(day, minute, parts.clock.ms()) }
         val t = SystemClock.elapsedRealtime()
         val a = Kashi.asks.value
         if (a != null) {
             // left behind by somebody, taken off by a phone, or under a message until its time was over
-            if (HomeActivity.live == null && t - asked > 90_000 || a.step == Asking.Step.ASKS && (p == null || !has(a.p.id))) end(a, Daily.STAYED)
+            if (HomeActivity.live == null && t - asked > 90_000 || a.step == Asking.Step.ASKS && !a.again && (p == null || !has(a.p.id))) end(a, Daily.STAYED)
             return
         }
         if (alone.asks(t, volume(), HomeActivity.touched) { power.isInteractive && parts.box.busy() }) return still(p)
-        if (p == null) return
+        if (p == null) return asWas(t)
         val inTheWay = when {
             !power.isInteractive -> Daily.ASLEEP to ""
             HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null || parts.pairing.code.value != null || parts.wifi.hotspot.open.value) -> Daily.STAYED to ""
@@ -78,6 +87,23 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         asked = t; Kashi.asks.value = a2
         parts.box.toFront()?.let { Kashi.asks.compareAndSet(a2, null); list.holds(p.id, Daily.FAILED, it) }
     }
+
+    /** Once after a start, over nothing but the tiles: what was on before it. After a short time without power it goes on by itself. */
+    private fun asWas(t: Long) {
+        val (what, gone) = last.asks(parts.clock.ms()) ?: return
+        if (!again || t > 15 * 60_000) return last.done()
+        val ready = when (what.kind) {
+            Last.FILE -> File(what.value).isFile                                                // a flash takes its time
+            Daily.FILM -> true
+            else -> AndroidBox.hasNetwork(ctx) && (!parts.vpnWanted || parts.box.vpnUp(0) || t > 3 * 60_000)
+        }
+        val free = Kashi.message.value == null && Kashi.calling.value == null && parts.pairing.code.value == null && !parts.wifi.hotspot.open.value && !Kashi.slides.value
+        if (!ready || !free || !power.isInteractive || !parts.box.stays() || parts.box.busy()) return
+        last.done(); asked = t
+        Kashi.asks.value = Asking(Daily.Program("", 0, emptySet(), what.kind, what.value, what.label, true, 0), over = false, plays = gone > Last.SHORT, again = true)
+    }
+
+    private var turns = 0
 
     /** On for hours, with nobody seen: it asks, and without an answer it ends. */
     private fun still(next: Daily.Program?) {
@@ -116,7 +142,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     /** The other app has the screen: until then the tiles would show for a moment. */
     private fun gone() { repeat(25) { if (HomeActivity.live == null || Kashi.slides.value || parts.cinema.player.show.value != null) return; Thread.sleep(200) } }
 
-    private fun went(p: Daily.Program, how: String, why: String = "") = parts.box.clock().let { (day, minute) -> list.went(p.id, how, why, day, minute, parts.clock.ms()) }
+    private fun went(p: Daily.Program, how: String, why: String = "") = if (p.id.isEmpty()) Unit else parts.box.clock().let { (day, minute) -> list.went(p.id, how, why, day, minute, parts.clock.ms()) }
 
     /** Up to a minute. Null: it is on. */
     private fun open(p: Daily.Program): String? {
@@ -128,6 +154,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
             Daily.VIDEO -> parts.box.youtube.play(p.value)
             Daily.FILM -> parts.cinema.play(p.value, "", "", "", start = false)
             Daily.LINK -> parts.box.openLink(p.value)
+            Last.FILE -> parts.cinema.playFile(File(p.value))
             Daily.APP -> parts.box.openApp(p.value)
             else -> parts.box.showPhotos()
         }

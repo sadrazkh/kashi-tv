@@ -295,6 +295,7 @@ class ApiTest {
             override fun now(id: String): String? = (if (id == "d1") null else "تلویزیون خاموش است").also { asked += "now $id" }
             override fun rest(after: Int) = (after == 10).also { asked += "rest $after" }
             override fun somebody() { hands++ }
+            override fun again(on: Boolean) { asked += "again $on" }
         }
     }
     private var vpnWorks = true
