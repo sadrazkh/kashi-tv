@@ -28,7 +28,7 @@ function daysIn({ days, time }) {
 /** A day by the TV's clock, which is the one all of this goes by. */
 function dayIs(ms) {
   const day = (x) => Math.floor(there(x) / 864e5), n = day(ms) - day(nowThere());
-  return n === 0 ? tr`امروز` : n === 1 ? tr`فردا` : n === -1 ? tr`دیروز` : there(ms).toLocaleDateString(LOCALE, { ...(Math.abs(n) < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long' }), timeZone: 'UTC' });
+  return n === 0 ? tr`امروز` : n === 1 ? tr`فردا` : n === -1 ? tr`دیروز` : (ENGLISH ? 'on ' : '') + there(ms).toLocaleDateString(LOCALE, { ...(Math.abs(n) < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long' }), timeZone: 'UTC' });
 }
 const timeThere = (ms) => there(ms).toISOString().slice(11, 16);
 /** When it comes next; the minute that runs still counts. */
@@ -75,7 +75,8 @@ function sawDaily() {
 }
 /** The app goes over to another box. */
 function otherDaily() { daily = plan = pickAt = null; dailyWrong = ''; dailyAsks = false; turns.clear(); for (const id of ['dailyList', 'pickList', 'guideTimes']) $(id).replaceChildren(); }
-OPENS.dailyPage = () => { drawDaily(); loadDaily(); };
+/** Whoever went to send photos for the one that is being made comes back to it. */
+OPENS.dailyPage = () => { drawDaily(); loadDaily(); if (plan?.away) { plan.away = false; fillPlan(); go('dailyForm'); } };
 
 const turns = new Map();
 function drawDaily() {
@@ -99,7 +100,7 @@ function turnRow() {
   const node = el('li', {}, el('div', { className: 'turn' }, el('span', { className: 'words' }, el('b', {}, at, ' ', name), days, said), on), el('div', { className: 'does' }, now, el('button', { className: 'small', textContent: tr`عوض کن`, onclick: () => editDaily(p) }), bin));
   return { node, tell(is) {
     p = is; const kind = COMES[p.kind]; node.classList.toggle('rests', !p.on); node.classList.toggle('wrong', p.on && p.went?.how === 'failed');
-    sayIn(at, digits(p.time)); sayIn(name, p.label); sayIn(days, [daysIn(p), kind !== p.label && kind].filter(Boolean).join(tr`، `)); sayIn(said, wentHow(p));
+    sayIn(at, digits(p.time)); sayIn(name, p.label); sayIn(days, [daysIn(p), kind !== p.label && kind].filter(Boolean).join(' · ')); sayIn(said, wentHow(p));
     on.setAttribute('aria-checked', String(p.on)); on.ariaLabel = tr`${p.label}: خودش بیاید`; bin.ariaLabel = tr`پاک کردن ${p.label}`;
   } };
 }
@@ -119,7 +120,7 @@ function drawDailyPane() {
   (deeper ? $(next).querySelector('h2') : dailyLeft[next]?.by)?.focus({ preventScroll: true });
 }
 OVER.dailyKinds = OVER.dailyPick = OVER.dailyForm = drawDailyPane;
-UNSAVED.push(() => !!plan && trail.includes('dailyForm'));
+UNSAVED.push(() => !!plan && (plan.away || trail.includes('dailyForm')));
 $('dailyKinds').onclick = (e) => { const kind = e.target.closest('[data-kind]')?.dataset.kind; if (kind === 'photos') planFor({ kind, value: '', label: COMES.photos }); else if (kind) pickFrom(kind); };
 
 /* which one: of what the box has */
@@ -243,7 +244,7 @@ function fillPlan() {
 const NOTES = {
   gone: { text: tr`این فیلم دیگر روی باکس نیست. یکی دیگر انتخاب کن.` },
   goes: { text: tr`این فیلم بعد از مدتی خودش از باکس پاک می‌شود و دیگر نمی‌آید.`, does: tr`پاک نشود`, async do() { const mine = plan; if (await tell('films/keep', { id: mine.value, keep: 'never' }, tr`می‌ماند تا خودت پاکش کنی`)) { mine.note = null; drawPlan(); } } },
-  none: { text: tr`هنوز عکسی روی تلویزیون نیست.`, does: tr`فرستادن عکس`, do: () => go('photosPage') }
+  none: { text: tr`هنوز عکسی روی تلویزیون نیست.`, does: tr`فرستادن عکس`, do() { plan.away = true; go('photosPage'); } }
 };
 function drawPlan() {
   const p = plan, note = NOTES[p.note], times = [...new Map(p.guide.map((x) => [timeThere(x.start), x])).entries()];

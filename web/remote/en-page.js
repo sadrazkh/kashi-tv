@@ -196,7 +196,7 @@ Object.assign(EN, {
   '۳۰ دقیقه': '30 min',
   'هنوز عکسی روی تلویزیون نیست. تا نفرستی، چیزی نمی‌آید.': 'There are no photos on the TV yet. Nothing comes until you send some.',
   'فرستادن عکس': 'Send photos',
-  'تازه‌ترینش، هر روز سر ساعت': 'The newest, every day at a set time',
+  'تازه‌ترینش، هر روز سر ساعت': 'Its newest, every day at a set time',
 
   // ---- messages, reminders, links
   'چه روی تلویزیون بیاید؟': 'What should come on the TV?',
