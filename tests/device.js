@@ -239,6 +239,8 @@ const socks = (port) => net.createServer((c) => {
   });
 });
 
+const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG, shots, NAME });
+
 (async () => {
   console.log(`Android ${sh('getprop ro.build.version.release')} (${sdk}), ${sh('getprop ro.product.cpu.abi')}`);
   for (const port of [11080, 11081]) socks(port).listen(port, '0.0.0.0');
@@ -250,6 +252,11 @@ const socks = (port) => net.createServer((c) => {
   if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
 
   // ---- opens, and a phone pairs
+  if (PART !== '1') {
+    light.size(); await light.start('as it was put on'); await light.begins(); await sleep(5000);
+    for (const how of ['speed-profile', 'speed']) { const t = Date.now(), said = quiet(() => sh(`cmd package compile -m ${how} -f ${PKG}`)); note(`light: compile ${how}: ${said} in ${Date.now() - t} ms`); await light.start('compiled, ' + how); }
+    note('light: back: ' + quiet(() => sh(`cmd package compile --reset ${PKG}`)));
+  }
   sh(`am start -W -n ${PKG}/.HomeActivity`);
   check('the web server answers', await until(async () => (await fetch(BOX + '/')).ok, 40), quiet(() => adb('logcat', '-d', '-t', '80', '*:E')));
   check('the page has its font and script', (await Promise.all(['app.js', 'style.css', 'vazirmatn_500.ttf'].map((f) => fetch(`${BOX}/${f}`)))).every((r) => r.ok));
@@ -925,6 +932,7 @@ db.commit()`, file, ...mine3]);
     for (let i = 0; i < 6 && !atHome(); i++) { await ask('key', { key: 'back' }); await sleep(1500); }
     check('and so does Back', atHome(), top());
     await ask('open', { pkg: LIVE }); await until(liveOn, 15);
+    light.memory('with the live TV open');
     const it = pidOf(PKG + ':live'); quiet(() => sh('am crash ' + it));
     if (await until(() => pidOf(PKG + ':live') !== it, 10)) check('when it falls over, Kashi and the phone\'s line stay', pidOf(PKG) === first0 && (await state()).status === 200, `${first0} ${pidOf(PKG)}`); else note('the live TV could not be brought down here');
     shot('live-fallen'); if (!atHome()) await tap(/^(Close app|بستن برنامه|OK)$/i);
@@ -1161,6 +1169,9 @@ db.commit()`, file, ...mine3]);
   }
 
   if (PART !== '1') {
+  // ---- how heavy it is on the box
+  await light.all(app.pkg).catch((e) => note('light: ' + e.stack));
+
   // ---- the family's own voices and pictures, as phones record them: they play by themselves, and stay until «دیدم»
   const voiceOf = async (id) => ((await ask('voice')).messages || []).find((v) => v.id === id) || {};
   const speak = async (file, kind, seconds) => {
