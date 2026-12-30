@@ -149,7 +149,7 @@ let sim, chrome;
   await set({ fewWords: true }); const F = await open(390, 844, `localStorage.removeItem('kashi-plain'); localStorage.removeItem('kashi-servers');`); await F.sees('state'); await F.js(`go('vpnPage')`);
   check('a box of before the stars has its servers and the card, and none of what it cannot', await F.sees(`document.querySelectorAll('.server').length === 9 && !document.querySelector('#serverList .star') && ['vpnFav', 'vpnLast', 'vpnMeasure', 'vpnSelf'].every((i) => $(i).hidden) && !$('vpnNext').hidden && !$('vpnFast').hidden`)); await F.shot('vpn-few.png', SHOTS);
   await F.press('#serverEdit'); check('there only the bin is to be had', await F.js(`!document.querySelector('.name') && document.querySelectorAll('#serverList .gone').length === 2`)); await F.press('#serverEdit');
-  await F.press('#vpnFast'); check('and the quickest is of all', await until(async () => (await vpn()).finding?.of === 9)); await F.press('#vpnSwitch'); await set({ fewWords: false, tunnel: { anew: true } }); await F.close();
+  await F.press('#vpnFast'); check('and the quickest is of all', await until(async () => (await vpn()).finding?.of === 9)); await F.press('#vpnSwitch'); check('which the switch ends', await until(async () => !(await tv()).vpn.wanted)); await set({ fewWords: false, tunnel: { anew: true } }); await F.close();
 
   // ---- an older box
   await set({ noServers: true }); const O = await open(390, 844, `localStorage.removeItem('kashi-plain');`); await O.sees('state'); await O.js(`go('vpnPage')`);
