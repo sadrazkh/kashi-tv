@@ -742,7 +742,7 @@ const socks = (port) => net.createServer((c) => {
   check('a relay for everybody is joined without a key, and the box knows what it is', joined.status === 200 && all.open === true && all.udp === false, JSON.stringify([joined, all]));
   const there = (all.url || '').replace('10.0.2.2', home), lone = await ask('links', { label: 'از لندن', steps: [{ kind: 'message', value: 'قفل‌شده با یک ضربه' }], days: 1, once: true });
   const through = async (p, o) => { const { r, sealed } = await seal.fetch(there, p, { method: o ? 'POST' : 'GET', headers: {}, body: o && JSON.stringify(o), signal: AbortSignal.timeout(30000) }, true); return { sealed, status: r.status, ...(await r.json()) }; };
-  const what = await through('go?c=' + lone.code); check('a one-lone link goes locked there', lone.code?.startsWith('5ea1') && what.sealed && what.label === 'از لندن', JSON.stringify(what));
+  const what = await through('go?c=' + lone.code); check('a one-tap link goes locked there', lone.code?.startsWith('5ea1') && what.sealed && what.label === 'از لندن', JSON.stringify(what));
   check('does its one thing', (await through('go', { c: lone.code })).status === 200 && await until(async () => (await screen()).text.includes('قفل‌شده با یک ضربه'))); check('and is over', (await through('go?c=' + lone.code)).status === 401);
   check('in the clear nothing gets through', (await fetch(there + 'api/state')).status === 404 && (await fetch(there + 'api/go?c=' + lone.code)).status === 404);
   // the world outside is not ours to check: said, and no failure

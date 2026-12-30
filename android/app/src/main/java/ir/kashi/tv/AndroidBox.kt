@@ -754,8 +754,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         val place = if (url.isEmpty()) null else Away.Place(url, key)
         if (place != null) parts.away.check(place)?.let { return it }
         val before = parts.place
-        if (place != before) parts.away.up = false                // another one is greeted first
         parts.place = place
+        if (place != before) parts.away.leave()
         // the one it was with would miss it, and tell the phones so
         if (before != null && before.url != place?.url) thread(name = "care") { runCatching { parts.away.watch(before, 0, emptyList()) } }
         return null

@@ -13,8 +13,10 @@ import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class PairingTest {
     private var saved: String? = null
@@ -828,12 +830,15 @@ class AwayTest {
         /** What was left with it, and how long ago it told the phones; watched null: it is from before it could. */
         @Volatile var watched: LinkedBlockingQueue<JSONObject>? = null
         @Volatile var told: Long? = null
+        /** A wait there ends when this does. */
+        @Volatile var hold: CountDownLatch? = null
+        val waited = CountDownLatch(1)
         override fun serve(s: IHTTPSession): Response {
             val body = ByteArray(s.headers["content-length"]!!.toInt()).also { java.io.DataInputStream(s.inputStream).readFully(it) }
             if (s.headers["authorization"] != "Bearer key" && s.headers["x-box"] != "e".repeat(64)) return newFixedLengthResponse(Response.Status.UNAUTHORIZED, "text/plain", "")
             val out = when (s.uri) {
                 "/box/hello" -> if (s.headers["x-box"] == "e".repeat(64)) JSONObject().put("box", Away.idOf("e".repeat(64))).put("udp", false).put("open", true) else JSONObject().put("box", Away.idOf(s.headers["x-box"]!!)).apply { if (raw) put("raw", true).put("version", "0.8.0"); if (watched != null) put("watch", true) }
-                "/box/poll" -> JSONObject().put("asks", JSONArray(listOfNotNull(asks.poll())))
+                "/box/poll" -> { waited.countDown(); hold?.await(20, TimeUnit.SECONDS); JSONObject().put("asks", JSONArray(listOfNotNull(asks.poll()))) }
                 "/box/watch" -> {
                     val all = watched ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", "{}")
                     all.add(JSONObject(String(body, Charsets.UTF_8))); JSONObject().put("told", told ?: JSONObject.NULL)
@@ -884,6 +889,19 @@ class AwayTest {
             relay.raw = false; away.up = false
             assertFalse(ask("8", "GET", "/api/state", token, JSONObject()).raw); assertEquals("", away.version)
         } finally { relay.stop() }
+    }
+
+    @Test fun theRelayBeforeIsNotWaitedFor() {
+        val held = CountDownLatch(1); val old = Relay().apply { hold = held; start(30_000, true) }; val new = Relay().apply { raw = true; start(5_000, true) }
+        try {
+            val away = Away(Api(ApiTest().box, Pairing(null, {}), Reminders(null) {}, QuickLinks(null, {})), "s".repeat(64)); fun at(r: Relay) = Away.Place("http://127.0.0.1:${r.listeningPort}", "key")
+            var threw = false; val waits = thread { threw = runCatching { away.wait(at(old)) }.isFailure }
+            assertTrue(old.waited.await(10, TimeUnit.SECONDS)); assertTrue(away.up); assertEquals("", away.version)
+            away.leave(); waits.join(10_000); assertFalse("it is still there", waits.isAlive); assertTrue(threw); assertFalse(away.up)
+            away.wait(at(new)); assertTrue(away.up); assertEquals("0.8.0", away.version)
+            // greeted anew, too, where a word of the one before came in between
+            held.countDown(); away.wait(at(old)); assertEquals("", away.version); assertEquals(3, away.greeted)
+        } finally { held.countDown(); old.stop(); new.stop() }
     }
 
     @Test fun aLockedRequestIsReadHereAndNowhereElse() {

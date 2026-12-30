@@ -10,6 +10,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The box's end of the relay (relay/server.js), for a phone in another city. Nobody can reach into the
@@ -43,6 +44,11 @@ class Away(private val api: Api, private val secret: String, private val line: (
     /** Which greeting this is. A relay that is greeted anew may have forgotten what was left with it. */
     @Volatile var greeted = 0
         private set
+    /** The one that was greeted last: what is said above is of it. */
+    @Volatile private var met: Place? = null
+    /** The wait that is on, and how many were given up. */
+    @Volatile private var waits: HttpURLConnection? = null
+    private val left = AtomicInteger()
     private val hands = Executors.newFixedThreadPool(8)
 
     /** The address the phones open. */
@@ -53,14 +59,18 @@ class Away(private val api: Api, private val secret: String, private val line: (
         if (hello(p).optString("box") == idOf(secret)) null else tx("در این نشانی رله‌ی کاشی نیست", "There is no Kashi relay at this address")
     } catch (e: Refused) { if (p.key.isEmpty()) tx("این رله کلید می‌خواهد", "This relay needs a key") else tx("کلید رله درست نیست", "The relay key is not right") } catch (e: Exception) { tx("به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.", "I couldn’t reach this address. The box needs internet.") }
 
+    /** Another relay is meant from now on, or none: the wait at this one is given up (it throws), and does not go on for its 25 seconds. */
+    fun leave() { left.incrementAndGet(); up = false; waits?.disconnect() }
+
     /** One wait for requests; throws when the relay is not reached. */
     fun wait(p: Place) {
+        val turn = left.get()
         try {
             // a wait says nothing for 25 seconds
-            if (!up) hello(p).let { raw = it.optBoolean("raw"); version = it.optString("version").take(60); watches = it.optBoolean("watch"); bridge = it.optBoolean("udp", true); open = it.optBoolean("open"); greeted++; up = true }
-            val asks = post(p, "poll", NOTHING, 45_000).getJSONArray("asks")
+            if (!up || met != p) hello(p).let { raw = it.optBoolean("raw"); version = it.optString("version").take(60); watches = it.optBoolean("watch"); bridge = it.optBoolean("udp", true); open = it.optBoolean("open"); greeted++; met = p; up = true }
+            val asks = post(p, "poll", NOTHING, 45_000) { waits = it; if (left.get() != turn) throw IOException("another one is meant") }.getJSONArray("asks")
             for (i in 0 until asks.length()) asks.getJSONObject(i).let { a -> hands.execute { runCatching { answer(p, a) } } }
-        } catch (e: Exception) { up = false; throw e }
+        } catch (e: Exception) { up = false; throw e } finally { waits = null }
     }
 
     private fun hello(p: Place) = post(p, "hello", NOTHING, 10_000)
@@ -98,8 +108,9 @@ class Away(private val api: Api, private val secret: String, private val line: (
 
     private class Refused : IOException()
 
-    private fun post(p: Place, what: String, body: ByteArray, timeout: Int, about: Map<String, String> = JSON): JSONObject {
+    private fun post(p: Place, what: String, body: ByteArray, timeout: Int, about: Map<String, String> = JSON, open: (HttpURLConnection) -> Unit = {}): JSONObject {
         val c = URL("${p.url}/box/$what").openConnection() as HttpURLConnection
+        open(c)
         c.connectTimeout = 10_000; c.readTimeout = timeout; c.requestMethod = "POST"; c.doOutput = true; c.instanceFollowRedirects = false
         c.setRequestProperty("Authorization", "Bearer ${p.key}"); c.setRequestProperty("X-Box", secret)
         for ((k, v) in about) c.setRequestProperty(k, v)
