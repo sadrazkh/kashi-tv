@@ -224,7 +224,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - name: The check of the parts
-        run: node --test tests/parts.js
+        run: node --test tests/parts.js tests/seal.js
       - name: Every sentence in both languages
         run: node tests/words.js
       - name: The relay
@@ -273,7 +273,7 @@ jobs:
         working-directory: link
         run: |
           set -o pipefail
-          { go vet . && go build -race -o ../kashilink . ; } 2>&1 | tee "$RUNNER_TEMP/go.log"
+          { go vet . && go test . && go build -race -o ../kashilink . ; } 2>&1 | tee "$RUNNER_TEMP/go.log"
       - name: The line
         run: node tests/line.js ./kashilink
       # reads a QR code where the phone's browser cannot

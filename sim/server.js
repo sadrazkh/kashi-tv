@@ -516,7 +516,7 @@ async function away(r) {
           return void await relay(r, 'answer', { id: a.id, status: 200, type: 'application/octet-stream', body: sealed.close(locked, r2.status, r2.type || 'application/json', r2.raw || Buffer.from(JSON.stringify(r2.out))).toString('base64') });
         }
         if (a.path !== '/api/line') box.unlocked++;
-        const out = spoken(url, a.path === '/api/line' ? await introduce(r, a.query.udp, JSON.parse(sent)) : onlyAtHome(a.path, sent) || await answer(a.method, url, a.token, sent));
+        const out = spoken(url, a.path === '/api/line' ? await introduce(r, a.query.udp, JSON.parse(sent)) : a.path === '/api/sealed' ? refuse(401, 'این گوشی هنوز وصل نشده') : onlyAtHome(a.path, sent) || await answer(a.method, url, a.token, sent));
         await relay(r, 'answer', { id: a.id, status: out.status, type: out.type || 'application/json', body: Buffer.from(out.raw || JSON.stringify(out.out)).toString('base64') });
       })().catch(() => {});
     } catch { box.relayUp = false; await new Promise((ok) => setTimeout(ok, 2000)); }

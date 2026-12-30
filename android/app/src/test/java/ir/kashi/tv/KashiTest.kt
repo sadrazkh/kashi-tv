@@ -877,6 +877,32 @@ class AwayTest {
         } finally { relay.stop() }
     }
 
+    @Test fun aLockedRequestIsReadHereAndNowhereElse() {
+        val relay = Relay().apply { start(5_000, true); raw = true }
+        try {
+            val pairing = Pairing(null, {}); val api = Api(ApiTest().box, pairing, Reminders(null) {}, QuickLinks(null, {}))
+            val away = Away(api, "s".repeat(64)); val place = Away.Place("http://127.0.0.1:${relay.listeningPort}", "key")
+            fun send(b: ByteArray): Relay.Answer {
+                relay.asks.add(JSONObject().put("id", "1").put("method", "POST").put("path", "/api/sealed").put("query", JSONObject()).put("token", "").put("body", Base64.getEncoder().encodeToString(b)))
+                away.wait(place)
+                return relay.answers.poll(5, TimeUnit.SECONDS)!!
+            }
+            fun SealedTest.Phone.says(path: String, body: String = "", method: String = "POST"): Pair<Int, JSONObject> {
+                val a = send(ask(path, body, method)); assertEquals(200, a.status)
+                val (head, out) = read(a.body); return head.getInt("s") to JSONObject(String(out))
+            }
+            // an invitation is a lock, and once: with what it brings the phone is a phone
+            val code = pairing.invite(); assertTrue(code.startsWith("5ea1")); assertTrue(Pairing.isInvitation(code)); val guest = SealedTest.Phone(code)
+            assertEquals(425, guest.says("/api/pair").first); assertEquals("an invitation is no phone", 401, guest.says("/api/state", method = "GET").first)
+            val (ok, got) = guest.says("/api/pair", JSONObject().put("code", code).put("name", "مامان").toString()); assertEquals(200, ok)
+            val token = got.getString("token"); assertTrue(token.startsWith("5ea1")); assertEquals(64, token.length); assertEquals("مامان", pairing.device(token)!!.name); assertEquals(401, send(guest.ask("/api/pair")).status)
+            val me = SealedTest.Phone(token); assertEquals(425, me.says("/api/message", "{}").first); assertEquals(1, me.says("/api/state", method = "GET").second.getInt("seals")); assertEquals(200, me.says("/api/message", """{"text":"سلام"}""").first)
+            assertEquals(404, me.says("/api/sealed", "{}").first); pairing.open(); assertEquals("six digits before the TV alone", 403, me.says("/api/pair", JSONObject().put("code", pairing.code.value!!).toString()).first)
+            // one that was taken off is not even answered so
+            val other = pairing.pair(pairing.code.value!!, "صدرا")!!; assertTrue(pairing.remove(pairing.devices()[0].id, pairing.device(other)!!)); assertEquals(401, send(me.ask("/api/state")).status); assertEquals(401, send(ByteArray(3)).status)
+        } finally { relay.stop() }
+    }
+
     @Test fun leavesAWordForThePhones() {
         val relay = Relay().apply { start(5_000, true) }
         try {

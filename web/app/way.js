@@ -165,8 +165,8 @@ window.way = new class {
   again() { this.line?.close(); this.away = this.off = false; this.#anew(); }
   /** What is being tried belongs to another network, or another TV. */
   #anew() { this.#opening = this.#reaching = null; this.#tryAt = this.#reachAt = 0; this.#taken = false; }
-  /** 'home'; from afar 'straight', 'bridge' (both locked between phone and TV) or 'relay'. */
-  async how() { return !this.away ? 'home' : this.line?.up ? this.line.how() : 'relay'; }
+  /** 'home'; from afar 'straight', 'bridge' or 'sealed' (all locked between phone and TV), and 'relay' where the TV is from before that. */
+  async how() { return !this.away ? 'home' : this.line?.up ? this.line.how() : this.sealed ? 'sealed' : 'relay'; }
 
   #dial() {
     if (this.#opening) return this.#opening;
@@ -249,6 +249,8 @@ window.way = new class {
         this.off = r.status > 502; this.goneAt = since > 0 ? Date.now() - since : 0; throw new Error('the box is not there');
       }
       if (next && r.ok) this.becomes();
+      // locked with an invitation that the box knows no more, it could not even be read there
+      if (!sealed && r.status === 401 && path.split('?')[0] === 'pair') return new Response(JSON.stringify({ error: tr`این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.` }), { status: 403, headers: { 'Content-Type': 'application/json' } });
       return new Response(body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
     } finally { for (const s of ends) s?.removeEventListener('abort', stop); }
   }

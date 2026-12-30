@@ -68,7 +68,7 @@ async function phone(dir, print, away, invite, how) {
   say('the time of one request', true, await P.js(`(async () => { const t = performance.now(); for (let i = 0; i < 10; i++) await ask('state'); return Math.round((performance.now() - t) / 10) + ' ms'; })()`));
   await P.js(`go('keys')`); say('the TV\'s picture is drawn', await P.sees(`!document.getElementById('live').hidden && Number(document.getElementById('live').dataset.drawn) > 0`, 15)); await P.js(`go('settings')`);
   say('six digits pair nobody from there', await P.js(`ask('pair', { code: '123456', name: 'x' }).then(() => 'paired', (e) => e.message)`).then((m) => m.includes('فقط در خانه')));
-  if (how === 'relay') say('a file is not offered', await P.sees(`document.getElementById('fromPhone').hidden`));
+  if (how === 'sealed') say('a file is not offered', await P.sees(`document.getElementById('fromPhone').hidden`));
   else {
     say('an app\'s file can be sent', await P.sees(`!document.getElementById('fromPhone').hidden`));
     const sent = await P.js(`(async () => { const t = performance.now(), r = await way.request('install/file', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: new Blob([new Uint8Array(12e6).fill(7)]) }); return r.status + ' ' + (await ask('state')).install + ' ' + Math.round(performance.now() - t) + ' ms'; })()`);
@@ -94,7 +94,7 @@ async function world(link, dir) {
     ['two homes', 'straight', null],
     // each address it writes to sees another port of it: nobody can be told where to knock
     ['a mobile network', 'bridge', '-t nat -F POSTROUTING;-t nat -A POSTROUTING -o wan -p udp -j MASQUERADE --random-fully;-t nat -A POSTROUTING -o wan -j MASQUERADE'],
-    ['a network without UDP', 'relay', '-I FORWARD -i lan -p udp -j DROP']
+    ['a network without UDP', 'sealed', '-I FORWARD -i lan -p udp -j DROP']
   ];
   const tv = heard(within('kbox', 'box', link, dir, String(ways.length))), { print, joined, away, invites } = (await tv.next()).value;
   (async () => { for await (const o of tv) console.log(o); })();
@@ -105,7 +105,7 @@ async function world(link, dir) {
     for await (const o of heard(within('kphone', 'phone', mine, print, away, invites[i], how))) if (Array.isArray(o)) check(`${net}: ${o[0]}`, o[1], o[2]); else last = o;
     check(`${net}: the phone went through all of it`, last?.token, `${last?.seconds} s`);
     const through = `${asks.length} requests, ${Math.round(bytes / 1024)} KB of datagrams`, own = asks.filter(([p]) => /^api\//.test(p) && p !== 'api/line');
-    if (how === 'relay') { check(`${net}: all of it by the relay`, own.length > 10, through); continue; }
+    if (how === 'sealed') { check(`${net}: all of it by the relay, and locked`, own.length > 10 && own.every(([p, k]) => p === 'api/sealed' && !k), through + ' ' + JSON.stringify(own.filter(([p]) => p !== 'api/sealed').slice(0, 3))); continue; }
     check(`${net}: the relay heard no request and no key of the phone`, !own.length && asks.every(([, k]) => !k), through + ' ' + JSON.stringify(own.slice(0, 3)));
     check(how === 'straight' ? `${net}: and what they say does not pass it` : `${net}: what passes it is locked`, how === 'straight' ? bytes < 1e6 : bytes > 12e6 && !clear, through);
   }

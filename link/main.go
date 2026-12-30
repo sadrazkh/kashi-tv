@@ -59,6 +59,7 @@ const (
 	maxFar   = 8                // those that are not at home, beside them
 	maxAsks  = 32               // requests at a time on one line
 	silence  = 30 * time.Second // a browser that is there says so every few seconds
+	strange  = time.Minute      // from afar, with nothing asked yet that the box had a yes for: somebody else may need the place
 	piece    = 16<<10 - 5       // with its five bytes ahead: the largest message every browser takes
 )
 
@@ -259,7 +260,7 @@ func (s *server) greet(b []byte, from path) {
 			s.mu.Unlock()
 			return
 		}
-		l, isNew = &line{s: s, name: name, outside: g != nil, in: packetio.NewBuffer(), far: net.UDPAddrFromAddrPort(from.a), to: from}, true
+		l, isNew = &line{s: s, name: name, outside: g != nil, born: time.Now(), in: packetio.NewBuffer(), far: net.UDPAddrFromAddrPort(from.a), to: from}, true
 		l.in.SetLimitSize(1 << 20)
 		s.byName[name] = l
 	}
@@ -436,9 +437,11 @@ type line struct {
 	far  net.Addr // to DTLS it stays where it began; Wi-Fi may move it
 	// not of this home: the box's web server is told so with each request
 	outside bool
+	born    time.Time
 	// under s.mu
 	to    path
 	heard time.Time
+	known bool // the box has said yes to it: it is one of the family's
 }
 
 func (l *line) ReadFrom(b []byte) (int, net.Addr, error) {
@@ -456,6 +459,11 @@ func (l *line) LocalAddr() net.Addr                { return l.s.udp.LocalAddr() 
 func (l *line) SetDeadline(t time.Time) error      { return l.in.SetReadDeadline(t) }
 func (l *line) SetReadDeadline(t time.Time) error  { return l.in.SetReadDeadline(t) }
 func (l *line) SetWriteDeadline(_ time.Time) error { return nil }
+
+// gone: nobody is there any more, or somebody from afar who has shown nothing in all this time. Under s.mu.
+func (l *line) gone(now time.Time) bool {
+	return now.Sub(l.heard) > silence || (l.outside && !l.known && now.Sub(l.born) > strange)
+}
 
 func (l *line) run() {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -483,7 +491,7 @@ func (l *line) run() {
 				return
 			case <-t.C:
 				l.s.mu.Lock()
-				gone := time.Since(l.heard) > silence
+				gone := l.gone(time.Now())
 				l.s.mu.Unlock()
 				if gone {
 					_ = l.Close()
@@ -521,13 +529,14 @@ func (l *line) run() {
 	if err != nil {
 		return
 	}
-	(&channel{s: l.s, c: c, outside: l.outside, asks: map[uint32]*ask{}}).serve(ctx)
+	(&channel{s: l.s, c: c, l: l, outside: l.outside, asks: map[uint32]*ask{}}).serve(ctx)
 }
 
 // channel is the requests on one line.
 type channel struct {
 	s       *server
 	c       *datachannel.DataChannel
+	l       *line
 	outside bool
 	write   sync.Mutex
 	mu      sync.Mutex
@@ -648,6 +657,11 @@ func (c *channel) do(ctx context.Context, id uint32, r request, in io.Reader) er
 		return err
 	}
 	defer w.Body.Close()
+	if w.StatusCode/100 == 2 {
+		c.s.mu.Lock()
+		c.l.known = true
+		c.s.mu.Unlock()
+	}
 	h, _ := json.Marshal(answer{w.StatusCode, w.Header.Get("Content-Type"), w.ContentLength})
 	if err := c.send(head, id, h); err != nil {
 		return err

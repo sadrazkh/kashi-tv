@@ -291,6 +291,8 @@
     // another city
     'این گوشی همین حالا مستقیم و رمزشده به تلویزیون وصل است. رله فقط این دو را به هم معرفی کرده.': 'This phone is connected to the TV directly and encrypted right now. The relay only introduced the two.',
     'این گوشی همین حالا رمزشده وصل است. بسته‌ها از رله رد می‌شوند، ولی رله نمی‌تواند آن‌ها را بخواند.': 'This phone’s connection is encrypted right now. It passes through the relay, but the relay can’t read it.',
+    'این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.': 'This invitation no longer works. Ask for a new one.',
+    'این گوشی همین حالا از خود رله وصل است، چون راه مستقیم از این‌جا باز نشد. همه چیز قفل‌شده رد می‌شود و رله نمی‌تواند آن را بخواند.': 'This phone is connected through the relay itself right now, as no direct way opened from here. Everything passes locked, and the relay can’t read it.',
     'این گوشی همین حالا از خود رله وصل است. برای راه مستقیم و رمزشده، رله و باکس باید نسخه‌ی ۰.۶ یا تازه‌تر باشند و پورت UDP 443 سرور باز.': 'This phone is connected through the relay itself right now. For a direct, encrypted way, the relay and the box have to be version 0.6 or newer, and the server’s UDP port 443 open.',
     'با یک رله روی سرور خودت، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.': 'With a relay on your own server, the TV can be controlled from any city. Put the line here that the relay’s setup prints at the end.',
     'رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.': 'The relay isn’t answering. The TV tries again by itself.',

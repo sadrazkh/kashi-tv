@@ -5,6 +5,13 @@ const chrome = [process.env.CHROME, '/usr/bin/google-chrome', 'C:/Program Files/
 
 /** SHIFT: so much is added to each port, for the tests of two copies of Kashi beside each other. */
 const port = (n) => n + Number(process.env.SHIFT || 0);
+/** A line that did not come about at all is tried again: nothing was asked on it yet. And why one broke is said, which «fetch failed» alone does not. */
+const plain = globalThis.fetch; globalThis.fetch = async (...o) => {
+  for (let turn = 1; ; turn++) try { return await plain(...o); } catch (e) {
+    if (turn < 4 && ['UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT', 'EADDRNOTAVAIL'].includes(e.cause?.code)) { await sleep(500); continue; }
+    if (e.cause && e.message === 'fetch failed') e.stack = `fetch failed: ${e.cause.code || ''} ${e.cause.message} (${String(o[0]?.url || o[0])})\n${e.stack}`; throw e;
+  }
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(f, seconds = 8) { for (let i = 0; i < seconds * 10; i++) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(100); } return null; }
 let failed = 0, over = false; const told = [];
