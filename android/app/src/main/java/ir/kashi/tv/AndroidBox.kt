@@ -526,7 +526,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             if (!covered) on?.mail?.let { parts.mail.wait(it.id) }           // and comes again after it
         }
         held = 0
-        if (covered()) if (HomeActivity.live != null) m.over = true else {
+        val over = covered()
+        if (over && HomeActivity.live != null) m.over = true
+        else if (over) {
             val now = SystemClock.elapsedRealtime()
             if (now - tried < 20_000 || !power.isInteractive) return
             tried = now
