@@ -630,13 +630,13 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 #voices .does { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } #voices .does .small { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; font-size: .95rem; line-height: 1.3; } #app #voices .does svg { width: 22px; height: 22px; }
 #voicesAll { justify-self: center; padding-inline: 22px; }
 /* what one records in */
-#tapeOver { position: fixed; z-index: 4; inset: 0; display: grid; align-items: end; justify-items: center; background: #000a; }
-#tape { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 560px; max-height: 100%; padding: max(12px, env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; border-radius: 26px 26px 0 0; background: var(--night); outline: 0; animation: rise .22s ease-out; }
+#tapeOver { position: fixed; z-index: 4; inset: 0; max-width: 100vw; display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; justify-items: center; background: #000a; }
+#tape { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 560px; max-height: 100%; padding: max(12px, env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; border-radius: 26px 26px 0 0; background: var(--night); outline: 0; animation: rise .22s ease-out; }
 #tape[data-kind=video]:not([data-step=no]) { height: 100%; border-radius: 0; }
 #tapeHead { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 50px; } #tapeName { font-size: 1.3rem; }
 #tapeShut { display: grid; place-items: center; width: 54px; height: 50px; margin-inline-end: -12px; padding: 0; background: none; } #app #tapeShut svg { width: 30px; height: 30px; stroke-width: 2.500; }
 #tapeView { position: relative; flex: 1 1 0; min-height: 150px; overflow: hidden; border-radius: 20px; background: #000; } #tapeView video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } #tapeView .mirror { transform: scaleX(-1); }
-#tapeDesk { flex: none; display: grid; gap: 12px; } #tapeSaid { font-weight: 800; }
+#tapeDesk { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } #tapeSaid { font-weight: 800; }
 #tapeTime { display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 3.2rem; font-weight: 800; line-height: 1.25; font-variant-numeric: tabular-nums; } #tapeTime:empty { display: none; }
 [data-kind=video] #tapeTime { font-size: 2rem; } [data-step=done] #tapeTime { font-size: 2rem; }
 [data-step=on] #tapeTime::before { content: ""; width: .42em; height: .42em; border-radius: 50%; background: var(--red); animation: breathe .8s infinite alternate ease-in-out; }
@@ -646,7 +646,7 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 #tapeSend { min-height: 72px; border-radius: 20px; font-size: 1.4rem; }
 #tapeMore { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; } #tapeMore:not(:has(> :not([hidden]))) { display: none; } #tapeMore .small { min-height: 54px; font-size: 1rem; font-weight: 800; line-height: 1.3; }
 @media (max-height: 745px), (max-width: 360px) {
-  #tape { gap: 8px; padding: 4px 13px 13px; } #tapeDesk { gap: 8px; } .take { min-height: 70px; font-size: 1.25rem; } #tapePlay { min-height: 58px; } #tapeSend { min-height: 62px; } #tapeTime { font-size: 2.4rem; } [data-kind=video] #tapeTime, [data-step=done] #tapeTime { font-size: 1.5rem; }
+  #tape { gap: 8px; padding: 4px 13px 13px; } #tapeView { min-height: 120px; } #tapeDesk { gap: 8px; } .take { min-height: 70px; font-size: 1.25rem; } #tapePlay { min-height: 58px; } #tapeSend { min-height: 62px; } #tapeTime { font-size: 2.4rem; } [data-kind=video] #tapeTime, [data-step=done] #tapeTime { font-size: 1.5rem; }
   #voiceKeys button { min-height: 104px; font-size: 1.05rem; } #app #voiceKeys svg { width: 38px; height: 38px; } #tapeHint { font-size: .92rem; line-height: 1.45; } #tapeMore { gap: 8px; } #tapeMore .small { min-height: 48px; font-size: .95rem; }
 }
 /* held sideways: the picture beside what one taps */
