@@ -68,6 +68,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         if (turns++ % 3 == 0) last.look(parts.clock.ms(), if (power.isInteractive) parts.box.what() else null)
         val p = parts.box.clock().let { (day, minute) -> list.due(day, minute, parts.clock.ms()) }
         val t = SystemClock.elapsedRealtime()
+        if (!power.isInteractive) sleeps = true else if (sleeps) { sleeps = false; woke = t }
         val a = Kashi.asks.value
         if (a != null) {
             // left behind by somebody, taken off by a phone, or under a message until its time was over
@@ -76,6 +77,12 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         }
         if (alone.asks(t, volume(), HomeActivity.touched) { power.isInteractive && parts.box.busy() }) return still(p)
         if (p == null) return asWas(t)
+        // whoever turned it on after that hour does not want it off, and one that sleeps already needs nothing
+        if (p.kind == Daily.SLEEP) {
+            val since = parts.box.clock().let { (day, minute) -> list.since(p.id, day, minute) } ?: 0
+            if (!power.isInteractive) return went(p, Daily.ASLEEP)
+            if (t - woke < (since + 1) * 60_000) return went(p, Daily.OFF)
+        }
         val inTheWay = when {
             !power.isInteractive -> Daily.ASLEEP to ""
             HomeActivity.live != null && (Kashi.message.value != null || Kashi.calling.value != null || parts.pairing.code.value != null || parts.wifi.hotspot.open.value) -> Daily.STAYED to ""
@@ -112,6 +119,9 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     }
 
     private var turns = 0
+    /** When somebody turned the TV on last, as far as this looked; 0: with the box itself. */
+    private var woke = 0L
+    private var sleeps = false
 
     /** On for hours, with nobody seen: it asks, and without an answer it ends. */
     private fun still(next: Daily.Program?) {
@@ -137,7 +147,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
             val why = runCatching { open(a.p, waits = true) }.getOrElse { Log.w("Kashi", "daily", it); tx("باز نشد.", "It did not open.") }
             went(a.p, if (why == null) Daily.PLAYED else Daily.FAILED, why ?: "")
             if (why == null) gone()
-            if (why == null && byItself) alone.began(SystemClock.elapsedRealtime(), volume())
+            if (why == null && byItself && a.p.kind != Daily.SLEEP) alone.began(SystemClock.elapsedRealtime(), volume())
             Kashi.asks.compareAndSet(opens, if (why == null) null else a.copy(step = Asking.Step.FAILED, why = why))
         }
     }
@@ -173,6 +183,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
             Daily.LINK -> parts.box.openLink(p.value)
             Last.FILE -> parts.cinema.playFile(File(p.value))
             Daily.APP -> parts.box.openApp(p.value)
+            Daily.SLEEP -> parts.care.power(on = false)
             else -> parts.box.showPhotos()
         }
     }

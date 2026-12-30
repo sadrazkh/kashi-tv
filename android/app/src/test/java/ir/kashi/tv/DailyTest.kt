@@ -90,6 +90,13 @@ class DailyTest {
         assertNull("an hour back in October", all.comes(91, 1200)); assertNull(all.comes(91, 1230)); assertEquals("اخبار", all.comes(92, 1230))
     }
 
+    @Test fun howLongAgoItsHourWas() {
+        val d = Daily(null) {}; val day = 20_000L; assertTrue(d.put(JSONArray("""[{"time":"23:50","kind":"sleep","value":"x","label":"خواب"}]"""), day, 1429, 0))
+        val id = d.json(day, 1429, 0).getJSONObject(0).also { assertEquals("", it.getString("value")) }.getString("id")
+        assertNull(d.since(id, day, 1429)); assertEquals(0L, d.since(id, day, 1430)); assertEquals("over midnight", 15L, d.since(id, day + 1, 5)); assertNull(d.since("x", day, 1430))
+        d.went(id, Daily.PLAYED, "", day + 1, 5, 0); assertNull(d.since(id, day + 1, 6))
+    }
+
     @Test fun nobodyIsThere() {
         var plays = true; val a = Alone(1000); fun asks(now: Long, volume: Int = 5, touched: Long = 0) = a.asks(now, volume, touched) { plays }
         assertFalse("nothing began by itself", asks(9_000)); assertFalse(a.unseen)

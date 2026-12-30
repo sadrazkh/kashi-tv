@@ -1140,6 +1140,12 @@ db.commit()`, file, ...mine3]);
     await ask('daily', { programs: [{ time: await hour(), kind: 'photos', label: 'عکس‌ها دوباره' }] }); const asks = await says('عکس‌ها دوباره', 30); await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg), 10); await sleep(24000);
     check('what somebody opens while it counts stays', asks && top().startsWith(app.pkg) && (await went('عکس‌ها دوباره')).how === 'stayed', top() + JSON.stringify(await went('عکس‌ها دوباره'))); await ask('key', { key: 'home' }); await says('کنترل با گوشی', 10);
   }
+  // and at its hour the TV goes off, when nobody says that they still watch: a minute, on one of them alone
+  if (sdk === 34 && (await state()).care.sleep) {
+    await ask('daily', { programs: [{ time: await hour(), kind: 'sleep', label: 'خاموش شدن' }] }); check('it asks before it goes off', await says('تلویزیون را خاموش کنم؟', 30)); shot('daily-sleep');
+    check('and goes off', await until(async () => (await state()).awake === false, 80) && await until(async () => (await went('خاموش شدن')).how === 'played', 10), JSON.stringify([(await state()).awake, await went('خاموش شدن')])); await ask('power', { on: true }); await until(async () => (await state()).awake !== false, 10);
+    await sleep(12000); check('turned on again it stays on', (await state()).awake !== false && await says('کنترل با گوشی', 10), JSON.stringify(await ask('daily')));
+  }
   await ask('daily', { programs: [] });
   // the photos with a large clock, once nobody has touched anything for a while
   check('only for so many minutes', (await ask('daily/rest', { after: 61 })).status === 400 && (await ask('daily/rest', { after: 1 })).status === 200 && (await ask('daily')).rest.after === 1); await ask('key', { key: 'home' });

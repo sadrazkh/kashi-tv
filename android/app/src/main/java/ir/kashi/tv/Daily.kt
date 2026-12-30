@@ -39,7 +39,7 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
             val o = a.optJSONObject(i) ?: return false
             val at = Reminders.minuteOf(o.optString("time")) ?: return false
             val days = daysOf(o.optJSONArray("days")) ?: return false
-            val kind = o.optString("kind"); val value = if (kind == PHOTOS) "" else o.optString("value").trim()
+            val kind = o.optString("kind"); val value = if (kind == PHOTOS || kind == SLEEP) "" else o.optString("value").trim()
             val label = o.optString("label").trim().take(60)
             if (label.isEmpty() || !good(kind, value)) return false
             val id = o.optString("id"); val on = o.optBoolean("on", true)
@@ -61,6 +61,9 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
         val now = day * DAY + minute
         return list.mapNotNull { p -> turn(p, now)?.let { p to it * DAY + p.minute } }.maxByOrNull { it.second }?.first
     }
+
+    /** How many minutes ago its hour came; null: it has had its turn, or it is not there yet. */
+    @Synchronized fun since(id: String, day: Long, minute: Int): Long? = find(id)?.let { p -> turn(p, day * DAY + minute)?.let { (day - it) * DAY + minute - p.minute } }
 
     /** Its hour is there, and something keeps it from the TV. */
     @Synchronized fun holds(id: String, how: String, why: String = "") { holds[id] = Went(0, how, why) }
@@ -126,6 +129,8 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
         private const val DAY = 1440L
 
         const val LIVE = "live"; const val TUBE = "tube"; const val VIDEO = "video"; const val FILM = "film"; const val LINK = "link"; const val APP = "app"; const val PHOTOS = "photos"
+        /** Nothing comes: the TV goes to sleep. */
+        const val SLEEP = "sleep"
         /** These come from the internet. */
         val ONLINE = setOf(LIVE, TUBE, VIDEO, LINK)
 
@@ -137,7 +142,7 @@ class Daily(stored: String?, private val save: (String) -> Unit) {
             VIDEO -> TubeTalk.isVideo(value)
             LINK -> Links.allowed(value)
             APP -> Api.APP.matches(value)
-            PHOTOS -> value.isEmpty()
+            PHOTOS, SLEEP -> value.isEmpty()
             else -> false
         }
 
