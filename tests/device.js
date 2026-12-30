@@ -105,7 +105,8 @@ const ARCHIVE = { name: 'آرشیو آزمایش', items: [
   { id: 'rain', title: 'فیلم بارانی', year: 2001, group: 'فیلم', about: 'یک فیلم کوتاه.', poster: 'photo.jpg', url: 'rain.mkv' },
   { id: 'house', title: 'سریال خانه', group: 'سریال', poster: 'photo.jpg', seasons: [{ episodes: [{ url: 'h1.mkv' }, { url: 'h2.mkv' }] }, { episodes: [{ url: 'h3.mkv' }] }] },
   { title: 'بی نشانی' }, ...Array.from({ length: 70 }, (_, i) => ({ title: `فیلم شماره ${i + 1}`, group: 'فیلم', url: `n${i + 1}.mkv` }))] };
-http.createServer((q, res) => {
+// nc closes its own half as soon as it has asked, and then Node hangs up behind the last byte, whatever the answer means to do: not here
+Object.assign(http.createServer((q, res) => {
   site.asked.push(`${q.url} ${q.headers.range || ''}`);
   if (q.url === '/page.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<a href="/The.Link.2021.1080p.mkv">1080p</a> <a href="/about">x</a>'); }
   if (q.url.startsWith('/sub?')) { res.writeHead(200, { 'Subscription-Userinfo': 'upload=1; download=2; total=1000; expire=1900000000' }); return res.end('socks://10.0.2.2:11081#از اشتراک\nsocks://10.0.2.2:11083'); }
@@ -118,7 +119,7 @@ http.createServer((q, res) => {
   res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Content-Range': `bytes ${from}-${FILM.length - 1}/${FILM.length}`, ETag: '"film"' });
   if (!q.url.startsWith('/slow') || site.fast) return res.end(body);
   let at = 0; const t = setInterval(() => { res.write(body.subarray(at, at += 3000)); if (at >= body.length) { clearInterval(t); res.end(); } }, 100); res.on('close', () => clearInterval(t));
-}).listen(SITE);
+}), { httpAllowHalfOpen: true }).listen(SITE);
 const films = async () => (await ask('films')).films || [], film = async (id) => (await films()).find((f) => f.id === id) || {};
 const playing = async () => (await state()).films.playing;
 /** Sent as a phone sends it. */
