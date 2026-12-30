@@ -740,11 +740,11 @@ const socks = (port) => net.createServer((c) => {
     { server: path.join(__dirname, '..', 'relay', 'server.js'), web: path.join(__dirname, '..', 'web', 'remote'), port: OPEN });
   const joined = await ask('away', { url: `http://10.0.2.2:${OPEN}`, key: '' }), all = await until(async () => { const { away: a } = await state(); return a.up && a.url.includes(':' + OPEN) && a; }, 15);
   check('a relay for everybody is joined without a key, and the box knows what it is', joined.status === 200 && all.open === true && all.udp === false, JSON.stringify([joined, all]));
-  const there = (all.url || '').replace('10.0.2.2', home), tap = await ask('links', { label: 'از لندن', steps: [{ kind: 'message', value: 'قفل‌شده با یک ضربه' }], days: 1, once: true });
+  const there = (all.url || '').replace('10.0.2.2', home), lone = await ask('links', { label: 'از لندن', steps: [{ kind: 'message', value: 'قفل‌شده با یک ضربه' }], days: 1, once: true });
   const through = async (p, o) => { const { r, sealed } = await seal.fetch(there, p, { method: o ? 'POST' : 'GET', headers: {}, body: o && JSON.stringify(o), signal: AbortSignal.timeout(30000) }, true); return { sealed, status: r.status, ...(await r.json()) }; };
-  const what = await through('go?c=' + tap.code); check('a one-tap link goes locked there', tap.code?.startsWith('5ea1') && what.sealed && what.label === 'از لندن', JSON.stringify(what));
-  check('does its one thing', (await through('go', { c: tap.code })).status === 200 && await until(async () => (await screen()).text.includes('قفل‌شده با یک ضربه'))); check('and is over', (await through('go?c=' + tap.code)).status === 401);
-  check('in the clear nothing gets through', (await fetch(there + 'api/state')).status === 404 && (await fetch(there + 'api/go?c=' + tap.code)).status === 404);
+  const what = await through('go?c=' + lone.code); check('a one-lone link goes locked there', lone.code?.startsWith('5ea1') && what.sealed && what.label === 'از لندن', JSON.stringify(what));
+  check('does its one thing', (await through('go', { c: lone.code })).status === 200 && await until(async () => (await screen()).text.includes('قفل‌شده با یک ضربه'))); check('and is over', (await through('go?c=' + lone.code)).status === 401);
+  check('in the clear nothing gets through', (await fetch(there + 'api/state')).status === 404 && (await fetch(there + 'api/go?c=' + lone.code)).status === 404);
   // the world outside is not ours to check: said, and no failure
   const meet = await fetch(there + 'api/line', { method: 'POST', body: JSON.stringify({ line: 'kashi' + 'a'.repeat(27), at: ['203.0.113.7:5000'] }) }).then(async (r) => `${r.status} ${(await r.json()).at?.length ?? 0} address`, String); note('without UDP at the relay, a STUN server tells the box how it looks from outside: ' + meet);
   await ask('key', { key: 'ok' }); check('and the relay before it is taken again', (await ask('away', { url: `http://10.0.2.2:${RELAY}`, key: RELAY_KEY })).status === 200 && await until(async () => { const { away: a } = await state(); return a.up && a.url.includes(':' + RELAY) && !a.open && a.udp === true; }, 15), JSON.stringify((await state()).away));
@@ -949,7 +949,7 @@ db.commit()`, file, ...mine3]);
     await ask('key', { key: 'home' }); await until(atHome, 15);
     let ok = 0; for (let i = 0; i < 20; i++) if ((await ask('state', null, LAN).catch(() => ({}))).status === 200) ok++;
     check('the phone keeps its connection while the VPN is on', ok === 20, ok + ' of 20');
-    const still = await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' }, signal: AbortSignal.timeout(20000) })).status`); check('the line from another country outlives the VPN\'s start', still === 200, still);
+    const lives = await onPhone(`return distant.up && (await distant.call('api/state', { headers: { Authorization: 'Bearer ${token}' }, signal: AbortSignal.timeout(20000) })).status`); check('the line from another country outlives the VPN\'s start', lives === 200, lives);
     const beside = await fromAfar(outside, print); check('and a new one opens beside the VPN', beside.startsWith('200 403 '), beside);
     if (byLine) {
       const same = await onPhone(`if (!line.up) return 'gone'; for (let i = 0; i < 20; i++) if ((await ask('state')).vpn.state !== 'connected') return 'no answer'; return 'ok'`);

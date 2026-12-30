@@ -36,5 +36,11 @@ for (const f of theirs) for (const [, n] of web(f).matchAll(/^(?:async )?functio
 const twice = fails(app); if (twice) { bad++; console.log(`::error title=Two of one name::in web/remote and web/app: ${twice}`); }
 else for (const f of fs.readdirSync(__dirname).filter((x) => /^(page.*|app|device)\.js$/.test(x))) for (const n of new Set([...fs.readFileSync(path.join(__dirname, f), 'utf8').matchAll(/window\.(\w+) *(?:\|\|)?=(?!=)/g)].map((m) => m[1])))
   if (fails(`${f === 'app.js' ? app : page}\nlet ${n};`)) { bad++; console.log(`::error title=Two of one name::tests/${f} puts ${n} on the window, and the page has declared that name`); }
+// A test that calls one of its functions, and has something of its own by that name further down in the same room, falls over at the call:
+// late, and on the emulators only.
+for (const f of fs.readdirSync(__dirname).filter((x) => x.endsWith('.js'))) {
+  const lines = fs.readFileSync(path.join(__dirname, f), 'utf8').split('\n'), own = new Set(lines.map((l) => /^(?:async )?function\*? ?(\w+)/.exec(l)?.[1]).filter(Boolean));
+  lines.forEach((l, i) => { if (/^\s/.test(l)) for (const [, some] of l.matchAll(/\b(?:const|let) ([^;]*)/g)) for (const [, n] of some.matchAll(/(?:^|, )(\w+) = /g)) if (own.has(n)) { bad++; console.log(`::error title=Two of one name::tests/${f}:${i + 1} has a ${n} of its own, and that is a function there`); } });
+}
 console.log(bad ? `${bad} wrong` : `no name is there twice: ${all.map(([k, n]) => `${k} ${n.size}`).join(', ')}`);
 process.exit(bad ? 1 : 0);
