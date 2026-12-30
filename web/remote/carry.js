@@ -32,9 +32,9 @@ async function bring(path, size, how = {}) {
   }
   return new Blob(parts);
 }
-/** [file] to POST [path], from [got] on: the box says after each piece how much it has. */
+/** [file] to POST [path], from [got] on: the box says after each piece how much it has. how.key: of the TV it is for, where that may no longer be the open one. */
 async function give(path, file, got, how = {}) {
-  const key = token;
+  const key = how.key || token;
   for (let same = 0; got < file.size; how.tell?.(got)) {
     let piece;
     // an iPhone may take a picked file back while the page rests
