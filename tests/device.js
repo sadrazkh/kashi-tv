@@ -1104,7 +1104,7 @@ db.commit()`, file, ...mine3]);
   if (!low.fixed && Number.isFinite(low.level)) {
     for (let i = 0; i < 40 && (await loud()).level < low.max * 0.6; i++) await ask('key', { key: 'volup' });
     const was = await loud(); await ask('key', { key: 'mute' }); const mute = await until(async () => { const v = await loud(); return v.muted && v; }, 5);
-    await ask('message', { text: 'چای حاضر است' }); await says('چای حاضر است', 10); const heard = await loud(); await ask('key', { key: 'ok' }); await says('کنترل با گوشی', 10); const now = await until(async () => { const v = await loud(); return v.muted && v; }, 5);
+    await ask('message', { text: 'چای حاضر است' }); await says('چای حاضر است', 10); const heard = await loud(); await ask('key', { key: 'ok' }); await until(() => top().startsWith(app.pkg), 10); const now = await until(async () => { const v = await loud(); return v.muted && v; }, 5);
     await ask('key', { key: 'mute' }); const back = await loud(); check('a muted TV is heard, and as it was after that', mute && !heard.muted && heard.level > 0 && now && !back.muted && back.level === was.level, JSON.stringify([was, mute, heard, now, back]));
     await quietly();
   }
