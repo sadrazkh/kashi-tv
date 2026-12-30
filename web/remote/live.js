@@ -270,11 +270,11 @@ async function moreOf(l) {
   if (!l?.more || l.asks) return;
   l.asks = true; l.wrong = false; drawEnd();
   try { const r = await ask(listPath(l, l.from), null, 30); l.asks = false; if (l === listed) addRows(r.channels, r.more); }
-  catch { l.asks = false; l.wrong = true; if (l === listed) { drawEnd(); setTimeout(moreNear, 2000); } }
+  catch { l.asks = false; l.wrong = Date.now(); if (l === listed) { drawEnd(); setTimeout(moreNear, 2000); } }
 }
 $('listMore').onclick = () => moreOf(listed);
-/** Whichever it is that scrolls: on a low phone it is not the page but all of it. */
-function moreNear() { if (tab === 'channels' && listed?.more && $('listMore').getBoundingClientRect().top < innerHeight + 700) moreOf(listed); }
+/** Whichever it is that scrolls: on a low phone it is not the page but all of it. That a part did not come stands there for its two seconds, however the list moves. */
+function moreNear() { if (tab === 'channels' && listed?.more && !(listed.wrong && Date.now() - listed.wrong < 1900) && $('listMore').getBoundingClientRect().top < innerHeight + 700) moreOf(listed); }
 document.addEventListener('scroll', moreNear, { passive: true, capture: true });
 
 /** A channel to press: its picture, its name, and a line for what is said of it. */
