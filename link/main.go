@@ -59,7 +59,7 @@ const (
 	maxFar   = 8                // those that are not at home, beside them
 	maxAsks  = 32               // requests at a time on one line
 	silence  = 30 * time.Second // a browser that is there says so every few seconds
-	strange  = time.Minute      // from afar, with nothing asked yet that the box had a yes for: somebody else may need the place
+	strange  = 40 * time.Second // from afar, with nothing asked yet that the box had a yes for: somebody else may need the place
 	piece    = 16<<10 - 5       // with its five bytes ahead: the largest message every browser takes
 )
 
@@ -477,9 +477,7 @@ func (l *line) run() {
 				delete(l.s.byPath, a)
 			}
 		}
-		if g := l.s.guests[l.name]; g != nil {
-			g.until = time.Time{}
-		}
+		delete(l.s.guests, l.name) // under this name it comes in no more
 		l.s.mu.Unlock()
 	}()
 	go func() {

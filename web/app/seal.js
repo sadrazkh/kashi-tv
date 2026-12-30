@@ -4,6 +4,8 @@
 window.Seal = class {
   /** What a key or an invitation begins with that was made by a box which takes nothing else by this way: no relay can say otherwise. */
   static MARK = '5ea1';
+  /** What a relay may say for itself of a TV that takes it locked: no such key, too much, not now, and no way to it. */
+  static OWN = [401, 413, 429, 502, 503, 504];
   /** secret → { name, key } */
   #keys = new Map();
   /** name → { e, off }: the TV's own count of time, which begins anew each time Kashi starts. */
@@ -42,7 +44,7 @@ window.Seal = class {
   async fetch(relay, path, { method = 'GET', headers = {}, body, signal } = {}, must = false) {
     const token = String(headers.Authorization || '').replace(/^Bearer /, ''), code = !token && path.split('?')[0] === 'pair' ? JSON.parse(body).code : '';
     const secret = token || (/^[0-9a-f]{32}$/.test(code) ? code : ''), plain = async () => ({ r: await fetch(relay + 'api/' + path, { method, headers, body, signal }), sealed: false });
-    must ||= secret.startsWith(Seal.MARK);
+    must ||= secret.startsWith(Seal.MARK); if (secret && must && !crypto.subtle) throw new Error('no locks here');
     if (!secret || !crypto.subtle || (!must && this.#plain.get(relay) > Date.now())) return plain();
     const key = await this.#key(secret), known = Seal.#hex(key.name), sent = body === undefined ? new Uint8Array() : new Uint8Array(await new Response(body).arrayBuffer()), [p, q] = path.split('?');
     for (let turn = 1; ; turn++) {
@@ -52,13 +54,18 @@ window.Seal = class {
       const r = await fetch(relay + 'api/sealed', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await this.#lock(key, head, sent), signal }), b = new Uint8Array(await r.arrayBuffer());
       if (!r.ok || b[0] !== 1) {
         const own = new Response(b, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
-        if (r.status > 404 || (must && r.status === 401)) return { r: own, sealed: false, must };
+        if (must ? Seal.OWN.includes(r.status) : r.status > 404) return { r: own, sealed: false, must };
         if (must) throw new Error('not locked');
         const old = await plain(); if (old.r.ok) this.#plain.set(relay, Date.now() + 600000); return old;
       }
       const [s, out] = await this.#unlock(key, n, b);
       this.#clocks.set(known, { e: s.e, off: s.t - Date.now() });
-      if (s.s === 425 && turn < 3) continue;                         // it was started anew, or this phone's clock was moved: nothing was done yet
+      if (s.s === 425) {
+        // it was started anew, or this phone's clock was moved. But so it answers, too, what it has done already, and a relay may bring a
+        // thing twice and show only this: again go only what had no time in it, which is never done, and what changes nothing
+        if (turn < 3 && (!head.e || method === 'GET')) continue;
+        throw new Error('it may be done, or not');
+      }
       return { r: new Response(out, { status: s.s, headers: { 'Content-Type': s.c } }), sealed: true };
     }
   }

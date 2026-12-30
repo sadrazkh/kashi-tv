@@ -254,6 +254,8 @@ window.way = new class {
       // locked with an invitation that the box knows no more, it could not even be read there
       if (!sealed && r.status === 401 && path.split('?')[0] === 'pair') return new Response(JSON.stringify({ error: tr`این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.` }), { status: 403, headers: { 'Content-Type': 'application/json' } });
       if (must && r.status === 401) { this.unknown = true; throw new Error('not known there, says the relay'); }
+      // what it says beside is not the TV's word either, so it is not shown as such
+      if (must && !sealed) return new Response(JSON.stringify({ error: r.status === 413 ? tr`این برای راه رله زیاد است. در خانه یا با اینترنت دیگری بفرست.` : r.status === 429 ? tr`رله می‌گوید کمی صبر کن.` : tr`تلویزیون جواب نمی‌دهد` }), { status: r.status, headers: { 'Content-Type': 'application/json' } });
       return new Response(body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
     } finally { for (const s of ends) s?.removeEventListener('abort', stop); }
   }

@@ -7,7 +7,7 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex'), KEY = '5
 const SAME = '019c378a1c2379233e0707070707070707070707071f2470be540697a36ee6ebabb9d54bff5a9f5267c40a9d2c15cd95f946832051c4ac4f44d0c01d01fd9d7279db9d032ffe44a04019055f3d67b8517b2c011dfd2b584126df0426c64e178bea4fea81e676795ecf44700422345d852d452f133b50814380141a52d737c1b7933da6d1248614f172b992397b200af74b32e857b706';
 
 /** A relay that notes all it sees, and a box behind it that knows [keys]. [change]: what the relay does to what passes. */
-function between(t, { keys = [KEY], old = false, change = (what, b) => b } = {}) {
+function between(t, { keys = [KEY], old = false, change = (what, b) => b, twice = false } = {}) {
   let box = require('../sim/sealed.js')(); const seen = [], done = [], json = (status, o) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
   const real = globalThis.fetch; t.after(() => { globalThis.fetch = real; });
   globalThis.fetch = async (url, { headers = {}, body } = {}) => {
@@ -15,7 +15,8 @@ function between(t, { keys = [KEY], old = false, change = (what, b) => b } = {})
     if (name !== 'api/sealed') { const k = String(headers.Authorization || '').slice(7); return keys.includes(k) || name === 'api/pair' ? (done.push(name), json(200, { plain: true })) : json(401, { error: 'no' }); }
     const a = !old && box.open(change('ask', b), keys.map(sha)); if (!a) return json(401, { error: 'no' });
     if (!box.fresh(a)) return new Response(change('answer', box.close(a, 425, 'application/json', Buffer.from('{}'))));
-    done.push(a); return new Response(change('answer', box.close(a, a.p === '/api/none' ? 404 : 200, 'text/x-test', Buffer.concat([Buffer.from([0, 10, 255]), a.body]))));
+    done.push(a); if (twice) return new Response(box.close(a, box.fresh(a) ? 200 : 425, 'application/json', Buffer.from('{}')));
+    return new Response(change('answer', box.close(a, a.p === '/api/none' ? 404 : 200, 'text/x-test', Buffer.concat([Buffer.from([0, 10, 255]), a.body]))));
   };
   return { seen, done, again: () => { box = require('../sim/sealed.js')(); } };
 }
@@ -38,6 +39,21 @@ test('nothing comes a second time, not even after a restart, and nothing changed
   for (const i of [3, 12, 40, -1]) { w = between(t, { change: (what, b) => (what === 'ask' ? turn(b, i) : b) }); assert.equal((await new Seal().fetch(RELAY, 'state', bearer(KEY))).r.status, 401); assert.equal(w.done.length, 0); }
   for (const i of [5, 20, -1]) { between(t, { change: (what, b) => (what === 'answer' ? turn(b, i) : b) }); await assert.rejects(new Seal().fetch(RELAY, 'state', bearer(KEY))); }
   let first; between(t, { change: (what, b) => (what === 'ask' ? b : (first ||= b)) }); await assert.rejects(new Seal().fetch(RELAY, 'state', bearer(KEY)), undefined, 'the answer to another request');
+});
+
+test('a relay that brings a thing twice, and shows the second answer, has it done once', async (t) => {
+  const w = between(t, { twice: true }), s = new Seal(), press = () => s.fetch(RELAY, 'key', bearer(KEY, { method: 'POST', body: '{"key":"volup"}' }));
+  await assert.rejects(press(), /may be done/); assert.equal(w.done.length, 1); await assert.rejects(press(), /may be done/); assert.equal(w.done.length, 2, 'one for each press');
+  await assert.rejects(s.fetch(RELAY, 'state', bearer(KEY)), /may be done/); assert.equal(w.done.length, 5, 'what changes nothing is tried three times');
+  // Kashi was started anew meanwhile: a press is not sent again by itself, and the next question for the state brings the new time
+  const v = between(t), s2 = new Seal(); await s2.fetch(RELAY, 'state', bearer(KEY)); v.again(); const key = () => s2.fetch(RELAY, 'key', bearer(KEY, { method: 'POST', body: '{}' }));
+  await assert.rejects(key(), /may be done/); assert.equal((await key()).r.status, 200); assert.equal(v.done.length, 2);
+});
+
+test('what a relay says by itself is no word of the TV', async (t) => {
+  const says = (status) => { globalThis.fetch = async () => new Response('{"error":"نشد","gone":true}', { status }); }, ask = (k, must) => new Seal().fetch(RELAY, 'backup/restore', bearer(k, { method: 'POST', body: '{}' }), must); between(t);
+  for (const n of [200, 400, 403, 404, 409, 410, 500]) { says(n); await assert.rejects(ask(KEY), /not locked/); await assert.rejects(ask(OLD, true), /not locked/); }
+  for (const n of [401, 413, 429, 502, 503, 504]) { says(n); const a = await ask(KEY); assert.deepEqual([a.r.status, a.sealed, a.must], [n, false, true]); }
 });
 
 test('a box from before it is spoken to as before, one that has said it is not', async (t) => {
