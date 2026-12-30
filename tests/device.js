@@ -111,8 +111,8 @@ http.createServer((q, res) => {
   if (q.url.startsWith('/sub?')) { res.writeHead(200, { 'Subscription-Userinfo': 'upload=1; download=2; total=1000; expire=1900000000' }); return res.end('socks://10.0.2.2:11081#از اشتراک\nsocks://10.0.2.2:11083'); }
   if (q.url === '/my/archive.json?key=hidden-one') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(ARCHIVE)); }
   if (q.url === '/my/photo.jpg') { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(fs.readFileSync(path.join(__dirname, 'photo.jpg'))); }
-  // to be counted. toybox of Android 9 leaves unread what it still has when the other end hangs up, up to 800 KB: that end waits until all of it was read
-  if (q.url.startsWith('/big')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length, Connection: 'close' }); return res.write(BIG, () => setTimeout(() => res.end(), 2000)); }
+  // to be counted. This end does not hang up on nc: see bigBy
+  if (q.url.startsWith('/big')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length, Connection: 'close' }); return q.url === '/big' ? res.write(BIG, () => setTimeout(() => res.end(), 60000).unref()) : res.end(BIG); }
   if (!q.url.endsWith('.mkv')) { res.writeHead(404); return res.end(); }
   const from = Number((q.headers.range || '').match(/bytes=(\d+)-/)?.[1] || 0), body = FILM.subarray(from);
   res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Content-Range': `bytes ${from}-${FILM.length - 1}/${FILM.length}`, ETag: '"film"' });
@@ -170,7 +170,8 @@ async function costs(bring) {
   await until(async () => { now = await spent(); return sum(now) - sum(before) > BIG.length / 1048576 * .97; }, 24);
   return Object.fromEntries(Object.entries(now).map(([k, v]) => [k, v.map((n, i) => Math.round((n - (before[k]?.[i] || 0)) * 10) / 10)]).filter(([, v]) => v[0] || v[1]));
 }
-const bigBy = (host, port) => shLater(`printf 'GET /big HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 8 ${host} ${port} | wc -c`), about24 = (n) => n > 23.5 && n < 28.5;
+/** The 24 MB, and how many bytes came. nc of Android 9 reads once more when the other end hangs up, and drops the rest that has come (pollinate() of toybox, mended later): it is nc that leaves, when nothing came for four seconds (-q). */
+const bigBy = (host, port) => shLater(`printf 'GET /big HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 8 -q 4 ${host} ${port} | wc -c`), about24 = (n) => n > 23.5 && n < 28.5;
 
 /** The width and height a JPEG says it has; null: it is none. */
 function jpegSize(b) {
