@@ -265,7 +265,8 @@ private fun roomOf(p: Places.Place) = (p.root.usableSpace to p.root.totalSpace).
             // in the way the films run, whatever way the letters do
             c.part?.let { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Track(it, Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth().height(6.dp), Color.White) } }
         }
-        Column(Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 11.dp, vertical = 6.dp)) {
+        val chosen by Kashi.letters.collectAsState()
+        Column(Modifier.fillMaxWidth().height((66 * Letters.of(chosen)).dp).padding(horizontal = 11.dp, vertical = 6.dp)) {
             Say(c.title, 17, color = ink, bold = true, lines = 1)
             Say(c.note, 14, color = ink.copy(alpha = .8f), lines = 1)
         }

@@ -20,6 +20,7 @@
     ' و ': ' and ',
     'زبان که عوض شود، این صفحه از نو باز می‌شود و چیزی که هنوز نرفته یا ذخیره نشده از دست می‌رود. عوض شود؟': 'In another language this page opens anew, and what has not been sent or saved yet is lost. Change it?',
     'زبان تلویزیون عوض شد': 'The TV’s language is changed',
+    'نوشته‌های تلویزیون: {}': 'Writing on the TV: {}',
 
     // the remote
     'اول روی تلویزیون برو روی جای نوشتن، بعد اینجا بنویس': 'First go to a place to type in on the TV, then type here',

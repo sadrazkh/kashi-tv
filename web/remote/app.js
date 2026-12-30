@@ -339,9 +339,17 @@ function drawTheme() {
     });
   }
   $('themeName').textContent = THEMES[theme - 1];
+  // a box from before v0.20 writes in one size
+  $('lettersPart').hidden = !Number.isInteger(state.letters); if (!sizing) for (const b of document.querySelectorAll('[data-letters]')) b.setAttribute('aria-pressed', String(+b.dataset.letters === state.letters));
   for (const b of $('themes').children) b.setAttribute('aria-pressed', String(+b.dataset.theme === theme));
 }
 
+let sizing = 0;
+for (const b of document.querySelectorAll('[data-letters]')) b.onclick = async () => {
+  if (b.getAttribute('aria-pressed') === 'true') return;
+  for (const o of document.querySelectorAll('[data-letters]')) o.setAttribute('aria-pressed', String(o === b)); sizing++;
+  await tell('letters', { size: +b.dataset.letters }, tr`نوشته‌های تلویزیون: ${b.textContent}`); sizing--; refresh();
+};
 async function chooseTheme(theme) {
   if (!state?.owner || savingTheme || state.theme === theme) return;
   savingTheme = true;

@@ -17,7 +17,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--gold); font-weight: 800; }
 button { border: 0; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 button:active { filter: brightness(1.2); }
-.tongues { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-block: 12px; } .tongues button { min-height: 52px; border-radius: 12px; background: var(--line); font-weight: 800; } .tongues button[aria-pressed=true] { background: var(--gold); color: var(--ink); }
+.tongues { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-block: 12px; } #lettersPart .tongues { grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr)); } .tongues button { min-height: 52px; border-radius: 12px; background: var(--line); font-weight: 800; } .tongues button[aria-pressed=true] { background: var(--gold); color: var(--ink); }
 :focus-visible { outline: 3px solid var(--cream); outline-offset: 2px; }
 input, select, textarea { width: 100%; min-height: 54px; padding: 0 16px; border: 2px solid var(--line); border-radius: 12px; background: var(--well); }
 input::placeholder { color: #8fa8a1; }

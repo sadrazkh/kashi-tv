@@ -120,7 +120,7 @@ private const val BEFORE_SLEEP = 60
         Scaled {
             val (time, day) = clockWords(parts.clock)
             Box(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp), contentAlignment = if (at % 2 == 0) Alignment.BottomStart else Alignment.BottomEnd) {
-                Column(horizontalAlignment = if (at % 2 == 0) Alignment.Start else Alignment.End) { Large(time, 84); if (day.isNotEmpty()) Large(day, 28) }
+                Column(horizontalAlignment = if (at % 2 == 0) Alignment.Start else Alignment.End) { OverPhoto(time, 84); if (day.isNotEmpty()) OverPhoto(day, 28) }
             }
         }
     }
@@ -128,5 +128,5 @@ private const val BEFORE_SLEEP = 60
 }
 
 /** To be read over any photo. */
-@Composable private fun Large(text: String, size: Int) = Text(text, color = Color.White, fontSize = size.sp, maxLines = 1,
+@Composable private fun OverPhoto(text: String, size: Int) = Text(text, color = Color.White, fontSize = size.sp, maxLines = 1,
     style = TextStyle(fontFamily = VAZIR, fontWeight = FontWeight.ExtraBold, lineHeight = (size * 1.3f).sp, shadow = Shadow(Color.Black, Offset(0f, 2f), 14f)))

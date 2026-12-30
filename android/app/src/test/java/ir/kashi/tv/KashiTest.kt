@@ -151,6 +151,7 @@ class ApiTest {
     private val asked = ArrayList<String>()
     val box = object : Box {
         override var theme = Api.DEFAULT_THEME
+        override var letters = 0
         override var language = Tongue.FA
         override fun state() = JSONObject()
         override fun key(k: Key) = true.also { asked += "key $k" }
@@ -560,6 +561,12 @@ class ApiTest {
             assertEquals(400, post("/api/theme", second, "theme" to bad))
         }
         assertEquals(1, active())
+    }
+
+    @Test fun theLettersAreAsLargeAsTheyWereChosen() {
+        val me = phone("صدرا"); fun size() = JSONObject(String(api.handle("GET", "/api/state", emptyMap(), me, ByteArray(0)).body)).getInt("letters")
+        assertEquals(0, size()); for (n in listOf(2, 1, 0, 2)) { assertEquals(200, post("/api/letters", me, "size" to n)); assertEquals(n, size()) }
+        assertEquals(401, post("/api/letters", null, "size" to 1)); for (bad in listOf(-1, 3, 1.5, "1", true, JSONObject.NULL)) assertEquals(400, post("/api/letters", me, "size" to bad)); assertEquals(400, post("/api/letters", me)); assertEquals(2, size())
     }
 
     @Test fun aFingerOnThePictureAndTheWaitForTheNextOne() {

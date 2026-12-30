@@ -39,6 +39,8 @@ object Kashi {
     val asks = MutableStateFlow<Asking?>(null)
     /** Android's own pictures for an idle TV are on. */
     @Volatile var dreams = false
+    /** How large the TV writes ([Letters.SIZES]). */
+    val letters = MutableStateFlow(0)
     val step = MutableStateFlow(VpnKeeper.Step.NOTHING)
     val tiles = MutableStateFlow<List<Tile>>(emptyList())
     /** Every app of the box, as (package, label): the same list on the TV and on the phones. Null until it is known. */
@@ -118,6 +120,13 @@ object Kashi {
             require(id in Api.THEMES)
             prefs.edit().putInt("theme", id).commit()          // the power may go the next moment
             activeTheme.value = id
+        }
+
+        init { letters.value = prefs.getInt("letters", 0).takeIf { it in Letters.SIZES } ?: 0 }
+        @Synchronized fun saveLetters(size: Int) {
+            require(size in Letters.SIZES)
+            prefs.edit().putInt("letters", size).commit()
+            letters.value = size
         }
 
         init { Tongue.tv.value = prefs.getString("lang", null)?.takeIf { it in Tongue.ALL } ?: Tongue.FA }

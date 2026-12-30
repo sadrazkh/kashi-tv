@@ -293,12 +293,17 @@ internal fun Modifier.always() = focusProperties { canFocus = true }
 /** The digits as the TV's language writes them. */
 internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")  // fa
 
-@Composable internal fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalLook.current.header, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) =
-    Text(text, modifier, color = color, fontSize = size.sp, maxLines = lines, overflow = TextOverflow.Ellipsis,
+@Composable internal fun Say(text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalLook.current.header, bold: Boolean = false, lines: Int = Int.MAX_VALUE, center: Boolean = false) {
+    // one with so many lines and no more gives way by itself: beside it there may be a name that never fitted
+    val screen = LocalFit.current; val own = remember(screen, text, size) { if (screen != null && lines != Int.MAX_VALUE) Fit(screen.by) else null }
+    val by = minOf(screen?.by ?: 1f, own?.by ?: 1f); val large = Letters.size(size, by)
+    Text(text, modifier, color = color, fontSize = large.sp, maxLines = lines, overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (by > 1f && (it.hasVisualOverflow || Letters.breaks(text, List(it.lineCount - 1, it::getLineEnd)))) (own ?: screen)?.tight() },
         style = TextStyle(fontFamily = VAZIR, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Medium,
             // in English there are Persian names and messages still: each runs its own way, from the same side as the rest
             textDirection = if (Tongue.english) TextDirection.ContentOrLtr else TextDirection.Unspecified,
-            lineHeight = (size * 1.5f).sp, textAlign = if (center) TextAlign.Center else if (Tongue.english) TextAlign.Left else TextAlign.Start))
+            lineHeight = (large * 1.5f).sp, textAlign = if (center) TextAlign.Center else if (Tongue.english) TextAlign.Left else TextAlign.Start))
+}
 
 @Composable private fun Home(parts: Kashi.Parts, turn: Int) {
     val saved by Kashi.tiles.collectAsState()
@@ -349,7 +354,7 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
             // under a message it stays where it is, and goes on after it
             if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null || calling != null || asks != null) }
             when {
-                m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { if (m.mail != null && m.text.isEmpty()) key(m) { VoiceScreen(parts, m, m.mail, ::seen, ::callBack) } else key(m) { MessageScreen(parts, m, ::seen, ::callBack) } }
+                m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { if (m.mail != null && m.text.isEmpty()) key(m) { VoiceScreen(parts, m, m.mail, ::seen, ::callBack) } else key(m) { Large { MessageScreen(parts, m, ::seen, ::callBack) } } }
                 calling != null -> calling?.let { c -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { CallScreen(parts, c, ::called) } }
                 asks != null -> asks?.let { a -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { key(a.p.id) { DailyScreen(parts, a) } } }
                 f != null -> {}
@@ -362,7 +367,7 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
                     PhotosScreen(maxOf(0, all.indexOf(p)), { all }, { Pictures.small(it, 1920) }) { cinema.picture.value = null }
                 }
                 films != null -> films?.let { FilmsScreen(parts, it) }
-                allApps -> AppsScreen(parts.box, apps.orEmpty()) { cinema.showFilms() }
+                allApps -> Large { AppsScreen(parts.box, apps.orEmpty()) { cinema.showFilms() } }
                 // in the tiles' own place only: over nothing else
                 homeless -> Scaled {
                     HomeQuestion(wish, { if (wish == HomeKeeper.Wish.HOME) screen.askHome() else Kashi.homeTrouble.value = parts.box.askOver(screen) }, { parts.starts.answer() })
@@ -425,10 +430,15 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
 }
 
 /** Drawn for 960 x 540, whatever the TV has: the same share of it on 720p, 1080p and 4K. */
-@Composable internal fun Scaled(content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+@Composable internal fun Scaled(large: Boolean = true, content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     val density = LocalDensity.current
     val scale = minOf(maxWidth.value / 960f, maxHeight.value / 540f)
-    CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.15f))) { Box(Modifier.size(960.dp, 540.dp)) { content() } }
+    CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.15f))) { Box(Modifier.size(960.dp, 540.dp)) { if (large) Large(content) else content() } }
+}
+/** In here the letters are as large as the family chose. */
+@Composable internal fun Large(content: @Composable () -> Unit) {
+    val chosen by Kashi.letters.collectAsState()
+    CompositionLocalProvider(LocalFit provides remember(chosen) { Fit(Letters.of(chosen)) }, content = content)
 }
 
 @Composable private fun TilesScreen(parts: Kashi.Parts, tiles: List<Tile>, trouble: String?, onOpen: (Tile) -> Unit) {
@@ -444,7 +454,7 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
         // in here and a frame later: what is inside BoxWithConstraints is made after the effects outside it have run
         LaunchedEffect(tiles, id) { repeat(10) { withFrameNanos { }; if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
         CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.15f))) {
-            Box(Modifier.size(960.dp, 540.dp)) {
+            Box(Modifier.size(960.dp, 540.dp)) { Large {
                 if (id != 1) assetBitmap("theme-$id.webp", true)?.let {
                     Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
                 }
@@ -500,7 +510,7 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
                     }
                 }
                 VersionLabel(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 8.dp))
-            }
+            } }
         }
     }
 }
@@ -650,12 +660,12 @@ private class Ink(val text: Color?, val ground: Color, val dim: Boolean = false)
     if (id == 2 || id == 4 || id == 5) {
         Column(horizontalAlignment = if (id == 2) Alignment.Start else Alignment.End) {
             Say(time, 41, color = color, bold = true)
-            if (dayText.isNotEmpty()) Say(dayText, 19, color = color)
+            if (dayText.isNotEmpty()) Say(dayText, 19, color = color, lines = 1)
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Say(time, 34, color = color, bold = true)
-            if (dayText.isNotEmpty()) Say(dayText, 18, color = color)
+            if (dayText.isNotEmpty()) Say(dayText, 18, color = color, lines = 1)
         }
     }
 }

@@ -31,6 +31,8 @@ interface Box {
     fun tiles(): List<Tile>
     fun saveTiles(tiles: List<Tile>)
     var theme: Int
+    /** How large the TV writes, of [Letters.SIZES]. */
+    var letters: Int
     /** The TV's own, of [Tongue.ALL]. */
     var language: String
     /** A sentence over the whole TV; [ring]: with a sound, until «دیدم» is pressed. */
@@ -289,7 +291,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n).put("daily", box.daily.n)) }
+            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("letters", box.letters).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n).put("daily", box.daily.n)) }
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("آیکون پیدا نشد", "Icon not found"))
             "POST /api/key" -> {
@@ -370,6 +372,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 if (n == null || n.toInt() !in THEMES || n.toDouble() != n.toInt().toDouble()) error(400, tx("شماره‌ی تم باید عددی صحیح بین ۱ و ۹ باشد", "The theme must be a whole number from 1 to 9"))
                 else { box.theme = n.toInt(); ok() }
             }
+            "POST /api/letters" -> (o.opt("size") as? Int).let { if (it == null || it !in Letters.SIZES) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else { box.letters = it; ok() } }
             "POST /api/tiles" -> {
                 val t = Tile.parseList(o.optJSONArray("tiles"))
                 if (t == null) error(400, tx("حداکثر ${Tile.MAX} کاشی، هر کدام با نام", "At most ${Tile.MAX} tiles, each with a name")) else { box.saveTiles(t); ok() }

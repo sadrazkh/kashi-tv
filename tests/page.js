@@ -82,7 +82,9 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('no phone is said to be above the others', !(await I.js(`document.body.textContent`)).includes('مدیر'));
   check('any phone can set the theme', (await post('/api/theme', { theme: 9 }, family)).status === 200);
   check('invalid theme is refused', (await post('/api/theme', { theme: 10 }, token)).status === 400);
-  await I.js(`go('themePage')`);
+  await I.js(`go('themePage')`); check('the TV writes as it was drawn', await I.sees(`$('lettersPart').checkVisibility() && document.querySelector('[data-letters][aria-pressed=true]').dataset.letters === '0'`));
+  await I.press('[data-letters="2"]'); check('and larger where it is told to', await I.sees(`$('toast').textContent === 'نوشته‌های تلویزیون: خیلی درشت' && state.letters === 2`) && (await tv()).letters === 2 && await T.sees(`document.getElementById('tv').dataset.letters === '2'`)); await post('/api/letters', { size: 1 }, family); check('another phone hears of it', await I.sees(`document.querySelector('[data-letters][aria-pressed=true]').dataset.letters === '1'`, 8)); await I.js(`$('themePage').scrollTo(0, 0)`); await I.shot('phone-look.png', process.env.SHOTS);
+  check('there is no fourth size', (await post('/api/letters', { size: 3 }, token)).status === 400); await set({ letters: null }); check('a box from before has one size', await I.sees(`$('lettersPart').hidden`, 8)); await set({ letters: 0 });
   check('all nine previews are available', await I.js("document.querySelectorAll('#themes button').length === 9"));
   for (let id = 1; id <= 9; id++) {
     await I.press('#themes button[data-theme="' + id + '"]');

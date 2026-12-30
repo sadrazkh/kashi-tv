@@ -16,6 +16,8 @@ header { height: 84px; justify-content: space-between; }
 b { font-weight: 800; }
 .version { position: absolute; left: 76px; bottom: 14px; padding: 2px 15px; border-radius: 27px; background: #16213599; color: #fff4df; font-size: 21px; }
 .letter { display: block; margin: 24px auto 0; max-width: 1100px; height: 480px; border-radius: 30px; background: #0005; } .letter.sound { width: 720px; height: 90px; }
+/* the box itself tries what fits (Letters.kt); here the large ones are only hinted at */
+#tv[data-letters="1"] :is(.full p, .full .keys span, #grid button, .clock span) { zoom: 1.12; } #tv[data-letters="2"] :is(.full p, .full .keys span, .clock span) { zoom: 1.25; } #tv[data-letters="2"] #grid button { zoom: 1.12; }
 .full .keys { display: flex; justify-content: center; gap: 24px; margin-top: 30px; } .full .keys span { padding: 14px 46px; border-radius: 27px; background: #ffffff1c; font-weight: 800; font-size: 40px; } .full .keys .on { background: #ffbf66; color: #291d33; }
 #rest { position: absolute; inset: 0; background: #000 center/contain no-repeat; } #rest div { position: absolute; inset: auto 0 0; padding: 120px 76px 40px; background: linear-gradient(transparent, #000c); color: #fff; font-size: 45px; } #rest b { display: block; font-size: 150px; line-height: 1.1; }
 #grid { position: absolute; right: 76px; bottom: 64px; display: grid; gap: 22px; }
@@ -127,7 +129,7 @@ function draw(s) {
   const wall = new Date(s.wall + 'Z'), time = wall.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const theme = s.theme ?? 9;
   const layout = [1, 6, 9].includes(theme) ? 'cards' : [3, 4, 8].includes(theme) ? 'list' : 'row';
-  tv.dataset.theme = theme;
+  tv.dataset.theme = theme; tv.dataset.letters = s.letters;
   const letter = s.voice.all.find((m) => m.id === s.voice.on);
   const call = s.calls.screen, turn = s.daily.screen;
   tv.className = call || turn || s.daily.resting || s.message || letter || s.code || s.showing || s.news ? '' : 't' + theme + ' ' + layout;

@@ -148,7 +148,7 @@ Object.assign(EN, {
   'وای‌فای و ساعت': 'Wi-Fi and clock',
   'برنامه‌ها و نصب': 'Apps and installing',
   'کاشی‌های تلویزیون و برنامه‌ی تازه': 'The TV’s tiles, and new apps',
-  'ظاهر': 'Theme',
+  'ظاهر': 'Look',
   'گوشی‌ها و راه دور': 'Phones, near and far',
   'پشتیبان': 'Backup',
   'مراقبت': 'Keep an eye on it',
@@ -329,6 +329,11 @@ Object.assign(EN, {
   'زبان این گوشی': 'This phone’s language',
   'فقط همین گوشی. گوشی‌های دیگر زبان خودشان را دارند.': 'Only this phone. The others have their own language.',
   'زبان تلویزیون': 'The TV’s language',
+  'نوشته‌های تلویزیون': 'Writing on the TV',
+  'معمولی': 'Normal',
+  'درشت': 'Large',
+  'خیلی درشت': 'Very large',
+  'صفحه‌ی خانه، پیام‌ها، یادآورها و پرسش‌های کاشی. برنامه‌های دیگر نوشته‌ی خودشان را دارند.': 'Kashi’s home screen, messages, reminders and questions. Other apps keep their own writing.',
   'کاشی و تلویزیون زنده و فیلترشکنِ روی تلویزیون با هم عوض می‌شوند. برنامه‌های دیگر زبان خودشان را دارند.': 'Kashi, Live TV and the VPN on the TV change together. Other apps have their own language.',
 
   // ---- phones, near and far
