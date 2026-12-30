@@ -141,8 +141,8 @@ function draw(s) {
   }
   const day = wall.toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
   if (turn) {
-    const fa = (x) => String(x).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), button = (textContent, press, i) => h('span', { textContent, className: turn.at === i ? 'on' : '', onclick: () => send({ daily: { press } }) });
-    return tv.replaceChildren(h('div', { className: 'full' }, `ساعت ${fa(turn.time)}`, h('b', { textContent: turn.label }), h('div', { className: 'keys' }, button({ app: 'باز کن', link: 'باز کن', photos: 'نشان بده' }[turn.kind] || 'پخش کن', 'yes', 0), button('نه', 'no', 1)), h('p', { textContent: turn.plays ? `اگر نزنی، ${fa(turn.left)} ثانیه‌ی دیگر می‌رود` : `${fa(turn.left)} ثانیه‌ی دیگر خودش پخش می‌شود` })));
+    const off = turn.kind === 'sleep', fa = (x) => String(x).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]), button = (textContent, press, i) => h('span', { textContent, className: turn.at === i ? 'on' : '', onclick: () => send({ daily: { press } }) });
+    return tv.replaceChildren(h('div', { className: 'full' }, `ساعت ${fa(turn.time)}`, h('b', { textContent: off ? 'تلویزیون را خاموش کنم؟' : turn.label }), h('div', { className: 'keys' }, ...(off ? [button('نه، نگاه می‌کنم', 'no', 0), button('خاموش کن', 'yes', 1)] : [button({ app: 'باز کن', link: 'باز کن', photos: 'نشان بده' }[turn.kind] || 'پخش کن', 'yes', 0), button('نه', 'no', 1)])), h('p', { textContent: off ? `اگر هنوز نگاه می‌کنی، دکمه را بزن. ${fa(turn.left)} ثانیه‌ی دیگر خاموش می‌شود` : turn.plays ? `اگر نزنی، ${fa(turn.left)} ثانیه‌ی دیگر می‌رود` : `${fa(turn.left)} ثانیه‌ی دیگر خودش پخش می‌شود` })));
   }
   // nobody does anything: the family's photos, another every eight seconds
   if (s.daily.resting) {

@@ -395,6 +395,9 @@
       <div class="rows">
         <button id="dailyRest"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 4 5"/></svg><span><b>عکس‌ها وقتی کسی کاری ندارد</b><small id="dailyRestNow"></small></span></button>
       </div>
+      <section id="againPart" hidden>
+        <div class="turn"><span class="words"><b id="againName">بعد از رفتن برق، ادامه بده</b><small>شبکه، فیلم یا ویدیویی که روی تلویزیون بود. اگر بیشتر از نیم ساعت خاموش بوده، اول می‌پرسد.</small></span><button id="dailyAgain" class="switch" role="switch" aria-checked="true" aria-labelledby="againName"></button></div>
+      </section>
     </div>
     <div id="dailyKinds" hidden>
       <h2 tabindex="-1">چه چیزی خودش بیاید؟</h2>
@@ -405,6 +408,7 @@
         <button data-kind="film"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4"/></svg><span><b>یک فیلم</b><small>از فیلم‌هایی که روی باکس هست</small></span></button>
         <button data-kind="app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.500 14v7M14 17.500h7"/></svg><span><b>یک برنامه</b><small>فقط بازش می‌کند، مثل فیلیمو</small></span></button>
         <button data-kind="link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .500l3-3a4 4 0 0 0-5.700-5.700l-1.300 1.300M14 10a4 4 0 0 0-6-.500l-3 3a4 4 0 0 0 5.700 5.700l1.300-1.300"/></svg><span><b>یک لینک</b><small>یک سایت، یا یک ویدیوی یوتیوب</small></span></button>
+        <button data-kind="sleep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg><span><b>تلویزیون خاموش شود</b><small>برای شبی که جلویش خوابشان برده</small></span></button>
       </div>
     </div>
     <div id="dailyPick" hidden>

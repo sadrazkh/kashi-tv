@@ -2,12 +2,12 @@
 // «سر ساعت، خودش» of the pretend box (docs/api.md; Daily.kt is the real one): what comes onto the TV by itself at its hour, asked about
 // first, and the family's photos with a clock while nobody does anything.
 const crypto = require('crypto');
-const MOST = 12, KINDS = ['live', 'tube', 'video', 'film', 'link', 'app', 'photos'], MINUTE = 6e4;
+const MOST = 12, KINDS = ['live', 'tube', 'video', 'film', 'link', 'app', 'photos', 'sleep'], MINUTE = 6e4;
 
 /** [tv]: { wall: its clock as «2026-12-30T20:30», plays: something does, covered: a message or the like is there, open: as a phone opens it }. */
 module.exports = (box, now, tv) => {
   // what a test makes otherwise. [wait]: ms that the question stands there; [off]: the box is off at the hour of what comes
-  const v = { n: 1, after: 0, wait: 20000, off: false };
+  const v = { n: 1, after: 0, again: true, wait: 20000, off: false };
   let all = [], due = [], screen = null, opening = false, resting = false, still = Date.now();
   const refuse = (status, error) => ({ status, out: { error } }), OK = { status: 200, out: { ok: true } };
   const json = (p) => Object.fromEntries(['id', 'time', 'days', 'kind', 'value', 'label', 'on', 'went'].map((k) => [k, p[k]]));
@@ -15,11 +15,11 @@ module.exports = (box, now, tv) => {
   const went = (p, how, why = '') => { p.went = { at: now(), how, why }; v.n++; };
   async function open(p) {
     screen = null; opening = true;
-    try { const r = await tv.open(p.kind, p.value); went(p, r.status === 200 ? 'played' : 'failed', r.out.error || ''); } finally { opening = false; }
+    try { const r = p.kind !== 'sleep' ? await tv.open(p.kind, p.value) : (box.awake = false, { status: 200, out: {} }); went(p, r.status === 200 ? 'played' : 'failed', r.out.error || ''); } finally { opening = false; }
   }
   function press(what) { const p = screen?.p; if (!p) return; if (what === 'yes') return open(p); screen = null; went(p, 'no'); }
   const good = (p) => p && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) && Array.isArray(p.days) && new Set(p.days).size === p.days.length && p.days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)
-    && KINDS.includes(p.kind) && typeof p.value === 'string' && !!p.value === (p.kind !== 'photos') && (p.kind !== 'link' || /^https?:\/\/[^\s/]+\S*$/i.test(p.value)) && typeof p.label === 'string' && !!p.label.trim() && p.label.trim().length <= 60;
+    && KINDS.includes(p.kind) && typeof p.value === 'string' && !!p.value === !['photos', 'sleep'].includes(p.kind) && (p.kind !== 'link' || /^https?:\/\/[^\s/]+\S*$/i.test(p.value)) && typeof p.label === 'string' && !!p.label.trim() && p.label.trim().length <= 60;
   /** Its last turn stays with it, unless it is another thing by now. */
   const made = (p, had) => ({ id: had?.id || crypto.randomBytes(4).toString('hex'), time: p.time, days: p.days.length === 7 ? [] : [...p.days].sort(), kind: p.kind, value: p.value, label: p.label.trim(), on: p.on !== false, went: had && had.kind === p.kind && had.value === p.value ? had.went : null, turn: had?.turn });
   const home = () => box.awake && !box.showing && !box.message && !box.code && !box.all && !box.field && !screen && !due.length && !opening && !tv.plays() && !tv.covered();
@@ -28,13 +28,13 @@ module.exports = (box, now, tv) => {
     const [date, time] = tv.wall().split('T'), day = new Date(date + 'T12:00Z').getUTCDay() || 7, t = now();
     for (const p of all) if (p.on && p.time === time && p.turn !== date + time && (!p.days.length || p.days.includes(day))) { p.turn = date + time; if (v.off) went(p, 'off'); else due.push({ p, at: t }); }
     due = due.filter((d) => all.includes(d.p)); if (screen && !all.includes(screen.p)) screen = null;
-    if (screen && Date.now() >= screen.until) { const { p } = screen; if (tv.plays()) { screen = null; went(p, 'stayed'); } else open(p); }
+    if (screen && Date.now() >= screen.until) { const { p } = screen; if (tv.plays() && p.kind !== 'sleep') { screen = null; went(p, 'stayed'); } else open(p); }
     // of two, the one whose hour came last; what was to come before it comes no more
     if (!screen && !opening && due.length > 1 && !tv.covered()) { const it = due.reduce((a, b) => (b.at > a.at ? b : a)); for (const d of due) if (d !== it) went(d.p, 'stayed'); due = [it]; }
     const next = !screen && !opening && due[0];
     if (next && !box.awake) { due.shift(); went(next.p, 'asleep'); }
     else if (next && t - next.at > 30 * MINUTE) { due.shift(); went(next.p, 'stayed'); }
-    else if (next && !tv.covered()) { due.shift(); resting = false; screen = { p: next.p, at: 0, until: Date.now() + v.wait }; }
+    else if (next && !tv.covered()) { due.shift(); resting = false; screen = { p: next.p, at: 0, until: Date.now() + v.wait * (next.p.kind === 'sleep' ? 3 : 1) }; }
     if (!home()) { still = Date.now(); resting = false; } else if (v.after && box.photos.length && Date.now() - still >= v.after * MINUTE) resting = true;
   }, 200).unref();
 
@@ -52,12 +52,12 @@ module.exports = (box, now, tv) => {
     key(k) {
       still = Date.now(); if (resting) { resting = false; return true; }
       if (!screen || !['ok', 'back', 'home', 'left', 'right', 'up', 'down'].includes(k)) return false;
-      if (k === 'left') screen.at = 1; else if (k === 'right') screen.at = 0; else if (k === 'ok') press(screen.at ? 'no' : 'yes'); else if (k === 'back' || k === 'home') press('no');
+      if (k === 'left') screen.at = 1; else if (k === 'right') screen.at = 0; else if (k === 'ok') press((screen.p.kind === 'sleep') === !screen.at ? 'no' : 'yes'); else if (k === 'back' || k === 'home') press('no');
       return true;
     },
     async answer(what, o) {
       switch (what) {
-        case 'GET /api/daily': return { status: 200, out: { now: now(), programs: byTime(), rest: { after: v.after, photos: box.photos.length } } };
+        case 'GET /api/daily': return { status: 200, out: { now: now(), programs: byTime(), rest: { after: v.after, photos: box.photos.length }, ...(v.again !== null && { again: v.again }) } };
         case 'POST /api/daily': {
           if (!Array.isArray(o.programs) || o.programs.length > MOST || !o.programs.every(good)) return refuse(409, 'هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر 12 تا');
           const had = (p) => all.find((x) => x.id === p.id); all = o.programs.filter((p) => !p.id || had(p)).map((p) => made(p, had(p))); v.n++; return OK;
@@ -66,6 +66,7 @@ module.exports = (box, now, tv) => {
           const p = all.find((x) => x.id === o.id); if (!p) return refuse(404, 'این برنامه دیگر نیست');
           await open(p); return p.went.how === 'played' ? OK : refuse(409, p.went.why);
         }
+        case 'POST /api/daily/again': if (v.again === null) return null; v.again = !!o.on; v.n++; return OK;
         case 'POST /api/daily/rest': if (!Number.isInteger(o.after) || o.after < 0 || o.after > 60) return refuse(400, 'درخواست خوانا نبود'); v.after = o.after; still = Date.now(); v.n++; return OK;
       }
       return null;

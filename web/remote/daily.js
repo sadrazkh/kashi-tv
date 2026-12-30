@@ -40,12 +40,13 @@ function nextOf({ days, time }) {
 /** What became of its last turn. */
 function wentHow(p) {
   if (!p.on) return tr`خاموش است و نمی‌آید`;
-  if (!p.went) return tr`اولین بار ${dayIs(nextOf(p))} می‌آید`;
+  const off = p.kind === 'sleep'; if (!p.went) return off ? tr`اولین بار ${dayIs(nextOf(p))} خاموش می‌شود` : tr`اولین بار ${dayIs(nextOf(p))} می‌آید`;
   const { at, how, why: wrong } = p.went, on = timeThere(at) === p.time ? dayIs(at) : tr`${dayIs(at)} ساعت ${hour(at)}`;
+  if (off) return { played: tr`${on} خاموش شد`, no: tr`${on} گفتند هنوز نگاه می‌کنند`, stayed: tr`${on} نشد که بپرسد`, asleep: tr`${on} خودش خاموش بود`, off: tr`${on} خودش خاموش بود`, failed: wrong ? tr`${on} خاموش نشد: ${wrong}` : tr`${on} خاموش نشد` }[how] || '';
   return { played: tr`${on} پخش شد`, no: tr`${on} روی تلویزیون «نه» را زدند`, stayed: tr`${on} چیز دیگری روی تلویزیون بود و کسی جواب نداد`, asleep: tr`${on} تلویزیون خواب بود`, off: tr`${on} باکس خاموش بود`,
     failed: wrong ? tr`${on} باز نشد: ${wrong}` : tr`${on} باز نشد` }[how] || '';
 }
-const COMES = { live: tr`شبکه‌ی زنده`, tube: tr`تازه‌ترین ویدیوی کانال`, video: tr`ویدیوی یوتیوب`, film: tr`یک فیلم`, app: tr`برنامه`, link: tr`لینک`, photos: tr`عکس‌های خانواده` };
+const COMES = { live: tr`شبکه‌ی زنده`, tube: tr`تازه‌ترین ویدیوی کانال`, video: tr`ویدیوی یوتیوب`, film: tr`یک فیلم`, app: tr`برنامه`, link: tr`لینک`, photos: tr`عکس‌های خانواده`, sleep: tr`خاموش شدن تلویزیون` };
 
 /* ---------- the list ---------- */
 async function readDaily() {
@@ -79,6 +80,9 @@ function otherDaily() { daily = plan = pickAt = null; dailyWrong = ''; dailyAsks
 OPENS.dailyPage = () => { drawDaily(); loadDaily(); if (plan?.away) { plan.away = false; fillPlan(); go('dailyForm'); } };
 
 const turns = new Map();
+/** A box from before v0.19 goes on with nothing after a power cut, and turns no TV off. */
+const later = () => typeof daily?.again === 'boolean';
+let againAsks = 0;
 function drawDaily() {
   drawRest(); if (tab !== 'dailyPage') return;
   const all = daily?.programs || [], full = all.length >= MOST_DAILY;
@@ -88,10 +92,11 @@ function drawDaily() {
   const nodes = all.map((p) => { const r = turns.get(p.id) || turnRow(); turns.set(p.id, r); r.tell(p); return r.node; });
   if (nodes.length !== $('dailyList').children.length || nodes.some((n, i) => $('dailyList').children[i] !== n)) $('dailyList').replaceChildren(...nodes);
   $('dailyAdd').hidden = !daily || full; $('dailyFull').hidden = !full;
+  $('againPart').hidden = !later(); if (!againAsks) $('dailyAgain').setAttribute('aria-checked', String(!!daily?.again));
 }
 function turnRow() {
   let p; const at = el('span', { className: 'at' }), name = el('bdi'), days = el('small'), said = el('small', { className: 'said' }), on = el('button', { className: 'switch' }), now = sign('play', '', async () => {
-    now.disabled = true; sayIn(word, tr`دارد می‌آید…`); await act('daily/now', { id: p.id }, tr`${quoted(p.label)} روی تلویزیون آمد`, 70); now.disabled = false; sayIn(word, NOW); refresh();
+    now.disabled = true; sayIn(word, p.kind === 'sleep' ? tr`دارد خاموش می‌شود…` : tr`دارد می‌آید…`); await act('daily/now', { id: p.id }, p.kind === 'sleep' ? tr`تلویزیون خاموش شد` : tr`${quoted(p.label)} روی تلویزیون آمد`, 70); now.disabled = false; sayIn(word, NOW); refresh();
   }), NOW = tr`همین حالا${''}`, word = el('span', { textContent: NOW }), bin = sign('bin', '', () => {
     if (confirm(tr`${quoted(p.label)} دیگر سر ساعت نیاید؟`)) saveDaily((all) => all.filter((x) => x.id !== p.id));
   });
@@ -101,10 +106,14 @@ function turnRow() {
   return { node, tell(is) {
     p = is; const kind = COMES[p.kind]; node.classList.toggle('rests', !p.on); node.classList.toggle('wrong', p.on && p.went?.how === 'failed');
     sayIn(at, digits(p.time)); sayIn(name, p.label); sayIn(days, [daysIn(p), kind !== p.label && kind].filter(Boolean).join(' · ')); sayIn(said, wentHow(p));
-    on.setAttribute('aria-checked', String(p.on)); on.ariaLabel = tr`${p.label}: خودش بیاید`; bin.ariaLabel = tr`پاک کردن ${p.label}`;
+    on.setAttribute('aria-checked', String(p.on)); on.ariaLabel = p.kind === 'sleep' ? tr`${p.label}: روشن` : tr`${p.label}: خودش بیاید`; bin.ariaLabel = tr`پاک کردن ${p.label}`;
   } };
 }
 $('dailyAdd').onclick = () => { plan = null; go('dailyKinds'); };
+$('dailyAgain').onclick = async () => {
+  const on = $('dailyAgain').getAttribute('aria-checked') !== 'true'; $('dailyAgain').setAttribute('aria-checked', String(on)); againAsks++;
+  await tell('daily/again', { on }, on ? tr`بعد از رفتن برق ادامه می‌دهد` : tr`بعد از رفتن برق کاری نمی‌کند`); againAsks--; loadDaily();
+};
 $('dailyRest').onclick = () => { go('photosPage'); $('restPart').scrollIntoView({ block: 'center' }); };
 
 /* ---------- what lies over the list: of what kind, which one, and when ---------- */
@@ -112,7 +121,7 @@ $('dailyRest').onclick = () => { go('photosPage'); $('restPart').scrollIntoView(
 let plan = null, pickAt = null, dailyPane = 'dailyMain'; const dailyLeft = {};
 function drawDailyPane() {
   const is = { dailyKinds: () => true, dailyPick: () => !!pickAt, dailyForm: () => !!plan?.kind }, next = trail.filter((p) => is[p]?.()).pop() || 'dailyMain', was = dailyPane;
-  for (const k of $('dailyKinds').querySelectorAll('[data-kind]')) k.hidden = !({ live: hasLive, tube: hasYoutube, film: hasFilms }[k.dataset.kind] || (() => true))();
+  for (const k of $('dailyKinds').querySelectorAll('[data-kind]')) k.hidden = !({ live: hasLive, tube: hasYoutube, film: hasFilms, sleep: () => later() && state.care?.sleep }[k.dataset.kind] || (() => true))();
   if (next === was) return;
   const deeper = was === 'dailyMain' || trail.includes(was); dailyLeft[was] = { at: $('dailyPage').scrollTop, by: document.activeElement }; dailyPane = next;
   for (const p of ['dailyMain', ...Object.keys(is)]) $(p).hidden = p !== next;
@@ -121,7 +130,7 @@ function drawDailyPane() {
 }
 OVER.dailyKinds = OVER.dailyPick = OVER.dailyForm = drawDailyPane;
 UNSAVED.push(() => !!plan && (plan.away || trail.includes('dailyForm')));
-$('dailyKinds').onclick = (e) => { const kind = e.target.closest('[data-kind]')?.dataset.kind; if (kind === 'photos') planFor({ kind, value: '', label: COMES.photos }); else if (kind) pickFrom(kind); };
+$('dailyKinds').onclick = (e) => { const kind = e.target.closest('[data-kind]')?.dataset.kind; if (kind === 'photos' || kind === 'sleep') planFor({ kind, value: '', label: COMES[kind] }); else if (kind) pickFrom(kind); };
 
 /* which one: of what the box has */
 /** A row to press: its picture, its name, and a line about it. */
@@ -215,7 +224,7 @@ function pictureBox(kind, path) {
   return node;
 }
 const pictureFor = ({ kind, value, label }) => (kind === 'live' ? logo({ id: value, name: label }) : kind === 'tube' ? logo({ id: value, name: label }, null) : kind === 'app' ? pictureBox('app', 'icon?pkg=' + encodeURIComponent(value))
-  : kind === 'film' ? pictureBox('video', 'films/picture?id=' + encodeURIComponent(value)) : kind === 'video' ? pictureBox('video', pictureOf({ id: value })) : pictureBox(kind === 'photos' ? 'picture' : 'globe'));
+  : kind === 'film' ? pictureBox('video', 'films/picture?id=' + encodeURIComponent(value)) : kind === 'video' ? pictureBox('video', pictureOf({ id: value })) : pictureBox({ photos: 'picture', sleep: 'moon' }[kind] || 'globe'));
 
 /* ---------- when ---------- */
 /** What a programme is called on every day of it, and the channel with it: the list and the TV say no more than this name. */
@@ -225,7 +234,7 @@ function nameOfShow(title, channel) {
 }
 /** This one is to come: the hour and the days stay as they were chosen, if another one was there before it. [show]: the programme of the channel that is meant. */
 function planFor({ kind, value, label, show }) {
-  const had = plan || { time: '20:30', days: [], some: false, on: true }; label = label.trim().slice(0, 60);
+  const had = plan || { time: kind === 'sleep' ? '01:00' : '20:30', days: [], some: false, on: true }; label = label.trim().slice(0, 60);
   plan = { ...had, kind, value, channel: label, label: show ? nameOfShow(show.title, label) : label, named: false, guide: [], note: null, ...(show && { time: timeThere(show.start) }) };
   if (tab !== 'dailyPage') go('dailyPage');
   fillPlan(); go('dailyForm');
@@ -235,7 +244,7 @@ function editDaily(p) { plan = { ...p, days: [...p.days], some: !!p.days.length,
 function fillPlan() {
   const mine = plan, asked = token, still = () => mine === plan && asked === token;
   $('planPic').replaceChildren(pictureFor(plan)); $('planName').value = plan.label; $('planTime').value = plan.time; $(plan.some ? 'planSome' : 'planAll').checked = true;
-  sayIn($('planKeep'), plan.id ? tr`ذخیره کن` : tr`بگذار خودش بیاید`); sayIn($('planKind'), COMES[plan.kind]); drawPlan();
+  sayIn($('planKeep'), plan.id ? tr`ذخیره کن` : plan.kind === 'sleep' ? tr`بگذار خودش خاموش شود` : tr`بگذار خودش بیاید`); sayIn($('planKind'), COMES[plan.kind]); drawPlan();
   if (plan.kind === 'live') ask('live/programmes?id=' + encodeURIComponent(plan.value), null, 20).then(({ programmes }) => { if (still()) { mine.guide = programmes; drawPlan(); } }).catch(() => {});
   if (plan.kind === 'film') ask('films').then((r) => { const f = r.films.find((x) => x.id === mine.value); if (still()) { mine.note = !f ? 'gone' : f.keep !== 'never' ? 'goes' : null; drawPlan(); } }).catch(() => {});
   if (plan.kind === 'photos') readDaily().then(() => { if (still()) { mine.note = daily.rest.photos ? null : 'none'; drawPlan(); } }).catch(() => {});
@@ -258,7 +267,7 @@ function drawPlan() {
   $('planDays').hidden = !p.some; for (const b of $('planDays').children) b.setAttribute('aria-pressed', String(p.days.includes(Number(b.dataset.day))));
   $('planAbroad').hidden = $('sayAbroad').hidden; sayIn($('planAbroad'), $('sayAbroad').textContent);
   const like = { ...p, days: p.some ? p.days : [] }, day = (x) => (x.days.length ? x.days : WEEK), clash = daily?.programs.find((x) => x.on && x.id !== p.id && x.time === p.time && day(x).some((d) => day(like).includes(d)));
-  sayIn($('planSays'), !p.time ? tr`ساعتش را هم بگذار` : p.some && !p.days.length ? tr`روزهایش را هم انتخاب کن` : [tr`${daysIn(like)}، ساعت ${digits(p.time)} می‌آید. اولین بار ${dayIs(nextOf(like))}.`, clash && tr`همان ساعت ${quoted(clash.label)} هم هست، و فقط یکی‌شان می‌آید.`].filter(Boolean).join(' '));
+  sayIn($('planSays'), !p.time ? tr`ساعتش را هم بگذار` : p.some && !p.days.length ? tr`روزهایش را هم انتخاب کن` : [p.kind === 'sleep' ? tr`${daysIn(like)}، ساعت ${digits(p.time)} اول می‌پرسد، و اگر کسی نگوید که هنوز نگاه می‌کند، بعد از یک دقیقه خاموش می‌شود.` : tr`${daysIn(like)}، ساعت ${digits(p.time)} می‌آید. اولین بار ${dayIs(nextOf(like))}.`, clash && tr`همان ساعت ${quoted(clash.label)} هم هست، و فقط یکی‌شان می‌آید.`].filter(Boolean).join(' '));
 }
 $('planDays').append(...WEEK.map((d) => { const b = el('button', { type: 'button', textContent: dayName(d, 'short'), ariaLabel: dayName(d), onclick: () => { plan.days = plan.days.includes(d) ? plan.days.filter((x) => x !== d) : [...plan.days, d]; drawPlan(); } }); b.dataset.day = d; return b; }));
 $('planAll').onchange = $('planSome').onchange = () => { plan.some = $('planSome').checked; drawPlan(); };
@@ -274,7 +283,7 @@ $('dailyForm').onsubmit = async (e) => {
   // one that another phone took off meanwhile is put there anew
   const done = await saveDaily((all) => (all.some((x) => x.id === p.id) ? all.map((x) => (x.id === p.id ? { ...is, id: p.id } : x)) : [...all, is]));
   $('planKeep').disabled = false; if (!done || p !== plan) return;
-  plan = null; go('dailyPage'); drawDaily(); toast(!is.on ? tr`ذخیره شد، ولی خاموش است` : now ? tr`همین حالا می‌آید` : tr`${dayIs(first)} ساعت ${digits(is.time)} خودش می‌آید`);
+  plan = null; go('dailyPage'); drawDaily(); toast(!is.on ? tr`ذخیره شد، ولی خاموش است` : is.kind === 'sleep' ? tr`${dayIs(first)} ساعت ${digits(is.time)} خاموش می‌شود` : now ? tr`همین حالا می‌آید` : tr`${dayIs(first)} ساعت ${digits(is.time)} خودش می‌آید`);
 };
 
 /* ---------- from where one already is ---------- */
