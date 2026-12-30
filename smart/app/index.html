@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="9">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>کاشی</title>
+<link rel="stylesheet" href="style.css">
+<!-- before anything is drawn: one rem is a 192nd of the width, so 720p, 1080p and 4K look the same -->
+<script>(function () { function fit() { document.documentElement.style.fontSize = Math.min(innerWidth / 192, innerHeight / 108) + 'px'; } fit(); addEventListener('resize', fit); })();</script>
+</head>
+<body>
+<!-- the picture lies under everything; on a Samsung it is even under the page -->
+<div id="screen"></div>
+<div id="stage"></div>
+<div id="layers"></div>
+<div id="toast" hidden></div>
+<script src="version.js"></script>
+<script src="words.js"></script>
+<script src="store.js"></script>
+<script src="qr.js"></script>
+<script src="platform-tizen.js"></script>
+<script src="platform-webos.js"></script>
+<script src="platform-browser.js"></script>
+<script src="platform.js"></script>
+<script src="catalog.js"></script>
+<script src="watch.js"></script>
+<script src="box.js"></script>
+<script src="away.js"></script>
+<script src="ui.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
