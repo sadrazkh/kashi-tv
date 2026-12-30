@@ -109,6 +109,20 @@ class PairingTest {
     }
 }
 
+class BeatTest {
+    @Test fun nobodyWaitsLonger() {
+        for (ms in listOf(2_000L, 3_000L, 5_000L, 10_000L)) for (now in 7_000_000L..7_030_000L step 7) {
+            val w = Beat.wait(now, ms); assertEquals("$now $ms", 0L, (now + w) % ms); assertTrue("$now $ms: $w", w >= ms / 10 && w < ms + ms / 10)
+        }
+        assertEquals("what comes a moment early is not done twice", 3_001L, Beat.wait(2_999, 3_000)); assertEquals(3_000L, Beat.wait(3_000, 3_000))
+    }
+    @Test fun theyWakeTheBoxTogether() {
+        val woke = HashSet<Long>()
+        for ((i, ms) in listOf(3_000L, 3_000L, 3_000L, 2_000L, 2_000L, 2_000L, 5_000L, 5_000L, 5_000L, 5_000L, 5_000L, 10_000L).withIndex()) { var at = 600_000L + i * 137; while (true) { at += Beat.wait(at, ms); if (at > 660_000) break; if (at > 630_000) woke += at } }
+        assertEquals(22, woke.size)
+    }
+}
+
 class VpnKeeperTest {
     private val now = VpnKeeper.Now(wanted = true, ready = true, up = false, networkForMs = 5_000, clockOk = true, sinceTryMs = 1_000_000, tries = 0)
 
