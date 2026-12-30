@@ -20,7 +20,7 @@ function site(out, jsqr, name = version()) {
   put('</head>', '<link rel="stylesheet" href="app.css">\n');
   put('<div id="app" hidden>', own('screens.html').replaceAll('VERSION', () => tag));
   put('    <div id="tiles"></div>', own('install.html'));
-  put('<script src="app.js">', '<script src="line.js"></script>\n<script src="way.js"></script>\n');
+  put('<script src="app.js">', '<script src="line.js"></script>\n<script src="seal.js"></script>\n<script src="way.js"></script>\n');
   put('</body>', '<script src="bell.js"></script>\n<script src="shell.js"></script>\n');
   fs.writeFileSync(path.join(out, 'index.html'), html);
 

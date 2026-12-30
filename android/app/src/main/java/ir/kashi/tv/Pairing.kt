@@ -47,7 +47,7 @@ class Pairing(
 
     /** A code for one new phone. */
     @Synchronized fun invite(): String {
-        val code = hex(ByteArray(16).also(random::nextBytes))
+        val code = MARK + hex(ByteArray(14).also(random::nextBytes))
         invitations.removeAll { it.until < now() }
         while (invitations.size >= MAX_INVITATIONS) invitations.removeAt(0)
         invitations.add(Invitation(sha256(code), now() + DAY))
@@ -71,7 +71,7 @@ class Pairing(
             }
             _code.value = null
         }
-        val token = hex(ByteArray(32).also(random::nextBytes))
+        val token = MARK + hex(ByteArray(30).also(random::nextBytes))
         list.add(Device(hex(ByteArray(4).also(random::nextBytes)), name.trim().take(30).ifEmpty { tx("گوشی", "Phone") }, sha256(token), now()))
         write()
         return token
@@ -84,6 +84,10 @@ class Pairing(
     }
 
     @Synchronized fun devices(): List<Device> = list.toList()
+
+    /** What a request that comes by the relay may be locked with (Sealed): a phone's, or that of an invitation nobody has used. */
+    @Synchronized fun hashes(): List<String> = list.map { it.hash } + invitations.filter { it.until >= now() }.map { it.hash }
+    @Synchronized fun byHash(hash: String): Device? = list.firstOrNull { it.hash == hash }
 
     /** One that is paired already, on another box or in its backup, is in here too (BackupBox). */
     @Synchronized fun keep(d: Device) { if (list.none { it.hash == d.hash }) { list.add(d); write() } }
@@ -99,12 +103,14 @@ class Pairing(
         .put("invitations", JSONArray(invitations.map { JSONObject().put("hash", it.hash).put("until", it.until) })).toString())
 
     companion object {
+        /** Says to the phone that this box takes what comes by the relay locked: with such a key or invitation it sends nothing else there (web/app/seal.js). */
+        private const val MARK = "5ea1"
         const val MAX_MISSES = 5
         const val MAX_GUESSES = 20
         const val MAX_INVITATIONS = 5
         private const val DAY = 86_400_000L
 
-        /** 128 bits in hex, unlike the TV's six digits: the relay may bring it too. */
+        /** 112 bits in hex, unlike the TV's six digits: the relay may bring it too. */
         fun isInvitation(code: String) = Regex("[0-9a-f]{32}").matches(code)
 
         private fun <T> all(a: JSONArray?, of: (JSONObject) -> T): List<T> = (0 until (a?.length() ?: 0)).map { of(a!!.getJSONObject(it)) }

@@ -268,10 +268,20 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
     /** A phone of this box: only what it sends is worth keeping. */
     fun knows(token: String?): Boolean = pairing.device(token) != null
 
-    fun handle(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply =
-        Tongue.speaking(asked(query["lang"])) { answer(method, path, query, token, body) }
+    /** [by]: the phone, where something else than its key has shown who it is. */
+    fun handle(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray, by: Pairing.Device? = null): Reply =
+        Tongue.speaking(asked(query["lang"])) { answer(method, path, query, token, body, by) }
 
-    private fun answer(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply {
+    private val sealed = Sealed()
+    /** One that came by the relay locked, and goes back so. [far]: what is known of where it came from. */
+    fun sealed(body: ByteArray, far: Map<String, String>): Reply {
+        val a = sealed.open(body, pairing.hashes()) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        val r = if (!sealed.fresh(a)) Reply(425, "application/json", "{}".toByteArray())
+            else try { handle(a.method, a.path, a.query + far, null, a.body, pairing.byHash(a.hash)) } catch (e: Exception) { error(500, tx("نشد", "That didn’t work")) }
+        return Reply(200, "application/octet-stream", sealed.close(a, r))
+    }
+
+    private fun answer(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray, by: Pairing.Device?): Reply {
         val o = if (method == "POST" && path !in RAW) {
             val unread = { error(400, tx("درخواست خوانا نبود", "The request could not be read")) }
             // Android's reader calls itself for each bracket: with thousands of them that is no exception, and nobody above here would stop it
@@ -291,12 +301,12 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "GET /api/go" -> return links.find(query["c"])?.let { json(JSONObject().put("label", it.label)) } ?: error(404, GONE)
             "POST /api/go" -> return links.find(o.optString("c"))?.let { go(it) } ?: error(404, GONE)
         }
-        val me = pairing.device(token) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        val me = by ?: pairing.device(token) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
         if (method == "POST") box.daily.somebody()
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("letters", box.letters).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n).put("daily", box.daily.n)) }
+            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("letters", box.letters).put("seals", 1).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n).put("daily", box.daily.n)) }
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("آیکون پیدا نشد", "Icon not found"))
             "POST /api/key" -> {
