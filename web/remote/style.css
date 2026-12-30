@@ -698,3 +698,17 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
   :root[dir=ltr] #channelFind::placeholder { font-size: .76rem; } :root[dir=ltr] #films li select { padding-inline: 10px 4px; font-size: .88rem; }
   :root[dir=ltr] #themes button { font-size: .72rem; }
 }
+
+/* ---------- how much internet it has used (usage.js) ---------- */
+#usageSaid:empty, #usageSince:empty { display: none; } #usageAll > section { min-width: 0; } #usageSpan span { height: 100%; }
+#usageSum { margin-top: 16px; font-size: 2rem; font-weight: 800; line-height: 1.3; } #usageSince { color: var(--soft); font-size: .92rem; }
+#usageWays { margin-top: 8px; } #usageWays li { flex-wrap: nowrap; gap: 10px; padding: 4px 0; border: 0; } #usageWays span { flex: 1; min-width: 0; } #usageWays i { flex: none; width: 18px; height: 18px; border-radius: 5px; }
+i.direct { background: var(--gold); } i.vpn { background: repeating-linear-gradient(135deg, var(--gold) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1.5px var(--gold); }
+#usageChart { margin-top: 18px; } #usageMost { padding-bottom: 3px; border-bottom: 1px solid var(--line); color: var(--soft); font-size: .82rem; }
+#usageBars { display: flex; align-items: stretch; gap: 2px; height: 170px; border-bottom: 1px solid var(--line); border-radius: 4px; touch-action: pan-y; cursor: pointer; }
+#usageBars li { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 2px; padding: 0; border: 0; border-radius: 6px 6px 0 0; } #usageBars:has(small) { border-bottom: 0; } #usageBars small { flex: none; width: 100%; border-top: 1px solid var(--line); color: var(--soft); font-size: .82rem; line-height: 1.5; text-align: center; }
+#usageBars .on { background: var(--well); } #usageBars .on small { color: var(--cream); font-weight: 800; }
+#usageBars .pair { flex: 1; width: 100%; max-width: 30px; min-height: 0; display: flex; flex-direction: column-reverse; gap: 2px; padding: 0 1px; } #usageBars .pair i { flex: none; min-height: 1px; } #usageBars .pair i:last-child { border-radius: 4px 4px 0 0; }
+#usageEnds { display: flex; justify-content: space-between; gap: 12px; color: var(--soft); font-size: .82rem; } #usageBar { min-height: 1.6em; margin-top: 6px; font-weight: 800; }
+.use { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; } .use:first-child { border: 0; padding-top: 4px; } .use .logo { width: 52px; height: 46px; } .use .much { font-size: 1.02rem; white-space: nowrap; } .use .words small { color: var(--soft); opacity: 1; }
+.use .pair { grid-column: 1 / -1; display: flex; gap: 2px; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; } .use .pair i { flex: none; min-width: 2px; } .use .pair i:last-child { border-start-end-radius: 4px; border-end-end-radius: 4px; }

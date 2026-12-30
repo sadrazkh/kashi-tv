@@ -438,6 +438,17 @@ Object.assign(EN, {
   'Add را بزن، همین حالا یک بار از آیکونش بازش کن، و از این به بعد هم از همان‌جا': 'Tap Add, open it once from its icon right now, and from then on always from there',
   'نصب که شد، در یوتیوب «هم‌رسانی» (Share) را بزن و «تلویزیون» را انتخاب کن تا همان ویدیو روی تلویزیون پخش شود.': 'Once it’s installed, tap Share in YouTube and choose this app to play the video on the TV.',
   'نصب روی گوشی': 'Install on the phone',
+  // how much internet it has used
+  'مصرف اینترنت': 'Internet use',
+  'مصرف کدام روزها': 'Which days',
+  '۷ روز': '7 days',
+  '۳۰ روز': '30 days',
+  'با فیلترشکن': 'With VPN',
+  'مصرف روز به روز': 'Use day by day',
+  'چه چیزی مصرف کرده': 'What used it',
+  'عددها تقریبی‌اند و شرکت اینترنت شاید کمی کمتر یا بیشتر حساب کند.': 'The numbers are about right; your internet provider may count a little less or more.',
+  'هر چه می‌آید به حساب برنامه‌ای می‌رود که همان وقت روی تلویزیون است. فیلم و عکسی که گوشی‌ها در خانه به باکس می‌فرستند اینترنت نیست و شمرده نمی‌شود.': 'What comes in is counted for the app that is on the TV at that time. Films and photos that phones at home send to the box don’t use the internet and aren’t counted.',
+  'فقط نام برنامه و حجمش می‌ماند، نه اینکه چه تماشا شده.': 'Only the app and the amount are kept, not what was watched.',
   'جهت‌ها روی تلویزیون': 'Arrows on the TV',
   'تصویر و نوشتن': 'Picture & typing',
   'جهت‌ها': 'Arrows'

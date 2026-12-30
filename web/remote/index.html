@@ -313,6 +313,7 @@
       <button data-page="carePage" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500C6.500 16.500 3 13.200 3 9.200A4.700 4.700 0 0 1 12 7.300 4.700 4.700 0 0 1 21 9.200c0 4-3.500 7.300-9 11.300z"/></svg><span><b>مراقبت</b><small id="careLine"></small></span></button>
       <button data-page="accessPage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.500"/><path d="M11.500 12 20 3.500M16 7.500l3 3"/></svg><span><b>دسترسی‌ها</b><small id="accessNow"></small></span></button>
       <button data-page="netPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.500h.01M8.500 15.800a5 5 0 0 1 7 0M5.200 12.200a9.700 9.700 0 0 1 13.600 0M2 8.700a14.300 14.300 0 0 1 20 0"/></svg><span><b>وای‌فای و ساعت</b><small><span id="wifiNow"></span><span id="clockNow"></span></small></span></button>
+      <button data-page="usagePage" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-7h4v7zM10 20V4h4v16zM16 20v-11h4v11z"/></svg><span><b>مصرف اینترنت</b><small id="usageNow"></small></span></button>
       <button data-page="appsPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.500 14v7M14 17.500h7"/></svg><span><b>برنامه‌ها و نصب</b><small>کاشی‌های تلویزیون و برنامه‌ی تازه</small></span></button>
       <button data-page="themePage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.300-2.500-1-1.500 0-3 1.700-3h2.500A3.500 3.500 0 0 0 21 12c0-5-4-9-9-9z"/><path d="M7.500 12h.1M9.500 7.800h.1M14.500 7.800h.1"/></svg><span><b>ظاهر</b><small id="themeName"></small></span></button>
       <button data-page="tonguePage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c6 6 6 12 0 18M12 3c-6 6-6 12 0 18"/></svg><span><b><bdi lang="fa">زبان</bdi> <bdi lang="en">Language</bdi></b><small id="tongueNow"></small></span></button>
@@ -381,6 +382,41 @@
         <button>باز کن</button>
       </form>
     </section>
+  </main>
+
+  <main id="usagePage" class="screen page" hidden>
+    <p id="usageSaid" role="status"></p>
+    <div id="usageAll" hidden>
+      <section>
+        <div id="usageSpan" class="pick" role="radiogroup" aria-label="مصرف کدام روزها">
+          <label><input type="radio" name="span" value="1"><span data-en="Today">امروز</span></label>
+          <label><input type="radio" name="span" value="7"><span>۷ روز</span></label>
+          <label><input type="radio" name="span" value="30"><span>۳۰ روز</span></label>
+          <label id="usageYear"><input type="radio" name="span" value="365"><span>یک سال</span></label>
+        </div>
+        <p id="usageSum"></p>
+        <p id="usageSince"></p>
+        <ul id="usageWays">
+          <li><i class="direct"></i><span>بدون فیلترشکن</span><b id="usageDirect"></b></li>
+          <li><i class="vpn"></i><span>با فیلترشکن</span><b id="usageVpn"></b></li>
+        </ul>
+        <div id="usageChart">
+          <p id="usageMost" aria-hidden="true"></p>
+          <ul id="usageBars" tabindex="0" aria-label="مصرف روز به روز"></ul>
+          <p id="usageEnds" aria-hidden="true"><span id="usageFrom"></span><span id="usageTo"></span></p>
+          <p id="usageBar" aria-live="polite"></p>
+        </div>
+      </section>
+      <section>
+        <h2>چه چیزی مصرف کرده</h2>
+        <ul id="usageList"></ul>
+      </section>
+      <section>
+        <p class="hint">عددها تقریبی‌اند و شرکت اینترنت شاید کمی کمتر یا بیشتر حساب کند.</p>
+        <p class="hint">هر چه می‌آید به حساب برنامه‌ای می‌رود که همان وقت روی تلویزیون است. فیلم و عکسی که گوشی‌ها در خانه به باکس می‌فرستند اینترنت نیست و شمرده نمی‌شود.</p>
+        <p class="hint">فقط نام برنامه و حجمش می‌ماند، نه اینکه چه تماشا شده.</p>
+      </section>
+    </div>
   </main>
 
   <main id="dailyPage" class="screen page" hidden>
@@ -898,5 +934,6 @@
 <script src="voice.js"></script>
 <script src="calls.js"></script>
 <script src="daily.js"></script>
+<script src="usage.js"></script>
 </body>
 </html>

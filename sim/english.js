@@ -9,6 +9,7 @@ const SAYS = ['error', 'said', 'install', 'why'];
 const SAID = {
   'درخواست خوانا نبود': 'The request could not be read',
   'پیدا نشد': 'Not found',
+  'این باکس نمی‌گوید چقدر اینترنت مصرف کرده': 'This box doesn’t tell how much internet it has used',
   // ---- films and files
   'سایت دیگر جواب نمی‌دهد': 'The site no longer answers',
   'این فیلم دیگر نیست': 'This film is gone',
