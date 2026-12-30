@@ -10,7 +10,7 @@ const tv = () => fetch(BOX + '/sim/tv').then((r) => r.json()), set = (o) => fetc
 /** What the box said is kept: a name in there is somebody's own. */
 const HEARD = `window.fromBox = ''; window.toldMe = []; window.confirm = (t) => { toldMe.push(t); return false; };
   document.addEventListener('DOMContentLoaded', () => { const go = way.request.bind(way), show = toast;
-    way.request = async (p, o) => { const r = await go(p, o); if ((r.headers.get('Content-Type') || '').includes('json')) fromBox += await r.clone().text(); return r; };
+    way.request = async (p, o) => { const r = await go(p, o); if ((r.headers.get('Content-Type') || '').includes('json')) { const said = await r.clone().text(); fromBox += said; } return r; };          // two may answer at once
     toast = (t) => { toldMe.push(t); show(t); }; });`;
 /** The Persian that somebody can see or hear on the page; the letters in a channel's picture are its own name's, and the page of the languages is called so in both. */
 const PERSIAN = `(() => {

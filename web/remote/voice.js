@@ -146,7 +146,7 @@ function drawTape() {
   $('tapeSaid').hidden = !t.said; sayIn($('tapeSaid'), t.said);
   $('tapeView').hidden = sound || step === 'no'; $('tapeEye').hidden = !!d; $('tapeEye').classList.toggle('mirror', t.facing === 'user');
   if (d) showTape(d); else hideShown();
-  $('tapeTime').hidden = is('no'); if (!is('on', 'ends')) d ? drawPlace() : sayIn($('tapeTime'), timeIn(0));
+  $('tapeTime').hidden = is('no'); if (!is('on', 'ends')) d ? drawTapeTime() : sayIn($('tapeTime'), timeIn(0));
   const long = about(LONGEST[t.kind] * 1000);
   sayIn($('tapeHint'), step === 'no' ? '' : step === 'wait' ? tr`اگر گوشی اجازه خواست، قبول کن.` : step === 'on' ? tr`دارد ضبط می‌شود. آخرش دکمه را بزن.` : step === 'ends' ? tr`چند لحظه صبر کن…`
     : d ? [t.note, shown?.deaf ? tr`این گوشی نمی‌تواند پخشش کند، ولی می‌شود فرستاد.` : sound ? tr`یک بار گوشش کن، بعد بفرست.` : tr`یک بار ببینش، بعد بفرست.`].filter(Boolean).join(' ') : tr`دکمه را بزن و حرف بزن. تا ${long} می‌شود.`);
@@ -196,8 +196,8 @@ function showTape(d) {
   hideShown();
   const url = URL.createObjectURL(d.blob), p = el(d.kind === 'sound' ? 'audio' : 'video', { src: url + (d.from ? '#t=0.1' : ''), preload: 'auto', playsInline: true, onclick: playTape }), mine = shown = { d, p, url, deaf: false };
   if (d.poster) p.poster = d.poster;
-  p.onplay = p.onpause = p.onended = () => { drawPlay(); drawPlace(); }; p.ontimeupdate = drawPlace;
-  p.onloadedmetadata = () => { if (d.from && Number.isFinite(p.duration)) d.seconds = Math.round(p.duration); d.known = true; if (shown === mine) drawPlace(); };
+  p.onplay = p.onpause = p.onended = () => { drawPlay(); drawTapeTime(); }; p.ontimeupdate = drawTapeTime;
+  p.onloadedmetadata = () => { if (d.from && Number.isFinite(p.duration)) d.seconds = Math.round(p.duration); d.known = true; if (shown === mine) drawTapeTime(); };
   p.onerror = () => { d.known = true; if (shown === mine) { mine.deaf = true; drawTape(); } };
   (d.kind === 'sound' ? $('tape') : $('tapeView')).append(p);
 }
@@ -209,7 +209,7 @@ function drawPlay() {
   $('tapePlay').dataset.is = is; $('tapePlay').replaceChildren(drawing(plays ? 'pause' : 'play'), el('span', { textContent: plays ? tr`نگه‌دار` : shown.d.kind === 'sound' ? tr`گوش کن` : tr`ببین` }));
 }
 /** How long it is, and while it plays where in it. What Chrome records does not say its own length. */
-function drawPlace() {
+function drawTapeTime() {
   if (!shown || tape?.step !== 'done') return;
   const { p, d } = shown, long = d.seconds ? timeIn(d.seconds * 1000) : ''; sayIn($('tapeTime'), p.paused || p.ended || p.currentTime < .2 ? long : [timeIn(p.currentTime * 1000), long].filter(Boolean).join(' / '));
 }
@@ -255,10 +255,10 @@ const carriers = new Set();
 async function carryAll(key) {
   if (carriers.has(key)) return;
   carriers.add(key); stayOn();
-  for (;;) { const p = parcels.filter((x) => x.token === key && !x.said).pop(); if (!p) break; await carry(p); }
+  for (;;) { const p = parcels.filter((x) => x.token === key && !x.said).pop(); if (!p) break; await deliver(p); }
   carriers.delete(key); stayOn();
 }
-async function carry(p) {
+async function deliver(p) {
   const how = { key: p.token, signal: p.stop.signal, tell: (n) => { p.got = n; drawVoice(); }, lost: (on) => { p.lost = on; drawVoice(); } };
   try {
     for (let anew = false; ; anew = true) try {
@@ -363,7 +363,7 @@ async function throwAway(x) {
   if ((x.key || ['waiting', 'there'].includes(x.state)) && !confirm(tr`این هنوز دیده نشده. اگر پاکش کنی، روی تلویزیون هم نشان داده نمی‌شود. پاک شود؟`)) return;
   if (x.key) {
     const goes = !x.said; parcels = parcels.filter((p) => p !== x); x.stop.abort();
-    if (!goes && x.id) ask('voice/remove', { id: x.id }, 20).catch(() => {});      // one that is on its way says it itself, in carry()
+    if (!goes && x.id) ask('voice/remove', { id: x.id }, 20).catch(() => {});      // one that is on its way says it itself, in deliver()
     drawVoice(); stayOn(); toast(tr`پاک شد`);
   } else if (await tell('voice/remove', { id: x.id }, tr`پاک شد`, 20)) { if (mail) mail.messages = mail.messages.filter((m) => m.id !== x.id); drawVoice(); askMail(); }
   if (!$('voices').contains(document.activeElement) && document.activeElement === document.body) $('voiceName').focus({ preventScroll: true });
