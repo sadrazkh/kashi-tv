@@ -59,7 +59,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("keys", RemoteKeys.live != null)
             .put("realKeys", RemoteKeys.REAL_KEYS || parts.shell.up)
             .put("version", BuildConfig.VERSION_NAME)
-            .put("parts", JSONObject().put("vpn", BuildConfig.VPN_VERSION).put("live", BuildConfig.LIVE_VERSION))
+            .put("parts", JSONObject().put("vpn", BuildConfig.VPN_VERSION).put("live", BuildConfig.LIVE_VERSION).apply { if (FilmApp.BUILT) put("film", BuildConfig.FILM_VERSION) })
+            .apply { parts.filmApp.json()?.let { put("vod", it) } }
             .put("autoUpdate", parts.autoUpdate)
             .put("update", JSONObject().put("latest", parts.news.latest).put("ask", parts.news.ask.value.isNotEmpty()).put("own", installer.own.value.name.lowercase())
                 .put("brings", JSONArray(whatsNew.lines.value.map { "$it" })))
@@ -204,9 +205,9 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
             .flatMap { c -> pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(c), 0) }
             .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            // the live TV is a part of Kashi; one that was put on by itself before that is not listed beside it
-            .filter { it.first != ctx.packageName && it.first != LiveWay.PKG }
-            .plus(LiveWay.PKG to Tile.liveTile.label)
+            // the live TV is a part of Kashi, and so is Kashi Film once it has its address; one that was put on by itself is not listed beside it
+            .filter { it.first != ctx.packageName && it.first != LiveWay.PKG && !(it.first == FilmApp.PKG && parts.filmApp.given) }
+            .plus(LiveWay.PKG to Tile.liveTile.label).let { if (parts.filmApp.given) it.plus(FilmApp.PKG to Tile.filmAppTile.label) else it }
             .distinctBy { it.first }.sortedWith(compareBy(Collator.getInstance(Locale("fa"))) { it.second })
 
     override fun apps(): JSONArray {
@@ -217,7 +218,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     fun iconBitmap(pkg: String): Bitmap? = runCatching {
-        (if (pkg == LiveWay.PKG) ctx.getDrawable(ir.kashi.live.R.drawable.icon)!! else pm.getApplicationIcon(pkg)).toBitmap(192, 192)
+        (if (pkg == LiveWay.PKG) ctx.getDrawable(ir.kashi.live.R.drawable.icon)!! else if (pkg == FilmApp.PKG && parts.filmApp.given) ctx.getDrawable(parts.filmApp.icon)!! else pm.getApplicationIcon(pkg)).toBitmap(192, 192)
     }.getOrNull()
 
     override fun icon(pkg: String): ByteArray? = iconBitmap(pkg)?.let { b ->
@@ -226,6 +227,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override fun openApp(pkg: String): String? {
         if (pkg == LiveWay.PKG) return start(Intent(ctx, ir.kashi.live.MainActivity::class.java))?.toString()
+        if (pkg == FilmApp.PKG && parts.filmApp.given) return start(parts.filmApp.intent)?.toString()
         val i = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg) ?: return tx("این برنامه روی تلویزیون نصب نیست", "This app is not on the TV")
         return start(i)?.toString()
     }
@@ -692,6 +694,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
 
     override val films: Shelf get() = parts.cinema
     override val live = LiveTv(ctx) { openApp(LiveWay.PKG) }
+    override fun vodAt(url: String): String? = parts.filmApp.at(url).also { if (it == null) parts.sawFilmApp() }
     override val youtube = Tube(ctx, ::openLink)
     override val servers = VpnServers(ctx, parts)
     override val cabinet by lazy { FileCabinet(ctx, parts) }

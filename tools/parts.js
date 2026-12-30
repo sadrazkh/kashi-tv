@@ -75,7 +75,7 @@ function main() {
   const all = parts();
   for (const p of all) p.tags = tagsOf(p.url);
   const silent = all.filter(p => !p.tags);
-  for (const p of silent) say(STRICT || TAKE ? 'error' : 'warning', `${p.dir}: ${p.url} did not answer, so nobody knows whether something newer is out. Try again.`);
+  for (const p of silent) say(STRICT || TAKE ? 'error' : 'warning', `${p.dir}: ${p.url} did not answer, so nobody knows whether something newer is out. ${/kashi-vod/.test(p.url) ? 'It is a closed repository: the build needs its key FILM_KEY (docs/parts.md).' : 'Try again.'}`);
   if (TAKE && silent.length) return;                      // all of them or none
 
   const late = [];

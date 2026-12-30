@@ -199,8 +199,9 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
     }
 
     override fun close(pkg: String): String? {
-        // the live TV is a part of Kashi with a process of its own
-        if (pkg == LiveWay.PKG) {
+        // these two are parts of Kashi, each with a process of its own
+        if (pkg == FilmApp.PKG && parts.filmApp.given) parts.filmApp.end()
+        else if (pkg == LiveWay.PKG) {
             for (p in ctx.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty()) if (p.uid == Process.myUid() && p.pid != Process.myPid() && p.processName.endsWith(":live")) Process.killProcess(p.pid)
         } else {
             if (pkg == ctx.packageName || pkg in parts.box.launchers()) return tx("این یکی را نمی‌شود بست", "This one can’t be closed")

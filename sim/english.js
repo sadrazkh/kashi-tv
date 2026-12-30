@@ -10,6 +10,11 @@ const SAID = {
   'درخواست خوانا نبود': 'The request could not be read',
   'پیدا نشد': 'Not found',
   'این باکس نمی‌گوید چقدر اینترنت مصرف کرده': 'This box doesn’t tell how much internet it has used',
+  // ---- Kashi Film
+  'این کاشی بدون کاشی فیلم ساخته شده': 'This Kashi was made without Kashi Film',
+  'نشانی باید مثل https://film.example.com باشد': 'The address has to look like https://film.example.com',
+  'پشت این نشانی کاشی فیلم نیست': 'There is no Kashi Film at this address',
+  'تلویزیون به این نشانی نرسید. نشانی و اینترنت باکس را نگاه کن.': 'The TV could not reach this address. Check the address and the box’s internet.',
   // ---- films and files
   'سایت دیگر جواب نمی‌دهد': 'The site no longer answers',
   'این فیلم دیگر نیست': 'This film is gone',

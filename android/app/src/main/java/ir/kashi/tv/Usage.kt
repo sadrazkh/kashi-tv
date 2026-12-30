@@ -79,7 +79,7 @@ class Usage(private val dir: File, private val boot: String, private val built: 
 
     /**
      * Asked every few seconds. [real]: what has passed each of the box's own lines since its start, both ways. [tun]: what the other apps sent by the
-     * VPN and got back; null: it is not up. [door]: the live TV goes by the VPN too. [who]: what is on, asked for only where there is something to give to it.
+     * VPN and got back; null: it is not up. [door]: the live TV, or Kashi Film where that is on, goes by the VPN too. [who]: what is on, asked for only where there is something to give to it.
      */
     fun look(real: Map<String, Long>, tun: Long?, door: Boolean, who: () -> String) {
         if (count(real, tun, door, who)) keep()
@@ -102,8 +102,8 @@ class Usage(private val dir: File, private val boot: String, private val built: 
         // more came out of the VPN than went in: it was holding that at the last look
         if (tun == null || heldOn != today()) held.clear() else givenOn(whole(inside) - left)
         when (val on = if (left < LITTLE || slept) REST else who()) {
-            // the live TV goes by the VPN's own door, and not with the other apps
-            LIVE -> { add(REST, by, true); add(LIVE, past, door) }
+            // these two go by the VPN's own door, and not with the other apps
+            LIVE, FilmApp.PKG -> { add(REST, by, true); add(on, past, door) }
             // a film from an address goes straight, past the VPN, as nearly all of Kashi's own
             FILMS, REST -> { add(REST, by, true); add(on, past, false); if (tun != null) hold(on, REST, past) }
             // where most of it did not go by the VPN, this app was told to go past it

@@ -526,7 +526,7 @@ $('apk').onchange = async () => {
 /** A version as its tag has it, in the middle of a sentence. */
 const tag = (v) => '\u2066' + v + '\u2069';
 const relayIs = () => (state.away.version ? tag(state.away.version) : tr`نمی‌گوید، پس قدیمی است`);
-const versions = () => [[tr`کاشی`, state.version], ['VPN', state.parts?.vpn], [tr`کاشی لایو`, state.parts?.live], [tr`برنامه‌ی گوشی`, MINE], [tr`رله`, state.away.version]].filter(([, v]) => v);
+const versions = () => [[tr`کاشی`, state.version], ['VPN', state.parts?.vpn], [tr`کاشی لایو`, state.parts?.live], [tr`کاشی فیلم`, state.parts?.film], [tr`برنامه‌ی گوشی`, MINE], [tr`رله`, state.away.version]].filter(([, v]) => v);
 function drawNews() {
   const u = state.update, going = u?.own === 'going', said = u && u.own !== 'no' ? state.install : '';
   $('newer').hidden = !u || !(u.ask || going); $('newerKeys').hidden = going;
@@ -944,7 +944,7 @@ const LEAVES = { keys: () => writing(false), netPage: () => leaveWifi() };
 const OVER = { full: (on) => grow(on) }, lies = new Set();
 /** Besides a film on its way, what a page would lose if it were loaded anew: each says whether it has such a thing. */
 const UNSAVED = [], unsaved = () => onItsWay() || UNSAVED.some((f) => f());
-const may = (p) => (p === 'films' ? hasFilms() : p === 'archive' ? mayArchive() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'carePage' ? hasCare() : p === 'dailyPage' ? settings() && hasDaily() : p === 'usagePage' ? settings() && hasUsage() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
+const may = (p) => (p === 'films' ? hasFilms() : p === 'archive' ? mayArchive() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'carePage' ? hasCare() : p === 'dailyPage' ? settings() && hasDaily() : p === 'usagePage' ? settings() && hasUsage() : p === 'vodPage' ? settings() && hasVod() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
 const rowOf = (page) => document.querySelector(`#more [data-page="${page}"]`);
 
 /**
@@ -1021,7 +1021,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare(); otherVoice(); otherCalls(); otherDaily(); otherUsage(); otherArchive();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare(); otherVoice(); otherCalls(); otherDaily(); otherUsage(); otherArchive(); otherVod();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
@@ -1042,7 +1042,7 @@ async function refresh() {
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTongue(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
-    sawTube(); sawFiles(); sawBackup(sent); sawCare(); sawVoice(); sawCall(); sawDaily(); sawUsage(); sawArchive();
+    sawTube(); sawFiles(); sawBackup(sent); sawCare(); sawVoice(); sawCall(); sawDaily(); sawUsage(); sawArchive(); sawVod();
     // who sent one waits for its «دیدم»
     if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();

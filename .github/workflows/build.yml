@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 jobs:
-  # The VPN and kashi-live, built in as they stand in this commit (docs/parts.md). Something newer: a word on a branch,
+  # The VPN, kashi-live and Kashi Film, built in as they stand in this commit (docs/parts.md). Something newer: a word on a branch,
   # and the end of a tag, before anything slow has begun. They are never moved here: what goes out is what was tested.
   parts:
     runs-on: ubuntu-latest
@@ -33,7 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - name: The key to Kashi Film
+        run: bash tools/film-key.sh
+        env: { FILM_KEY: '${{ secrets.FILM_KEY }}' }
       - run: node tools/parts.js ${{ github.ref_type == 'tag' && '--strict' || '' }}
+      - run: bash tools/film-key.sh gone
       - name: What is new in it, in a few words
         run: node tests/whatsnew.js ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       # The tag of a commit that a branch's whole run found good is not driven through the emulators once more, nor is main when it is
@@ -56,9 +60,15 @@ jobs:
       signed: ${{ steps.key.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
-          persist-credentials: false
+        with: { persist-credentials: false }
+      # Kashi Film's repository is closed: where its key is not there, a branch is built without it (docs/parts.md)
+      - name: Fetch the parts
+        env: { FILM_KEY: '${{ secrets.FILM_KEY }}' }
+        run: |
+          git submodule update --init --depth 1 vpn live
+          bash tools/film-key.sh
+          if [ -n "$FILM_KEY" ]; then git submodule update --init --depth 1 film; fi
+          bash tools/film-key.sh gone
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - name: No name twice in the parts

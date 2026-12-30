@@ -1,9 +1,9 @@
 'use strict';
 // node tests/names.js   (with the submodules there)
-// The VPN, the live TV and Kashi are made into one APK, where a picture, a style or a word of the same name is there
+// The VPN, the live TV, Kashi Film (where its closed repository is there) and Kashi are made into one APK, where a picture, a style or a word of the same name is there
 // once: Android's build takes one of them without a word, and the other's screens would show it. A newer part may bring such a name.
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const root = path.join(__dirname, '..'), parts = { vpn: 'vpn/android/app/src/main', live: 'live/app/src/main', kashi: 'android/app/src/main' };
+const root = path.join(__dirname, '..'), parts = { vpn: 'vpn/android/app/src/main', live: 'live/app/src/main', ...(fs.existsSync(path.join(__dirname, '../film/android')) && { film: 'film/android/app/src/main' }), kashi: 'android/app/src/main' };
 /** Kashi's own is the one meant: neither part's manifest is used, and the live TV does not say it in its code. */
 const FINE = new Set(['string/app_name']);
 

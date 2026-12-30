@@ -43,16 +43,18 @@ data class Tile(val kind: String, val label: String, val target: String, val col
         private val PHOTOS_NAME = Words("عکس‌ها", "Photos")
         private val CALL_NAME = Words("به من زنگ بزن", "Call me")
         private val LIVE_NAME = Words("کاشی لایو", "Kashi Live")
+        private val FILM_NAME = Words("کاشی فیلم", "Kashi Film")
         private fun named(kind: String, target: String): Words? = when {
             kind == FILMS -> if (target == Archive.PLACE) ARCHIVE_NAME else FILMS_NAME
             kind == PHOTOS -> PHOTOS_NAME
             kind == CALL -> CALL_NAME
             kind == APP && target == LiveWay.PKG -> LIVE_NAME
+            kind == APP && target == FilmApp.PKG -> FILM_NAME
             else -> null
         }
 
-        /** An app as the TV and the phones list it; the live TV, a part of Kashi, by the name it has in their language. */
-        fun appName(pkg: String, label: String): String = if (pkg == LiveWay.PKG) LIVE_NAME.toString() else label
+        /** An app as the TV and the phones list it; a part of Kashi by the name it has in their language. */
+        fun appName(pkg: String, label: String): String = named(APP, pkg)?.toString() ?: label
 
         fun listJson(tiles: List<Tile>): JSONArray = JSONArray(tiles.map { it.toJson() })
 
@@ -72,6 +74,7 @@ data class Tile(val kind: String, val label: String, val target: String, val col
 
         val filmsTile = Tile(FILMS, FILMS_NAME.fa, FILMS, 1)
         val liveTile = Tile(APP, LIVE_NAME.fa, LiveWay.PKG, 2)
+        val filmAppTile = Tile(APP, FILM_NAME.fa, FilmApp.PKG, 3)
 
         /** Without those whose app was taken off the box. [apps]: null while they are not known yet. */
         fun there(tiles: List<Tile>, apps: List<Pair<String, String>>?): List<Tile> =

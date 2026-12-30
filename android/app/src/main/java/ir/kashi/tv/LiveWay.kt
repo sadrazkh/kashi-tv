@@ -21,10 +21,10 @@ import java.net.URLStreamHandlerFactory
 /**
  * The live TV's way through the VPN. Android keeps all of Kashi's own traffic outside the tunnel, and the live
  * TV is a part of Kashi: without this a channel that is filtered would stay shut with the VPN on. So it goes in by
- * the VPN's own local door, whose password is another one with each connection.
+ * the VPN's own local door, whose password is another one with each connection. Kashi Film goes the same way.
  *
- * The VPN is in Kashi's process and the live TV in its own, so what the door is stands in a small file only Kashi
- * can read; no file: the VPN is off, or this app is to go around it. While the VPN comes up, or puts itself
+ * The VPN is in Kashi's process and each of the two in its own, so what the door is stands in a small file only Kashi
+ * can read, one for each; no file: the VPN is off, or this app is to go around it. While the VPN comes up, or puts itself
  * right, there is no door for some seconds; a channel opened just then waits for it, and does not go past it.
  */
 object LiveWay {
@@ -41,29 +41,32 @@ object LiveWay {
         }
     }
 
-    private fun file(ctx: Context) = File(ctx.filesDir, "live-way")
+    private val FILES = mapOf(PKG to "live-way", FilmApp.PKG to "film-way")
+    private fun file(ctx: Context, pkg: String) = File(ctx.filesDir, FILES.getValue(pkg))
 
     // ---- in Kashi's process
 
     /** Called when the VPN's state changes and every few seconds: the door may be another one with no such change. */
-    fun tell(ctx: Context) {
-        val now = now(ctx)
-        val f = file(ctx)
+    fun tell(ctx: Context) { for (pkg in FILES.keys) tell(ctx, pkg) }
+
+    private fun tell(ctx: Context, pkg: String) {
+        val now = now(ctx, pkg)
+        val f = file(ctx, pkg)
         if (now == runCatching { f.readText() }.getOrNull()) return
         if (now == null) { f.delete(); return }
-        val next = File(ctx.filesDir, "live-way.new")
+        val next = File(f.path + ".new")
         next.writeText(now)
         next.renameTo(f)
     }
 
-    /** The live TV was last told to go by the VPN. */
-    fun told(ctx: Context): Boolean = file(ctx).exists()
+    /** This part, by default the live TV, was last told to go by the VPN. */
+    fun told(ctx: Context, pkg: String = PKG): Boolean = file(ctx, pkg).exists()
 
-    private fun now(ctx: Context): String? {
+    fun now(ctx: Context, pkg: String): String? {
         val state = VpnState.state.value
         if (state == ConnState.DISCONNECTED) return null
         val s = Kashi.onMain { Store.get(ctx).settings }
-        return if (Bypass.has(s.perAppMode, s.perApps, PKG)) null else own(ctx)
+        return if (Bypass.has(s.perAppMode, s.perApps, pkg)) null else own(ctx)
     }
 
     /** The same for what this process asks for itself; it is no app one would send around the VPN. */
@@ -91,17 +94,14 @@ object LiveWay {
         return Door(port, a.userName, String(a.password))
     }
 
-    // ---- in the live TV's
+    // ---- in the live TV's, and the film app's
 
     /** Once in the process, before anything of it asks for an address. */
-    fun take(ctx: Context) {
-        val f = file(ctx)
+    fun take(ctx: Context, pkg: String) {
+        val f = file(ctx, pkg)
         fun line() = runCatching { f.readText() }.getOrNull()
         Authenticator.setDefault(Answer { Door.of(line()) })
         URL.setURLStreamHandlerFactory(Through(Ways(::line)))
-        // before it records, kashi-live looks a name up to keep off the home's own addresses: behind the VPN the far end does
-        // that. What it opens is https alone, so nothing at home could answer to another's name anyway.
-        ir.kashi.live.Names.elsewhere = { line() != null }
     }
 
     /** Through the VPN alone while it is on, as every other app of the box: past it only where this app was told to go. */
