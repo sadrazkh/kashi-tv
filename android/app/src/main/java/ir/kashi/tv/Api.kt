@@ -102,6 +102,14 @@ interface Shelf {
     fun player(what: String, n: Long): String?
     fun files(place: String, path: String): JSONObject
     fun removeFile(place: String, path: String): String?
+    /** The user's own archive, from its item [from] on. */
+    fun archive(from: Int, q: String, group: String): JSONObject
+    /** One of it; null: it is not there any more. */
+    fun archived(id: String): JSONObject?
+    fun poster(id: String): ByteArray?
+    /** Up to 25 seconds, as the one after it. An empty address takes the archive away. */
+    fun archiveAt(url: String): JSONObject
+    fun archiveAgain(): JSONObject
 }
 
 /** The live TV, on a page of its own on the phones (docs/api.md). "error" in an answer, or a String: what is in the way. */
@@ -432,6 +440,14 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 if (url.isNotEmpty() && !Links.allowed(url)) error(400, tx("این نشانی درست نیست", "This address is not right"))
                 else unless(box.films.play(o.optString("id"), o.optString("place"), o.optString("path"), url, o.optBoolean("start")))
             }
+            "GET /api/archive" -> json(box.films.archive(query["from"]?.toIntOrNull() ?: 0, (query["q"] ?: "").trim().take(100), (query["group"] ?: "").take(40)))
+            "GET /api/archive/item" -> box.films.archived(query["id"] ?: "")?.let(::json) ?: error(404, tx("این دیگر در آرشیو نیست", "This is no longer in the archive"))
+            "GET /api/archive/picture" -> box.films.poster(query["id"] ?: "")?.let { Reply(200, "image/jpeg", it) } ?: error(404, tx("تصویر ندارد", "It has no picture"))
+            "POST /api/archive" -> {
+                val url = o.optString("url").trim()
+                if (o.opt("url") !is String || url.isNotEmpty() && !Links.allowed(url)) error(400, tx("این نشانی درست نیست", "This address is not right")) else unlessError(box.films.archiveAt(url))
+            }
+            "POST /api/archive/look" -> unlessError(box.films.archiveAgain())
             "POST /api/player" -> unless(box.films.player(o.optString("do"), if (o.has("to")) o.optLong("to") else if (o.has("ms")) o.optLong("ms") else o.optLong("n")))
             "GET /api/files" -> unlessError(box.films.files(query["place"] ?: "", query["path"] ?: ""))
             "POST /api/files/remove" -> if (o.optString("path").isBlank()) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.films.removeFile(o.optString("place"), o.optString("path")))

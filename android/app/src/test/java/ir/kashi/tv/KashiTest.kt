@@ -220,6 +220,11 @@ class ApiTest {
             override fun player(what: String, n: Long): String? = null.also { asked += "$what $n" }
             override fun files(place: String, path: String) = JSONObject().put("path", path)
             override fun removeFile(place: String, path: String): String? = null.also { asked += "delete $place $path" }
+            override fun archive(from: Int, q: String, group: String) = JSONObject().put("total", 0).also { asked += "archive $from $q $group" }
+            override fun archived(id: String) = if (id == "a:x") JSONObject().put("id", id) else null
+            override fun poster(id: String) = if (id == "a:x") byteArrayOf(1) else null
+            override fun archiveAt(url: String) = JSONObject().put(if (url.endsWith("no")) "error" else "name", "x").also { asked += "archive at $url" }
+            override fun archiveAgain() = JSONObject().put("name", "x")
         }
         override val live = object : Live {
             override fun groups() = JSONObject().put("groups", JSONArray())
@@ -496,6 +501,20 @@ class ApiTest {
         fun get(path: String, q: Map<String, String>) = api.handle("GET", path, q, me, ByteArray(0))
         assertEquals("image/jpeg", get("/api/films/picture", mapOf("id" to "x")).type); assertEquals(404, get("/api/films/picture", mapOf("id" to "y")).status)
         assertNotNull(Tile.parseList(JSONArray().put(Tile.filmsTile.toJson())))
+    }
+
+    @Test fun archive() {
+        val me = phone("صدرا"); fun get(path: String, q: Map<String, String> = emptyMap()) = api.handle("GET", path, q, me, ByteArray(0))
+        for (p in listOf("/api/archive", "/api/archive/look")) assertEquals(p, 401, post(p, null, "url" to "https://a.ir/a.json"))
+        assertEquals(200, get("/api/archive", mapOf("from" to "60", "q" to " خانه ", "group" to "کودک")).status); assertEquals("archive 60 خانه کودک", asked.last())
+        assertEquals(200, get("/api/archive/item", mapOf("id" to "a:x")).status); assertEquals(404, get("/api/archive/item", mapOf("id" to "a:y")).status); assertEquals(404, get("/api/archive/item").status)
+        assertEquals("image/jpeg", get("/api/archive/picture", mapOf("id" to "a:x")).type); assertEquals(404, get("/api/archive/picture", mapOf("id" to "a:y")).status)
+        val before = asked.size
+        assertEquals(400, post("/api/archive", me)); assertEquals(400, post("/api/archive", me, "url" to 5)); assertEquals(400, post("/api/archive", me, "url" to "file:///data/data/x")); assertEquals(before, asked.size)
+        assertEquals(200, post("/api/archive", me, "url" to " https://a.ir/a.json?key=1 ")); assertEquals("archive at https://a.ir/a.json?key=1", asked.last())
+        assertEquals(409, post("/api/archive", me, "url" to "https://a.ir/no")); assertEquals(200, post("/api/archive", me, "url" to "")); assertEquals(200, post("/api/archive/look", me))
+        val tile = Tile.parseList(JSONArray().put(JSONObject().put("kind", "films").put("label", "My archive").put("target", "archive")))!!.single()
+        assertEquals("آرشیو من", tile.label); assertEquals("آرشیو من", tile.shown); assertEquals("فیلم‌ها", Tile.filmsTile.shown)
     }
 
     @Test fun aStrangerGetsNothing() {

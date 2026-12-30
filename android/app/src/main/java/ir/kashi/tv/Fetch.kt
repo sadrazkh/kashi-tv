@@ -165,13 +165,13 @@ class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
         private fun plain(s: String): String = try { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") } catch (e: IllegalArgumentException) { s }
 
         /** The films a page has links to, each once, as (address, name). */
-        fun links(html: String, base: URL): List<Pair<String, String>> =
+        fun links(html: String, base: URL, most: Int = 80): List<Pair<String, String>> =
             Regex("(?:href|src|data-src|data-url|content)\\s*=\\s*(?:\"([^\"]+)\"|'([^']+)')", RegexOption.IGNORE_CASE).findAll(html)
                 .map { m -> m.groupValues[1].ifEmpty { m.groupValues[2] }.replace("&amp;", "&").trim() }
                 .mapNotNull { a -> try { URL(base, a) } catch (e: Exception) { null } }
                 .filter { it.protocol == "http" || it.protocol == "https" }
                 .map { it.toString().substringBefore('#') to plain(it.path.substringAfterLast('/')) }
                 .filter { (url, name) -> Names.kind(name) == Names.VIDEO && Links.allowed(url) }
-                .distinctBy { it.first }.take(80).toList()
+                .distinctBy { it.first }.take(most).toList()
     }
 }

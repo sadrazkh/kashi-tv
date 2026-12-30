@@ -305,7 +305,7 @@ function drawList() {
 /** A film's own picture, once it is about to be seen; until then, and where there is none, its drawing. */
 function still(path, kind) {
   const s = el('span', { className: 'still' }, drawing(kind));
-  if (path) whenSeen(s, () => picture(path).then((src) => { if (src) s.replaceChildren(el('img', { src, alt: '' })); else pictures.delete(path); }));
+  if (path) whenSeen(s, () => picture(path).then((src) => { if (src) s.firstChild.replaceWith(el('img', { src, alt: '' })); else pictures.delete(path); }));
   return s;
 }
 function filmRow(f) {
@@ -388,6 +388,7 @@ function drawBrowser() {
 $('browseUp').onclick = () => { if (browsed.path) browse(browsed.place, browsed.path.split('/').slice(0, -1).join('/')); else closeBrowser(); };
 
 /* ---------- on the TV's home ---------- */
-const filmsOnHome = () => !!state?.tiles.some((t) => t.kind === 'films');
+/** One's own archive has a tile of the same kind (archive.js). */
+const filmsOnHome = () => !!state?.tiles.some((t) => t.kind === 'films' && t.target !== 'archive');
 function drawFilmsTile() { $('filmsTile').setAttribute('aria-pressed', String(filmsOnHome())); }
 $('filmsTile').onclick = () => putOnHome(FILMS, !filmsOnHome(), 'films');

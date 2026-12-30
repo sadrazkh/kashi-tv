@@ -35,18 +35,31 @@ object Names {
     /** "The.Matrix.1999.1080p.BluRay.x264.mkv" → "The Matrix (1999)"; "Show.S01E02.720p.mkv" → "Show · فصل ۱ قسمت ۲", "Show · Season 1 Episode 2". */
     fun title(name: String): String {
         val whole = stem(name)
-        var s = whole.replace(Regex("^\\W*(www\\.[\\w-]+\\.\\w{2,4}|[\\w-]+\\.(com|net|org|ir))[\\s_)\\]-]+", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("\\[[^\\]]*\\]|\\{[^}]*\\}"), " ")
-        if (' ' !in s.trim()) s = s.replace('.', ' ')
-        s = s.replace('_', ' ').replace(Regex("[()]"), " ").replace(Regex("\\s+"), " ").trim(' ', '-', '.')
-        fun tidy(t: String) = t.trim(' ', '-', '.', '،', ',') // fa
+        var s = bare(whole)
         EPISODE.find(s)?.let { m ->
-            val show = tidy(s.substring(0, m.range.first)).let { t -> YEAR.findAll(t).lastOrNull { it.range.first > 0 }?.let { tidy(t.substring(0, it.range.first)) } ?: t }
+            val show = show(s, m)
             return (if (show.isEmpty()) "" else "$show · ") + tx("فصل ${digits(m.groupValues[1].toInt())} قسمت ${digits(m.groupValues[2].toInt())}", "Season ${digits(m.groupValues[1].toInt())} Episode ${digits(m.groupValues[2].toInt())}")
         }
         ABOUT.find(s)?.let { if (it.range.first > 0) s = s.substring(0, it.range.first) }
         YEAR.findAll(s).lastOrNull { it.range.first > 0 }?.let { y -> s = tidy(s.substring(0, y.range.first)) + " (" + y.value + ")" }
         return tidy(s).ifEmpty { whole }.take(120)
+    }
+
+    /** "Show.S01E02.720p.mkv" → ("Show", 1, 2); null: it is no part of a series. */
+    fun episode(name: String): Triple<String, Int, Int>? {
+        val s = bare(stem(name)); val m = EPISODE.find(s) ?: return null
+        return Triple(show(s, m).take(120), m.groupValues[1].toInt(), m.groupValues[2].toInt())
+    }
+
+    private fun tidy(t: String) = t.trim(' ', '-', '.', '،', ',') // fa
+    /** What stands before the episode, without its year. */
+    private fun show(s: String, m: MatchResult) = tidy(s.substring(0, m.range.first)).let { t -> YEAR.findAll(t).lastOrNull { it.range.first > 0 }?.let { tidy(t.substring(0, it.range.first)) } ?: t }
+    /** With blanks between its words, and without the site it is from. */
+    private fun bare(whole: String): String {
+        var s = whole.replace(Regex("^\\W*(www\\.[\\w-]+\\.\\w{2,4}|[\\w-]+\\.(com|net|org|ir))[\\s_)\\]-]+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\[[^\\]]*\\]|\\{[^}]*\\}"), " ")
+        if (' ' !in s.trim()) s = s.replace('.', ' ')
+        return s.replace('_', ' ').replace(Regex("[()]"), " ").replace(Regex("\\s+"), " ").trim(' ', '-', '.')
     }
 
     /** A name a file can have on any of the box's places, a flash's FAT too; [none], where nothing of it is left. */

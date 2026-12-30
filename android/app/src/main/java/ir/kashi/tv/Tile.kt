@@ -39,11 +39,12 @@ data class Tile(val kind: String, val label: String, val target: String, val col
         const val MAX = 5
 
         private val FILMS_NAME = Words("فیلم‌ها", "Films")
+        private val ARCHIVE_NAME = Words("آرشیو من", "My archive")
         private val PHOTOS_NAME = Words("عکس‌ها", "Photos")
         private val CALL_NAME = Words("به من زنگ بزن", "Call me")
         private val LIVE_NAME = Words("کاشی لایو", "Kashi Live")
         private fun named(kind: String, target: String): Words? = when {
-            kind == FILMS -> FILMS_NAME
+            kind == FILMS -> if (target == Archive.PLACE) ARCHIVE_NAME else FILMS_NAME
             kind == PHOTOS -> PHOTOS_NAME
             kind == CALL -> CALL_NAME
             kind == APP && target == LiveWay.PKG -> LIVE_NAME

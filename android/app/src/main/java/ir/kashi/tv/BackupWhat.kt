@@ -49,7 +49,7 @@ object BackupWhat {
     private val TEXTS = emptyMap<String, Char>()
     private val KINDS = mapOf(
         "kashi" to mapOf("theme|restAfter|letters" to 'i', "vpnWanted|autoUpdate|filmsTile|liveTile|again" to 'b'),
-        "youtube" to TEXTS,
+        "youtube" to TEXTS, "archive" to TEXTS,
         "irnetfree" to mapOf("everConnected|sortByPing|modulesMigrated" to 'b'),
         "appearance" to mapOf("dark|hideIp" to 'b'),
         "library" to mapOf("auto|logos|remember" to 'b', "folder:.*" to 'i'),

@@ -117,6 +117,7 @@ private const val PAGE = 60
 
 /** Kashi's own films, and the files of every place: large pictures, and nothing to know before. */
 @Composable internal fun FilmsScreen(parts: Kashi.Parts, at: Cinema.At) {
+    if (at.place == Archive.PLACE) return ArchiveScreen(parts, at)
     val cinema = parts.cinema
     val places by cinema.places.now.collectAsState()
     val changed by cinema.films.changed.collectAsState()
@@ -153,10 +154,7 @@ private const val PAGE = 60
                 Say(at.path.substringAfterLast('/').ifEmpty { tx("فیلم‌ها و فایل‌ها", "Films and files") }, 30, Modifier.weight(1f), bold = true, lines = 1)
                 places.firstOrNull { it.id == at.place.ifEmpty { Films.BOX } }?.let { Room(it) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlaceTab(tx("فیلم‌های من", "My films"), at.place.isEmpty(), Modifier.focusRequester(tab)) { cinema.screen.value = Cinema.At() }
-                for (p in places) PlaceTab(p.name.toString(), at.place == p.id) { cinema.screen.value = Cinema.At(p.id) }
-            }
+            PlaceTabs(cinema, at.place, tab)
             if (trouble.isNotEmpty()) Say(trouble, 19, bold = true)
             when {
                 !may -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -232,7 +230,18 @@ private fun roomOf(p: Places.Place) = (p.root.usableSpace to p.root.totalSpace).
 @Composable internal fun Track(part: Float, modifier: Modifier, color: Color) =
     Box(modifier.clip(CircleShape).background(color.copy(alpha = .25f))) { Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0f, 1f)).clip(CircleShape).background(color)) }
 
-@Composable private fun PlaceTab(name: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+/** Kashi's own films, the archive where there is one, and each place with files. [first]: its first one. */
+@Composable internal fun PlaceTabs(cinema: Cinema, place: String, first: FocusRequester) {
+    val places by cinema.places.now.collectAsState()
+    val archive by cinema.archive.shown.collectAsState()
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        PlaceTab(tx("فیلم‌های من", "My films"), place.isEmpty(), Modifier.focusRequester(first)) { cinema.screen.value = Cinema.At() }
+        if (archive != null) PlaceTab(tx("آرشیو من", "My archive"), place == Archive.PLACE) { cinema.screen.value = Cinema.At(Archive.PLACE) }
+        for (p in places) PlaceTab(p.name.toString(), place == p.id) { cinema.screen.value = Cinema.At(p.id) }
+    }
+}
+
+@Composable internal fun PlaceTab(name: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val look = LocalLook.current
     var focused by remember { mutableStateOf(false) }
     Box(modifier.always().onFocusChanged { focused = it.isFocused }.clip(CircleShape).background(if (focused) look.selected else look.surface)
@@ -423,14 +432,14 @@ private fun roomOf(p: Places.Place) = (p.root.usableSpace to p.root.totalSpace).
 @Composable private fun After(cinema: Cinema, show: Player.Show, now: Player.Now, trouble: String, act: (() -> String?) -> Unit) {
     val changed by cinema.films.changed.collectAsState()
     val film = remember(changed) { cinema.films.find(show.id) }
-    val next by produceState<File?>(null, now.broken) { value = if (now.broken) null else withContext(Dispatchers.IO) { cinema.next() } }
+    val next by produceState<Cinema.Next?>(null, now.broken) { value = if (now.broken) null else withContext(Dispatchers.IO) { cinema.next() } }
     Column(Modifier.fillMaxSize().background(Color(0xd9000000)).padding(horizontal = 96.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
         Say(if (now.broken) "${now.said ?: ""}" else tx("تمام شد", "The end"), 36, color = Color.White, bold = true, center = true)
         if (trouble.isNotEmpty()) Say(trouble, 20, color = Color(0xffffd28a), center = true)
         if (!now.broken && film?.keep == Films.SEEN) Say(tx("این فیلم تا نیم ساعت دیگر خودش پاک می‌شود.", "This film will be deleted by itself in half an hour."), 22, color = Color.White)
         val n = next
         // both may be the first: which it is, is known a moment later
-        if (n != null) BigButton(tx("بعدی: ${Names.title(n.name).take(40)}", "Next: ${Names.title(n.name).take(40)}"), size = 24) { act { cinema.playFile(n) } }
+        if (n != null) BigButton(tx("بعدی: ${n.title.take(40)}", "Next: ${n.title.take(40)}"), size = 24) { act { n.play() } }
         key(n == null) { BigButton(tx("برگشت", "Back"), first = n == null, size = 24) { cinema.player.close() } }
         if (!now.broken && film?.keep == Films.SEEN) BigButton(tx("نگهش دار", "Keep it"), first = false, size = 24) { cinema.films.stay(film) }
         if (!now.broken) BigButton(tx("دوباره از اول", "Play again"), first = false, size = 24) { cinema.player.pause(false) }

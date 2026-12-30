@@ -681,10 +681,42 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 :is(#tubeDaily, #channelDaily, #programmes .door .small) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; font-weight: 800; } #programmes .door .small { flex: 1; background: var(--line); padding: 0 14px; } #programmes:has(.door) { max-height: 356px; } #programmes li:has(> .small) { gap: 8px; padding: 6px 0; } #programmes li > .small:not(:first-child) { flex: none; width: 48px; min-height: 48px; margin-inline: auto -10px; padding: 0; background: none; color: var(--soft); }
 #app :is(#tubeDaily, #channelDaily, #programmes) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
+/* ---------- one's own archive (archive.js) ---------- */
+#films, #archive { --side: 18px; } #archive h2 { outline: 0; }
+.poster { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; width: 100%; padding: 4px; border-radius: 16px; background: none; color: inherit; text-align: start; } .poster[aria-busy], .part[aria-busy], #archiveDo [aria-busy] { opacity: .6; }
+.cover { aspect-ratio: 2 / 3; border-radius: 14px; } .cover .art { position: absolute; inset: 0; display: grid; place-items: center; } #app .cover .art svg { width: 40px; height: 40px; } .cover .meter { display: block; justify-self: stretch; place-items: normal; background: var(--line); }
+.cover em { inset: 6px auto auto 6px; inset-inline: 6px auto; } .poster .words { gap: 0; } .poster .words b { font-size: .95rem; line-height: 1.45; } .poster small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .8rem; text-align: var(--start); }
+/* the size of a letter says how many stand beside each other: three in a small hand, two where they are large */
+#archiveGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); gap: 12px 6px; margin: 0 -4px; } #archiveGrid li { display: block; padding: 0; border: 0; min-width: 0; } #archiveGrid[aria-busy] { opacity: .6; }
+#archiveGrid li > .poster { padding: 4px; }
+/* what is gone on with */
+.reel { display: flex; gap: 4px; margin: 0 calc(-1 * var(--side)); padding: 5px calc(var(--side) - 4px); overflow-x: auto; scrollbar-width: none; } .reel::-webkit-scrollbar { display: none; } .reel > .poster { flex: none; width: max(6.6rem, 118px); } .reel small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.plays { position: absolute; inset: auto auto 12px; inset-inline-start: 8px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #000b; color: #fff; } #app .plays svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+#archiveAll { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--well); text-align: start; } #archiveAll .words { flex: 1; } #archiveAll::after { content: ""; flex: none; width: 10px; height: 10px; border: solid var(--soft); border-width: 0 0 3px 3px; transform: rotate(45deg); }
+#archiveAdd { justify-self: center; }
+/* all of it */
+#archiveMain, #archiveItem, #archiveSet, #archiveKnown, #archiveForm, #archiveOn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; } #archiveOn { gap: 4px; } #archive .hint:empty, #archive p:empty { display: none; }
+#archiveHead { display: flex; align-items: center; gap: 12px; } #archiveHead .words { flex: 1; gap: 0; } #archiveHead h2 { font-size: 1.25rem; line-height: 1.4; overflow-wrap: anywhere; text-align: var(--start); } #archiveHead .wrong { color: var(--gold); opacity: 1; font-weight: 800; }
+#archiveGear { flex: none; display: grid; place-items: center; width: 52px; height: 52px; padding: 0; border-radius: 16px; background: var(--line); }
+#app :is(#archiveGear, #archiveFind, #archivePlay) svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#archiveFind { display: grid; grid-template-columns: minmax(0, 1fr) 58px; border: 2px solid var(--line); border-radius: 20px; background: var(--well); } #archiveFind:focus-within { outline: 3px solid var(--cream); outline-offset: 2px; } #archiveFind.some { border-color: var(--gold); }
+#archiveFind :is(input, button) { min-height: 54px; border: 0; background: none; outline: 0; } #archiveFind button { display: grid; place-items: center; padding: 0; border-radius: 18px; } #archiveFind button:focus-visible { outline: 3px solid var(--gold); outline-offset: -5px; } #archiveFind:not(.some) .wipe, #archiveFind.some .look { display: none; }
+:is(#archiveAgain, #archiveWide, #archiveRetry, #archiveTile) { min-height: 54px; font-size: 1rem; font-weight: 800; } #archiveMore { min-height: 56px; font-weight: 800; } #archiveMore[aria-busy] { opacity: .6; } :is(#archiveEnd, #archiveOff) { justify-self: center; }
+/* one of it */
+#archiveTop { display: grid; grid-template-columns: minmax(0, min(38%, 32vh)) minmax(0, 1fr); align-items: center; gap: 16px; } #archiveTop h2 { font-size: 1.35rem; line-height: 1.45; overflow-wrap: anywhere; text-align: var(--start); } #archiveTop small { font-size: .92rem; } #archiveFar { color: var(--gold); font-weight: 800; } #archiveTop small#archiveFar { opacity: 1; }
+#archiveDo { display: flex; flex-wrap: wrap; gap: 10px; } #archivePlay { flex: 1 1 12rem; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 68px; padding: 8px 14px; font-size: 1.15rem; line-height: 1.4; } .long #archivePlay { flex-basis: 100%; } #archivePlay svg { flex: none; } #archivePlayWord { min-width: 0; overflow-wrap: anywhere; text-wrap: balance; } #archiveAnew { flex: 1 0 auto; min-height: 68px; border-radius: 14px; font-size: 1rem; font-weight: 800; }
+#archiveAbout { line-height: 1.8; white-space: pre-line; overflow-wrap: anywhere; text-align: var(--start); }
+#archiveParts:empty { display: none; } #archiveParts li { display: block; padding: 4px 0; border: 0; } #archiveParts li > .part { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--well); font-weight: 500; }
+#archiveParts .due, #archiveParts .part[aria-current] { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; } .part .drawing { color: var(--gold); } #app .part .drawing svg { width: 24px; height: 24px; } .part.seen .drawing { color: var(--soft); } .part .words { gap: 0; } .part[aria-current] small { color: var(--gold); opacity: 1; font-weight: 800; } .part .meter { direction: ltr; }
+/* where it is */
+#archiveSet h2 { font-size: 1.25rem; } #archiveHow { line-height: 1.8; } #archiveIs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin: 0; } #archiveIs dt { color: var(--soft); } #archiveIs dd { margin: 0; overflow-wrap: anywhere; font-weight: 800; } #archiveSet .does .small { flex: 1 1 auto; min-height: 54px; }
+#archiveForm label { font-weight: 800; color: inherit; } #archiveUrl:disabled { opacity: .55; }
+@media (max-height: 745px), (max-width: 360px) { #films, #archive { --side: 13px; } #archive { padding-top: 12px; } #archiveMain { gap: 10px; } }
+
 /* ---------- in English ---------- */
 /* what points back or on; what plays, and what points on the TV itself, stays */
 :root[dir=ltr] :is(#topBack, #back, #stripBack, #browseUp, #airPrev, #airNext, #tubePrev, #tubeNext, #vpnPrev, #vpnNext, #sheetPrev, #sheetNext) svg { transform: scaleX(-1); }
-:root[dir=ltr] :is(.rows button, .tile)::after, :root[dir=ltr] #crumbs button + button::before { transform: scaleX(-1) rotate(45deg); }
+:root[dir=ltr] :is(.rows button, .tile, #archiveAll)::after, :root[dir=ltr] #crumbs button + button::before { transform: scaleX(-1) rotate(45deg); }
 :root[dir=ltr] #sheetKeys { direction: ltr; }                 /* the channels' too are read that way there (now.js) */
 :root[dir=ltr] #steps h2 small { display: none; }             /* the English name beside the Persian one */
 :root[dir=ltr] [data-page=tonguePage] b { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: .3em; }

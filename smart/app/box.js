@@ -384,7 +384,7 @@
         d.devices = left; keep(d); return null;
     }
     // what only an Android box has: a phone page that is older, or newer, than this TV may ask for it
-    return /^(tap|photo|photos|vpn|wifi|clock|setup|access|install|update|about|files|films|backup|care|power|youtube)$/.test(r.path.split('/')[2] || '') ? cannot() : error(404, 'پیدا نشد', 'Not found');
+    return /^(tap|photo|photos|vpn|wifi|clock|setup|access|install|update|about|files|films|backup|care|power|youtube|archive)$/.test(r.path.split('/')[2] || '') ? cannot() : error(404, 'پیدا نشد', 'Not found');
   }
 
   function go(l) {

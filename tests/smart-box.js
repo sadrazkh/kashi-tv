@@ -312,7 +312,7 @@ async function together() {
   left = await lacks(['#airRecord', '#airGuide', '#liveGuide', '#liveRecordings']); check('no recording and no guide', left === '', left); await p.shot('phone-smart-live');
   await p.press('#airNext'); check('the next one', await tvPage.sees(`Kashi.watch.now()?.id === 'IRIB3.ir'`));
 
-  await p.js(`go('films')`); left = await lacks(['#filmFromPhone', '#mayNot', '#places .place', '#sendNot']); check('films by their link only', left === '' && await p.js(shown('#filmByLink')), left);
+  await p.js(`go('films')`); left = await lacks(['#filmFromPhone', '#mayNot', '#places .place', '#sendNot', '#archiveHere', '#archiveAdd']); check('films by their link only, and no archive', left === '' && await p.js(shown('#filmByLink')), left);
   await p.press('#filmByLink'); await p.fill({ filmUrl: 'https://f.test/Film.One.mp4' }); left = await lacks(['#newKeep', '#newPlace']); await p.js(`document.getElementById('newFilm').requestSubmit()`);
   check('one is added to the list', left === '' && await p.sees(`document.getElementById('filmList').textContent.includes('Film One')`) && !/کیلوبایت|به‌زودی/.test(await p.js(`document.getElementById('filmList').textContent`)), left); await p.shot('phone-smart-films');
 
