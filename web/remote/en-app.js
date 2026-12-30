@@ -16,7 +16,7 @@
     '{} با فیلترشکن': '{} with VPN',
     'فیلم‌ها': 'Films',
     'بقیه': 'Everything else',
-    'دانلود و پخش از لینک': 'Downloaded or played from a link',
+    'با لینک، و از آرشیو خودت': 'By link, and from your own archive',
     'خود باکس، و کارهای پشت صحنه': 'The box itself, and apps in the background',
     'باکس هنوز نمی‌داند امروز چه روزی است. تا بداند، می‌شمارد و نگه می‌دارد.': 'The box doesn’t know yet what day it is. Until it does, it counts and keeps the numbers.',
     'هنوز چیزی شمرده نشده. چند دقیقه‌ی دیگر نگاه کن.': 'Nothing has been counted yet. Look again in a few minutes.',

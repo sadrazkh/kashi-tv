@@ -54,7 +54,7 @@ function whole(...said) {
   const line = said.filter(Boolean).map((s, i) => (i && ENGLISH ? s.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()) : s)).join(tr`، `);
   return ENGLISH ? line.charAt(0).toUpperCase() + line.slice(1) : line;
 }
-const NAMES = { live: tr`کاشی لایو`, films: tr`فیلم‌ها`, rest: tr`بقیه` }, UNDER = { films: tr`دانلود و پخش از لینک`, rest: tr`خود باکس، و کارهای پشت صحنه` };
+const NAMES = { live: tr`کاشی لایو`, films: tr`فیلم‌ها`, rest: tr`بقیه` }, UNDER = { films: tr`با لینک، و از آرشیو خودت`, rest: tr`خود باکس، و کارهای پشت صحنه` };
 function useRow(x, most, any) {
   const line = whole(UNDER[x.id], wayOf(x, any)), name = NAMES[x.id] || x.name;
   const pic = pictureBox({ live: 'aerial', films: 'video', rest: 'gauge' }[x.id] || 'app', NAMES[x.id] ? '' : 'icon?pkg=' + encodeURIComponent(x.id));
