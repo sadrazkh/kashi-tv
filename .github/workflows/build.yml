@@ -34,6 +34,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: node tools/parts.js ${{ github.ref_type == 'tag' && '--strict' || '' }}
+      - name: What is new in it, in a few words
+        run: node tests/whatsnew.js ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       # The tag of a commit that a branch's whole run found good is not driven through the emulators once more, nor is main when it is
       # brought up to a release. No answer: it is.
       - name: Was this very commit tested already
@@ -185,6 +187,7 @@ jobs:
             certs="$("$signer" verify --print-certs "$apk")"; echo "$certs"
             if [ "$SIGNED" = true ] && grep -q 'CN=Android Debug' <<<"$certs"; then echo "::error::$apk carries a debug key"; exit 1; fi
           done
+          cp whatsnew.json out/
           cd out && sha256sum *.apk | tee SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -383,6 +386,7 @@ jobs:
             exit 0
           fi
           {
+            jq -r --arg v "${TAG#v}" '(.[$v].fa // []) | if length > 0 then "**چی تازه شده؟**", "", (.[] | "- " + .), "" else empty end' out/whatsnew.json
             echo "**کدام فایل؟** بیشتر باکس‌ها \`kashi-tv-arm64-v8a.apk\`. اگر نصب نشد، باکس ۳۲ بیتی است: \`kashi-tv-armeabi-v7a.apk\`."
             echo
             echo "[راهنمای نصب](https://github.com/$GITHUB_REPOSITORY#readme)"

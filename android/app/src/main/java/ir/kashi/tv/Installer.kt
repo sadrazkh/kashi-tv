@@ -93,6 +93,12 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
         return tagIn(to) ?: throw java.io.IOException("$code led to: ${to.take(80)}")
     }
 
+    /** What it brings, as its release says it ([WhatsNew]); null: that one says nothing. */
+    fun notes(tag: String): String? {
+        val c = follow("$RELEASES/download/v$tag/whatsnew.json")
+        try { return if (c.responseCode == 200) c.inputStream.use { from -> val b = ByteArray(1 shl 16); var n = 0; while (n < b.size) { val k = from.read(b, n, b.size - n); if (k < 0) break; n += k }; String(b, 0, n, Charsets.UTF_8) } else null } finally { c.disconnect() }
+    }
+
     private fun apkOf(tag: String) = "$RELEASES/download/v$tag/kashi-tv-${if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"}.apk"
 
     private fun begin(): String? {

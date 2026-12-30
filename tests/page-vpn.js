@@ -67,7 +67,7 @@ let sim, chrome;
   check('another tap meanwhile goes on to that one', await says('«آلمان ۱» وصل شدم', 8) && (await vpn()).chosen === 's1', await text('vpnSaid'));
 
   // ---- the fastest
-  await P.press('#vpnFast'); check('the measuring shows how far it is', await P.sees(`!$('vpnMeter').classList.contains('none') && $('vpnSaid').textContent.includes('اندازه') && $('vpnFast').disabled && parseFloat($('vpnMeter').firstChild.style.width) > 10`)); await P.shot('vpn-finding.png', SHOTS);
+  await P.press('#vpnFast'); check('the measuring shows how far it is', await P.sees(`!$('vpnMeter').classList.contains('none') && $('vpnSaid').textContent.includes('اندازه') && $('vpnFast').disabled && $('vpnMeter').firstChild.style.getPropertyValue('--part') > .1`)); await P.shot('vpn-finding.png', SHOTS);
   check('and then that the best of them are tried', await says('بهترین', 8));
   check('it ends on the quickest', await says('از همه سریع‌تر', 12), await text('vpnSaid'));
   const order = await P.sees(quickest); check('and the list is by how quick they are', order?.length === 9 && order.at(-1) === 1e6, String(order));

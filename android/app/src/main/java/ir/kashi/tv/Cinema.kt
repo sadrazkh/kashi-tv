@@ -24,7 +24,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     val places = Places(ctx, parts.shell)
     val films = Films(prefs.getString("films", null), { prefs.edit().putString("films", it).apply() }, parts.clock::ms, BuildConfig.BUILT_AT,
         bin = { places.find(it)?.let(parts.box.cabinet::binned) == true }) { places.find(it)?.films?.also { d -> d.mkdirs() } }
-    private val fetch = Fetch(films, { bytes, vpn -> parts.usage.sums.took(Usage.FILMS, bytes, vpn) }) {
+    private val fetch = Fetch(films, { bytes, vpn -> parts.usage.sums.took(Usage.FILMS, bytes, vpn) }, { where(it) }, { beside(it) }) {
         if (VpnState.state.value != ConnState.CONNECTED) null
         else Kashi.onMain { Store.get(ctx).settings.socksPort }.takeIf { it > 0 }?.let { Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", it)) }
     }
@@ -34,7 +34,9 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
         private val own by lazy { ctx.getSharedPreferences("archive", Context.MODE_PRIVATE) }
         override fun get(name: String): String? = own.getString(name, null)
         override fun put(name: String, value: String?) = own.edit().putString(name, value).apply()
-    }, ArchiveWeb) { from, to ->
+    }, ArchiveWeb, here = { part ->
+        films.of(part)?.let { f -> JSONObject().put("film", f.id).put("state", f.state).put("got", f.got).put("size", f.size).put("said", f.said) }
+    }) { from, to ->
         // as tall as it is ever shown, on the TV and on a phone
         Pictures.small(from, 540)?.let { b -> if (b.height > 540) Bitmap.createScaledBitmap(b, maxOf(1, b.width * 540 / b.height), 540, true) else b }?.let { b -> to.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) } } == true
     }
@@ -100,6 +102,32 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     override fun archiveAt(url: String): JSONObject = archive.address(url)
     override fun archiveAgain(): JSONObject = archive.look()
 
+    /** One film or part of the archive, or what of a [season] (from 0) is not seen yet, onto the box: then it plays with no internet. It goes once it was watched. */
+    override fun archiveKeep(id: String, season: Int): JSONObject {
+        val (item, part) = archive.plays(id) ?: return no(GONE)
+        val all = if (season < 0) listOf(part) else item.seasons.getOrNull(season)?.parts ?: return no(GONE)
+        val can = all.filter { it.type != Catalogue.HLS }
+        if (can.isEmpty()) return no(tx("این تکه‌تکه پخش می‌شود و نمی‌شود نگهش داشت", "This one is streamed in pieces and can’t be kept"))
+        var n = 0
+        for (p in can.filter { archive.far(it.id)?.third != true }.ifEmpty { can }) {
+            if (films.of(p.id)?.arrived ?: 0L > 0L) continue
+            val ending = runCatching { Fetch.nameOf(null, java.net.URL(p.url), "") }.getOrNull()?.takeIf(Names::plays)?.let(Names::ending) ?: "mp4"
+            val (_, inTheWay) = films.add("${item.titleOf(p)}.$ending", 0, Films.ARCHIVE, p.url, Films.SEEN, Films.BOX, p.id)
+            if (inTheWay != null) { if (n == 0) return no(inTheWay); break }
+            n++
+        }
+        return JSONObject().put("added", n)
+    }
+    /** The archive may give it another address by now, with another key. */
+    private fun where(f: Films.Film): String = archive.part(f.of)?.second?.url ?: f.url
+    /** Its subtitles come before it. What of them does not is asked for again when it plays. */
+    private fun beside(f: Films.Film) {
+        val part = archive.part(f.of)?.second ?: return
+        for (s in archive.subs(part, File(ctx.cacheDir, "kept-subs"))) films.sub(f, s.name, s.readBytes())
+    }
+    /** This part of the archive, as a file on the box; null: not all of it is there. */
+    fun here(part: String): File? = films.of(part)?.takeIf { it.arrived > 0 }?.let(films::file)?.takeIf { it.isFile }
+
     override fun all(): JSONObject = JSONObject().put("may", places.may()).put("films", films.json()).put("playing", player.json ?: JSONObject.NULL)
         .put("places", JSONArray(places.now.value.map { p ->
             JSONObject().put("id", p.id).put("name", p.name.toString()).put("free", if (p.films == null) p.root.usableSpace else films.free(p.id)).put("total", p.root.totalSpace)
@@ -139,7 +167,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     override fun keep(id: String, keep: String): String? { val f = films.find(id) ?: return GONE; return if (films.keep(f, keep)) null else tx("نگفتی کی پاک شود", "You didn’t say when to delete it") }
     override fun remove(id: String): String? {
         val f = films.find(id) ?: return GONE
-        if (player.show.value?.id == id) Kashi.onMain { player.close() }
+        if (player.show.value?.let { it.id == id || f.of.isNotEmpty() && it.id == f.of && it.file != null } == true) Kashi.onMain { player.close() }
         return films.remove(f)
     }
 
@@ -172,10 +200,16 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
         val now = when {
             Archive.has(id) -> {
                 val (item, part) = archive.plays(id) ?: return GONE
-                Player.Show(part.id, item.titleOf(part), null, part.url, archive.subs(part, File(ctx.cacheDir, "archive-subs")), part.type) { at, length, on -> archive.reached(part.id, at, length, on) } to archive.at(part.id)
+                val file = here(part.id); val kept = if (file != null) films.of(part.id) else null
+                val subs = file?.let(::subsOf).orEmpty().ifEmpty { archive.subs(part, File(ctx.cacheDir, "archive-subs")) }
+                Player.Show(part.id, item.titleOf(part), file, if (file == null) part.url else "", subs, if (file == null) part.type else "") { at, length, on ->
+                    archive.reached(part.id, at, length, on); kept?.let { films.reached(it, at, length, on) }
+                } to archive.at(part.id)
             }
             id.isNotEmpty() -> {
                 val f = films.find(id) ?: return GONE
+                // the archive knows how far it was watched, and what comes after it
+                if (here(f.of) != null && archive.part(f.of) != null) return play(f.of, "", "", "", start)
                 if (f.arrived == 0L) return tx("هنوز کامل نرسیده", "It hasn’t fully arrived yet")
                 val file = films.file(f)?.takeIf { it.isFile } ?: return tx("فلش این فیلم وصل نیست", "This film’s USB drive isn’t plugged in")
                 Player.Show(id, Names.both { f.title }, file, "", subsOf(file)) { at, length, on -> films.reached(f, at, length, on) } to f.at
@@ -209,12 +243,17 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     fun showArchive(): String? = showFilms(if (archive.set) At(Archive.PLACE) else At())
     fun showFilms(at: At = At()): String? = show { player.close(); picture.value = null; screen.value = at }
 
-    /** What comes after the one on the screen, and how it is put on. */
-    class Next(val title: String, val play: () -> String?)
+    /** What comes after the one on the screen, and how it is put on. [goesOn]: it is the next part of the same series. */
+    class Next(val title: String, val goesOn: Boolean, val play: () -> String?)
+    /** The next part of a series comes by itself. */
+    val goesOn = MutableStateFlow(prefs.getBoolean("goesOn", true))
+    fun goesOn(on: Boolean) { prefs.edit().putBoolean("goesOn", on).apply(); goesOn.value = on }
+    /** It came by itself. After some hours of that with nobody seen the TV asks whether anybody is there. */
+    fun goOn(n: Next): String? = n.play().also { if (it == null) parts.daily.wentOn() }
     /** The one after it in its folder, or in its series of the archive. */
     fun next(): Next? = player.show.value?.let { s ->
-        if (Archive.has(s.id)) archive.after(s.id)?.let { (item, part) -> Next(if (item.seasons.size > 1) archive.partOf(item, part) else part.title) { play(part.id, "", "", "", start = false) } }
-        else s.file?.takeIf { s.id.isEmpty() }?.let(Folder::next)?.let { f -> Next(Names.title(f.name)) { playFile(f) } }
+        if (Archive.has(s.id)) archive.after(s.id)?.let { (item, part) -> Next(if (item.seasons.size > 1) archive.partOf(item, part) else part.title, true) { play(part.id, "", "", "", start = false) } }
+        else s.file?.takeIf { s.id.isEmpty() }?.let { film -> Folder.next(film)?.let { f -> Next(Names.title(f.name), Folder.goesOn(film, f)) { playFile(f) } } }
     }
     fun playFile(f: File): String? {
         val p = places.now.value.filter { f.path.startsWith(it.root.canonicalPath + "/") }.maxByOrNull { it.root.path.length } ?: return Folder.GONE.toString()

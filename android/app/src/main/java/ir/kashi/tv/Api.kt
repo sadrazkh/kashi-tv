@@ -112,6 +112,8 @@ interface Shelf {
     /** Up to 25 seconds, as the one after it. An empty address takes the archive away. */
     fun archiveAt(url: String): JSONObject
     fun archiveAgain(): JSONObject
+    /** Onto the box: this part, or with a [season] (from 0; -1: none) what of it is not seen yet. */
+    fun archiveKeep(id: String, season: Int): JSONObject
 }
 
 /** The live TV, on a page of its own on the phones (docs/api.md). "error" in an answer, or a String: what is in the way. */
@@ -451,6 +453,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 if (o.opt("url") !is String || url.isNotEmpty() && !Links.allowed(url)) error(400, tx("این نشانی درست نیست", "This address is not right")) else unlessError(box.films.archiveAt(url))
             }
             "POST /api/archive/look" -> unlessError(box.films.archiveAgain())
+            "POST /api/archive/keep" -> unlessError(box.films.archiveKeep(o.optString("id"), o.optInt("season", -1)))
             "POST /api/player" -> unless(box.films.player(o.optString("do"), if (o.has("to")) o.optLong("to") else if (o.has("ms")) o.optLong("ms") else o.optLong("n")))
             "GET /api/files" -> unlessError(box.films.files(query["place"] ?: "", query["path"] ?: ""))
             "POST /api/files/remove" -> if (o.optString("path").isBlank()) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.films.removeFile(o.optString("place"), o.optString("path")))

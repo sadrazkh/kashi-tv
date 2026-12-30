@@ -403,7 +403,7 @@ private fun roomOf(p: Places.Place) = (p.root.usableSpace to p.root.totalSpace).
                 }
                 if (now.waiting && !over) { val slow by produceState(false) { delay(1_200); value = true }; if (slow) Say(tx("کمی صبر کن…", "Wait a moment…"), 26, Modifier.align(Alignment.Center), color = Color.White, bold = true) }
                 else if (now.paused && !menu && !over) Box(Modifier.align(Alignment.Center).size(110.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Drawing(Draw.PLAY, 66, Color.White) }
-                if (over) After(cinema, show, now, trouble) { what -> scope.launch { trouble = withContext(Dispatchers.IO) { what() } ?: "" } }
+                if (over) After(cinema, show, now, trouble, covered) { what -> scope.launch { trouble = withContext(Dispatchers.IO) { what() } ?: "" } }
                 else if (bar || menu || now.paused) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xe6000000))))
                     .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 27.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Say(show.title, 26, color = Color.White, bold = true, lines = 1)
@@ -428,21 +428,33 @@ private fun roomOf(p: Places.Place) = (p.root.usableSpace to p.root.totalSpace).
     }
 }
 
-/** What comes after a film, or instead of one that does not play. */
-@Composable private fun After(cinema: Cinema, show: Player.Show, now: Player.Now, trouble: String, act: (() -> String?) -> Unit) {
+/** The seconds between two parts of a series. */
+private const val BETWEEN = 10
+
+private val ARROWS = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
+
+/** What comes after a film, or instead of one that does not play. The next part of a series comes by itself, unless somebody looks for something else here. */
+@Composable private fun After(cinema: Cinema, show: Player.Show, now: Player.Now, trouble: String, covered: Boolean, act: (() -> String?) -> Unit) {
     val changed by cinema.films.changed.collectAsState()
     val film = remember(changed) { cinema.films.find(show.id) }
     val next by produceState<Cinema.Next?>(null, now.broken) { value = if (now.broken) null else withContext(Dispatchers.IO) { cinema.next() } }
-    Column(Modifier.fillMaxSize().background(Color(0xd9000000)).padding(horizontal = 96.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
+    val goesOn by cinema.goesOn.collectAsState()
+    var left by remember { mutableIntStateOf(BETWEEN) }; var chooses by remember { mutableStateOf(false) }
+    val counts = goesOn && !chooses && next?.goesOn == true
+    // under a message it waits as the film does
+    LaunchedEffect(counts, covered) { if (counts && !covered && left > 0) { while (left > 0) { delay(1_000); left-- }; next?.let { n -> act { cinema.goOn(n) } } } }
+    Column(Modifier.fillMaxSize().background(Color(0xd9000000)).padding(horizontal = 96.dp).onPreviewKeyEvent { e -> if (e.nativeKeyEvent.keyCode in ARROWS) chooses = true; false }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
         Say(if (now.broken) "${now.said ?: ""}" else tx("تمام شد", "The end"), 36, color = Color.White, bold = true, center = true)
         if (trouble.isNotEmpty()) Say(trouble, 20, color = Color(0xffffd28a), center = true)
         if (!now.broken && film?.keep == Films.SEEN) Say(tx("این فیلم تا نیم ساعت دیگر خودش پاک می‌شود.", "This film will be deleted by itself in half an hour."), 22, color = Color.White)
         val n = next
+        if (counts && trouble.isEmpty()) Say(if (left > 0) tx("${Names.digits(left)} ثانیه‌ی دیگر قسمت بعدی خودش می‌آید", "The next episode starts in $left seconds") else tx("کمی صبر کن…", "Wait a moment…"), 24, color = Color.White, center = true)
         // both may be the first: which it is, is known a moment later
         if (n != null) BigButton(tx("بعدی: ${n.title.take(40)}", "Next: ${n.title.take(40)}"), size = 24) { act { n.play() } }
         key(n == null) { BigButton(tx("برگشت", "Back"), first = n == null, size = 24) { cinema.player.close() } }
         if (!now.broken && film?.keep == Films.SEEN) BigButton(tx("نگهش دار", "Keep it"), first = false, size = 24) { cinema.films.stay(film) }
         if (!now.broken) BigButton(tx("دوباره از اول", "Play again"), first = false, size = 24) { cinema.player.pause(false) }
         else if (show.file != null) BigButton(tx("با برنامه‌ی دیگر باز کن", "Open in another app"), first = false, size = 24) { act { cinema.elsewhere() } }
+        if (n?.goesOn == true) BigButton(if (goesOn) tx("بعدی خودش بیاید: بله", "Play the next by itself: yes") else tx("بعدی خودش بیاید: نه", "Play the next by itself: no"), first = false, size = 24) { cinema.goesOn(!goesOn) }
     }
 }

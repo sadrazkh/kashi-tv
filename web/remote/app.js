@@ -531,6 +531,8 @@ function drawNews() {
   const u = state.update, going = u?.own === 'going', said = u && u.own !== 'no' ? state.install : '';
   $('newer').hidden = !u || !(u.ask || going); $('newerKeys').hidden = going;
   $('newerText').textContent = !u ? '' : going ? tr`کاشی دارد به‌روز می‌شود. ${said}` : tr`نسخه‌ی ${tag(u.latest)} کاشی آمده. ${said || tr`الان روی تلویزیون نصب شود؟`}`;
+  const brings = (!going && u?.brings) || [], is = brings.join('\n'), list = $('newerList'); $('newerWhat').hidden = !brings.length;
+  if (list.dataset.is !== is) { list.dataset.is = is; list.replaceChildren(...brings.map((t) => el('li', { textContent: t }))); }
   $('version').textContent = u?.latest ? tr`نسخه‌ی ${tag(u.latest)} آمده` : tr`نسخه‌ی ${tag(state.version)}`; $('partsText').replaceChildren(...versions().flatMap(([k, v], i) => [i ? ' · ' : '', el('bdi', { textContent: k + ' ' + tag(v), dir: 'auto' })]));
   $('newsText').textContent = said; $('newsText').hidden = !said;
   $('latest').textContent = !u ? '' : u.latest ? tr`نسخه‌ی ${tag(u.latest)} آمده` : tr`نسخه‌ی تازه‌ای پیدا نشده`; $('update').disabled = going;

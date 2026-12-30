@@ -18,10 +18,10 @@ import kotlin.concurrent.thread
  * The user's own archive (docs/archive.md): what it has, as it was read the last time, and how far each of it was watched. Its films
  * stay where they are. The address may have a key in it: it is kept here, and told to nobody and no log.
  * [file]: what was read, so that it is there after a power cut too. [small]: makes a poster small, into a JPEG. [ticks]: ms that only
- * ever go on, whatever the clock says.
+ * ever go on, whatever the clock says. [here]: how it is with a part that is kept on the box, for the phones.
  */
 class Archive(private val file: File, private val pictures: File, private val kept: Kept, private val web: Web, private val now: () -> Long = System::currentTimeMillis,
-              private val ticks: () -> Long = { System.nanoTime() / 1_000_000 }, private val small: (from: File, to: File) -> Boolean) {
+              private val ticks: () -> Long = { System.nanoTime() / 1_000_000 }, private val here: (part: String) -> JSONObject? = { null }, private val small: (from: File, to: File) -> Boolean) {
     interface Kept { fun get(name: String): String?; fun put(name: String, value: String?) }
     /** Reads what is at an address, up to [most] bytes and until [end] (System.nanoTime). What is in the way is thrown as a [Catalogue.Trouble]. */
     fun interface Web { fun get(url: String, most: Int, end: Long): Got }
@@ -173,6 +173,8 @@ class Archive(private val file: File, private val pictures: File, private val ke
     private fun nameOf(s: Shown) = s.all?.name.orEmpty()
 
     private fun JSONObject.seenOf(id: String) = far(id)?.let { (at, length, seen) -> put("at", at).put("length", length).put("seen", seen) } ?: put("at", 0).put("length", 0).put("seen", false)
+    /** [keeps]: it can be kept on the box. */
+    private fun JSONObject.hereOf(p: Catalogue.Part) = put("keeps", p.type != Catalogue.HLS).put("kept", here(p.id) ?: JSONObject.NULL)
     private fun json(i: Catalogue.Item): JSONObject = JSONObject().put("id", i.id).put("title", i.title).put("year", i.year).put("kind", if (i.film != null) "film" else "series").put("group", i.group)
         .put("poster", i.poster.isNotEmpty()).put("episodes", if (i.film != null) 0 else i.parts.size).let { o -> if (i.film != null) o.seenOf(i.film.id) else o.put("at", 0).put("length", 0).put("seen", seen(i)) }
 
@@ -193,8 +195,8 @@ class Archive(private val file: File, private val pictures: File, private val ke
     fun json(id: String): JSONObject? {
         load()
         val i = shown.value?.all?.item(id) ?: return null
-        return json(i).put("about", i.about).put("next", turn(i)?.id ?: "")
-            .put("seasons", JSONArray(i.seasons.map { s -> JSONObject().put("name", s.name).put("parts", JSONArray(s.parts.map { p -> JSONObject().put("id", p.id).put("title", p.title).seenOf(p.id) })) }))
+        return json(i).put("about", i.about).put("next", turn(i)?.id ?: "").also { o -> i.film?.let { o.hereOf(it) } }
+            .put("seasons", JSONArray(i.seasons.map { s -> JSONObject().put("name", s.name).put("parts", JSONArray(s.parts.map { p -> JSONObject().put("id", p.id).put("title", p.title).seenOf(p.id).hereOf(p) })) }))
     }
 
     // ---- posters and subtitles

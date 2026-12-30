@@ -51,6 +51,7 @@
   <main id="home" class="screen">
     <section id="newer" class="need" role="status" hidden>
       <p id="newerText"></p>
+      <details id="newerWhat" hidden><summary>چی تازه شده؟</summary><ul id="newerList"></ul></details>
       <div id="newerKeys"><button id="newerYes" class="small">نصب کن</button><button id="newerNo" class="small">بعداً</button></div>
     </section>
     <section id="calling" class="need" role="status" hidden>
@@ -327,9 +328,12 @@
       <p id="archiveWhy" class="need" role="status"></p>
       <button id="archiveRetry" class="small" hidden>دوباره</button>
       <div id="archiveDo"><button id="archivePlay" class="main"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg><span id="archivePlayWord"></span></button><button id="archiveAnew" class="small" hidden>از اول</button></div>
+      <div id="archiveKeepRow" hidden><span id="archiveKeptSaid" role="status"></span><button id="archiveKeep" class="small"></button></div>
       <p id="archiveAbout"></p>
       <div id="archiveSeasons" class="chips" role="group" aria-label="فصل‌ها" hidden></div>
       <ul id="archiveParts" aria-label="قسمت‌ها"></ul>
+      <button id="archiveKeepAll" class="small" hidden></button>
+      <p id="archiveKeepHint" class="hint" hidden>چیزی که روی باکس است بدون اینترنت هم پخش می‌شود، و نیم ساعت بعد از دیده شدن خودش پاک می‌شود.</p>
     </div>
     <div id="archiveSet" hidden>
       <h2 id="archiveSetName" tabindex="-1"></h2>

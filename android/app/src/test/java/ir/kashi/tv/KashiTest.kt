@@ -226,6 +226,7 @@ class ApiTest {
             override fun poster(id: String) = if (id == "a:x") byteArrayOf(1) else null
             override fun archiveAt(url: String) = JSONObject().put(if (url.endsWith("no")) "error" else "name", "x").also { asked += "archive at $url" }
             override fun archiveAgain() = JSONObject().put("name", "x")
+            override fun archiveKeep(id: String, season: Int) = (if (id == "a:x") JSONObject().put("added", 1) else JSONObject().put("error", "نیست")).also { asked += "archive keep $id $season" }
         }
         override val live = object : Live {
             override fun groups() = JSONObject().put("groups", JSONArray())
@@ -354,6 +355,25 @@ class ApiTest {
             for ((path, body) in listOf("/app.js" to null, "/api/photo" to ByteArray(300_000), "/api/install/file" to ByteArray(700_000))) {
                 val n = ask(path, body, far = false); assertEquals(path, n + (body?.size ?: 0).toLong(), told.getAndSet(0)); ask(path, body, far = true); assertEquals(path, 0L, told.get())
             }
+        } finally { web.stop() }
+    }
+
+    @Test fun thePageIsNotSentTwice() {
+        val page = "<p>سلام</p>".repeat(2_000); var read = 0
+        val web = WebServer(0, api, {}, "k1") { name -> read++; if (name == "index.html" || name == "motif.png") page.byteInputStream() else null }.apply { start(5_000, true) }
+        try {
+            fun ask(path: String, vararg more: Pair<String, String>) = (java.net.URL("http://127.0.0.1:${web.listeningPort}$path").openConnection() as java.net.HttpURLConnection).apply { for ((k, v) in more) setRequestProperty(k, v); responseCode }
+            fun body(c: java.net.HttpURLConnection) = c.inputStream.use { it.readBytes() }
+            val plain = ask("/"); assertEquals(page, String(body(plain))); assertNull(plain.contentEncoding); assertEquals("no-cache", plain.getHeaderField("Cache-Control"))
+            val zip = "Accept-Encoding" to "gzip, deflate"; val small = ask("/", zip); val sent = body(small)
+            assertEquals("gzip", small.contentEncoding); assertEquals("Accept-Encoding", small.getHeaderField("Vary")); assertEquals("text/html; charset=utf-8", small.contentType); assertTrue("${sent.size}", sent.size < page.length / 10)
+            assertEquals(page, String(java.util.zip.GZIPInputStream(sent.inputStream()).readBytes())); val n = read
+            assertArrayEquals("packed once", sent, body(ask("/", zip))); assertEquals(n, read); assertNull("a picture is packed already", ask("/motif.png", zip).contentEncoding)
+            val mark = small.getHeaderField("ETag"); val m = read; val same = ask("/", zip, "If-None-Match" to mark)
+            assertEquals(304, same.responseCode); assertEquals(mark, same.getHeaderField("ETag")); assertEquals(0, same.contentLength); assertEquals("nor read", m, read)
+            assertEquals("another Kashi's", 200, ask("/", zip, "If-None-Match" to "W/\"k0\"").responseCode); assertEquals(404, ask("/none.js", zip).responseCode); assertEquals(404, ask("/../x", zip, "If-None-Match" to mark).responseCode)
+            // what the phones ask of the box is never kept
+            val state = ask("/api/state", zip, "Authorization" to "Bearer ${phone("صدرا")}", "If-None-Match" to mark); assertEquals(200, state.responseCode); assertEquals("no-store", state.getHeaderField("Cache-Control")); assertNull(state.getHeaderField("ETag"))
         } finally { web.stop() }
     }
 
@@ -524,7 +544,7 @@ class ApiTest {
 
     @Test fun archive() {
         val me = phone("صدرا"); fun get(path: String, q: Map<String, String> = emptyMap()) = api.handle("GET", path, q, me, ByteArray(0))
-        for (p in listOf("/api/archive", "/api/archive/look")) assertEquals(p, 401, post(p, null, "url" to "https://a.ir/a.json"))
+        for (p in listOf("/api/archive", "/api/archive/look", "/api/archive/keep")) assertEquals(p, 401, post(p, null, "url" to "https://a.ir/a.json"))
         assertEquals(200, get("/api/archive", mapOf("from" to "60", "q" to " خانه ", "group" to "کودک")).status); assertEquals("archive 60 خانه کودک", asked.last())
         assertEquals(200, get("/api/archive/item", mapOf("id" to "a:x")).status); assertEquals(404, get("/api/archive/item", mapOf("id" to "a:y")).status); assertEquals(404, get("/api/archive/item").status)
         assertEquals("image/jpeg", get("/api/archive/picture", mapOf("id" to "a:x")).type); assertEquals(404, get("/api/archive/picture", mapOf("id" to "a:y")).status)
@@ -532,6 +552,8 @@ class ApiTest {
         assertEquals(400, post("/api/archive", me)); assertEquals(400, post("/api/archive", me, "url" to 5)); assertEquals(400, post("/api/archive", me, "url" to "file:///data/data/x")); assertEquals(before, asked.size)
         assertEquals(200, post("/api/archive", me, "url" to " https://a.ir/a.json?key=1 ")); assertEquals("archive at https://a.ir/a.json?key=1", asked.last())
         assertEquals(409, post("/api/archive", me, "url" to "https://a.ir/no")); assertEquals(200, post("/api/archive", me, "url" to "")); assertEquals(200, post("/api/archive/look", me))
+        assertEquals(200, post("/api/archive/keep", me, "id" to "a:x")); assertEquals("archive keep a:x -1", asked.last()); assertEquals(200, post("/api/archive/keep", me, "id" to "a:x", "season" to 1)); assertEquals("archive keep a:x 1", asked.last())
+        assertEquals(409, post("/api/archive/keep", me, "id" to "a:y"))
         val tile = Tile.parseList(JSONArray().put(JSONObject().put("kind", "films").put("label", "My archive").put("target", "archive")))!!.single()
         assertEquals("آرشیو من", tile.label); assertEquals("آرشیو من", tile.shown); assertEquals("فیلم‌ها", Tile.filmsTile.shown)
     }

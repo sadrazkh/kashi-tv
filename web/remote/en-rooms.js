@@ -474,6 +474,23 @@
     'آرشیو از تلویزیون برداشته شود؟ این که هر فیلم را تا کجا دیده‌ای یادش می‌ماند.': 'Remove the archive from the TV? How far each film was watched is remembered.',
     'آرشیو برداشته شد': 'The archive was removed',
 
+    'روی باکس است': 'On the box',
+    'دارد می‌آید: {}٪': 'Coming: {}%',
+    'دارد می‌آید': 'Coming',
+    'می‌آید روی باکس': 'It is coming to the box',
+    'روی باکس نگه دار': 'Keep it on the box',
+    'از روی باکس پاک کن': 'Delete it from the box',
+    'از روی باکس پاک شود؟ در آرشیو می‌ماند.': 'Delete it from the box? It stays in the archive.',
+    'دیگر روی باکس نیاید؟': 'Stop it coming to the box?',
+    'نمی‌آید': 'It won’t come',
+    'بقیه‌ی دانلودها را نمی‌خواهم': 'Cancel the rest of the downloads',
+    'همه‌ی این فصل را روی باکس نگه دار': 'Keep this whole season on the box',
+    '{} قسمت مانده را روی باکس نگه دار': 'Keep the other {} episodes on the box',
+    '{} قسمتی که هنوز نرسیده دیگر نیاید؟': 'Cancel the {} episodes that haven’t arrived yet?',
+    '{} قسمت یکی‌یکی روی باکس دانلود شود؟': 'Download {} episodes to the box, one after another?',
+    'یکی‌یکی می‌آیند روی باکس': 'They come to the box one after another',
+    'چیزی که روی باکس است بدون اینترنت هم پخش می‌شود، و نیم ساعت بعد از دیده شدن خودش پاک می‌شود.': 'What is on the box plays without internet too, and is deleted by itself half an hour after it was watched.',
+
     // ---- what is on (now.js)
     'دارد باز می‌شود…': 'Opening…',
     'روی تلویزیون': 'On the TV',

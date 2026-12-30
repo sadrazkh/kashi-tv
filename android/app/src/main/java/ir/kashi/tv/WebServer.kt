@@ -2,16 +2,19 @@ package ir.kashi.tv
 
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.InetAddress
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPOutputStream
 
 /**
  * The phone's page and its requests, on the home network only. The relay's come by Away instead. [home]: told of the bytes that went between
- * a phone at home and the box, which are no internet.
+ * a phone at home and the box, which are no internet. [stamp]: another one with each Kashi, as the page is then; empty: nobody keeps anything of it.
  */
-class WebServer(port: Int, private val api: Api, private val home: (Long) -> Unit = {}, private val asset: (String) -> InputStream?) : NanoHTTPD(port) {
+class WebServer(port: Int, private val api: Api, private val home: (Long) -> Unit = {}, stamp: String = "", private val asset: (String) -> InputStream?) : NanoHTTPD(port) {
     /** Each piece goes at once: held back to fill a packet, the end of every picture would wait for the phone's "got it". */
     override fun createClientHandler(s: Socket, from: InputStream): ClientHandler {
         runCatching { s.tcpNoDelay = true }
@@ -25,7 +28,7 @@ class WebServer(port: Int, private val api: Api, private val home: (Long) -> Uni
         if (!isHome(s.remoteIpAddress)) return text(403, "home network only")
         return try {
             val tell: (Long) -> Unit = if (FAR in s.headers) { _ -> } else home
-            (if (s.uri.startsWith("/api/")) serveApi(s, tell) else serveFile(s.uri)).apply { data = Part(data, Long.MAX_VALUE, tell) }
+            (if (s.uri.startsWith("/api/")) serveApi(s, tell) else serveFile(s.uri, s.headers)).apply { data = Part(data, Long.MAX_VALUE, tell) }
         } catch (e: Exception) {
             text(500, "error")
         } catch (e: OutOfMemoryError) {
@@ -80,10 +83,18 @@ class WebServer(port: Int, private val api: Api, private val home: (Long) -> Uni
         return if (at == size) b else b.copyOf(at)
     }
 
-    private fun serveFile(uri: String): Response {
+    private val mark = if (stamp.isEmpty()) null else "W/\"$stamp\""
+    /** What is written, packed once and in one piece: a quarter of the way for a phone, and no more work for the box after the first one. */
+    private val packed = ConcurrentHashMap<String, ByteArray>()
+    private fun pack(name: String, bytes: ByteArray): ByteArray = packed.getOrPut(name) { ByteArrayOutputStream(bytes.size / 3).also { o -> GZIPOutputStream(o).use { it.write(bytes) } }.toByteArray() }
+
+    /** A browser asks for each file of the page anew with every opening of it. One that it has from this very Kashi is not sent again, nor read. */
+    private fun serveFile(uri: String, asks: Map<String, String>): Response {
         val name = when (uri) { "/" -> "index.html"; "/l" -> "link.html"; else -> uri.trimStart('/') }
-        if (!Regex("[a-z0-9_-]+(\\.[a-z0-9]+)+").matches(name)) return text(404, "not found")
-        val bytes = asset(name)?.use { it.readBytes() } ?: return text(404, "not found")
+        if (!NAME.matches(name)) return text(404, "not found")
+        if (mark != null && asks["if-none-match"]?.contains(mark) == true) return newFixedLengthResponse(status(304), null, ByteArrayInputStream(ByteArray(0)), 0).apply { addHeader("ETag", mark); addHeader("Cache-Control", "no-cache") }
+        val packs = name.substringAfterLast('.') in WRITTEN && asks["accept-encoding"]?.contains("gzip") == true
+        val bytes = (if (packs) packed[name] else null) ?: asset(name)?.use { it.readBytes() }?.let { if (packs) pack(name, it) else it } ?: return text(404, "not found")
         val type = when (name.substringAfterLast('.')) {
             "html" -> "text/html; charset=utf-8"
             "js" -> "text/javascript; charset=utf-8"
@@ -95,7 +106,12 @@ class WebServer(port: Int, private val api: Api, private val home: (Long) -> Uni
             else -> "text/plain; charset=utf-8"
         }
         return newFixedLengthResponse(Response.Status.OK, type, ByteArrayInputStream(bytes), bytes.size.toLong())
-            .apply { addHeader("Cache-Control", if (type == "font/ttf") "max-age=604800" else "no-cache") }
+            .apply {
+                addHeader("Cache-Control", if (type == "font/ttf") "max-age=604800" else "no-cache")
+                if (mark != null) addHeader("ETag", mark)
+                if (packs) addHeader("Content-Encoding", "gzip")
+                if (name.substringAfterLast('.') in WRITTEN) addHeader("Vary", "Accept-Encoding")
+            }
     }
 
     private fun text(code: Int, t: String): Response = newFixedLengthResponse(status(code), MIME_PLAINTEXT, t)
@@ -103,7 +119,7 @@ class WebServer(port: Int, private val api: Api, private val home: (Long) -> Uni
     private fun status(code: Int): Response.IStatus = object : Response.IStatus {
         override fun getRequestStatus() = code
         override fun getDescription() = "$code " + when (code) {
-            200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
+            200 -> "OK"; 304 -> "Not Modified"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
             404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; else -> "Error"
         }
     }
@@ -113,6 +129,9 @@ class WebServer(port: Int, private val api: Api, private val home: (Long) -> Uni
         private const val FAR = "x-far"
         private const val MAX_BODY = 64 * 1024
         private const val MAX_PHOTO = 3 * 1024 * 1024
+        private val NAME = Regex("[a-z0-9_-]+(\\.[a-z0-9]+)+")
+        /** Files of letters: these pack well, and pictures and the font are packed already. */
+        private val WRITTEN = setOf("html", "js", "css", "json")
 
         /** A home address: private ranges, link-local and this box itself. */
         fun isHome(ip: String?): Boolean = try {

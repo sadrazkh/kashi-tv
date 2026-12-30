@@ -44,8 +44,9 @@ ICONS.moon = '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10
 const drawing = (name) => el('i', { className: 'drawing', innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.other}</svg>` });
 /** A button with a drawing, and beside it its word. */
 const sign = (name, label, onclick) => el('button', { className: 'small', onclick }, drawing(name), label);
-const meter = (part) => { const m = el('i', { className: 'meter' }, el('i', {})); m.firstChild.style.width = Math.max(0, Math.min(1, part || 0)) * 100 + '%'; return m; };
-const refill = (m, part) => { m.firstChild.style.width = Math.max(0, Math.min(1, part || 0)) * 100 + '%'; };
+/** Moved by the picture itself and not by laying the page out anew (style.css): one that is always a little further would else keep a phone busy. */
+const refill = (m, part) => { m.firstChild.style.setProperty('--part', Math.max(0, Math.min(1, part || 0)).toFixed(3)); };
+const meter = (part) => { const m = el('i', { className: 'meter' }, el('i', {})); refill(m, part); return m; };
 
 /* ---------- what plays on the TV now ---------- */
 let playing = null, heardAt = 0, sliding = false, drawnTracks = '';
@@ -274,7 +275,7 @@ function sawFilms(asked) {
   if (tab !== 'films') return;
   if (!acting && asked === acts) sawPlaying(state.films.playing);
   drawFilmsTile();
-  if (!films || films.n !== state.films.n || films.films.some((f) => f.state === 'coming' || (f.state === 'waiting' && f.from === 'link'))) loadFilms();
+  if (!films || films.n !== state.films.n || films.films.some((f) => f.state === 'coming' || (f.state === 'waiting' && f.from !== 'phone'))) loadFilms();
 }
 /** The app goes over to another box. */
 function otherFilms() {

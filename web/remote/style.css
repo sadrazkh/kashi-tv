@@ -95,6 +95,7 @@ p.need { display: block; }
 #calling { border: 2px solid var(--gold); } #callText { display: block; font-size: 1.1rem; line-height: 1.5; overflow-wrap: anywhere; } #callWhen { color: var(--soft); font-size: .95rem; }
 #callKeys { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; } #callKeys .small { min-height: 54px; font-size: 1rem; font-weight: 800; } #callYes { background: var(--gold); color: var(--ink); }
 #partsText bdi { white-space: nowrap; }
+#newer details { padding: 0; margin: 0; border: 0; } #newer summary { font-size: 1rem; } #newerList { display: grid; gap: 8px; margin: 6px 0 0; padding-inline-start: 1.2em; } #newerList li { display: list-item; padding: 0; border: 0; list-style: disc; line-height: 1.6; }
 #newerKeys { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } #newerKeys .small { min-height: 54px; font-size: 1rem; font-weight: 800; } #newerYes { background: var(--gold); color: var(--ink); }
 #aboutList, #backupList { margin-bottom: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; font-size: .95rem; } #aboutList dt, #backupList dt { color: var(--soft); } #aboutList dd, #backupList dd { margin: 0; overflow-wrap: anywhere; }
 .small { min-height: 44px; padding: 0 14px; border-radius: 10px; background: var(--line); font-size: .9rem; }
@@ -186,8 +187,9 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #films section > * { min-width: 0; }
 .drawing { display: inline-grid; place-items: center; font-style: normal; flex: none; }
 #app .drawing svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.meter { display: block; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-.meter > i { display: block; height: 100%; border-radius: inherit; background: var(--gold); transition: width .4s; }
+.meter { --round: 4px; display: block; height: 8px; border-radius: var(--round); background: var(--line); overflow: hidden; }
+/* --part: how much of it, from 0 to 1 (refill() in films.js). Its end is as round as it would be if nothing had made it narrower. */
+.meter > i { display: block; width: 100%; height: 100%; border-radius: calc(var(--round) / max(var(--part, 0), .001)) / var(--round); background: var(--gold); transform: scaleX(var(--part, 0)); transform-origin: var(--start); transition: transform .4s; }
 /* what plays */
 #films #playing, #films #sending { padding: 16px; border: 2px solid var(--gold); border-radius: 20px; background: var(--well); }
 #playTitle, #sendName { overflow-wrap: anywhere; text-align: start; }
@@ -232,7 +234,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 .still { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--well); border: 1px solid var(--line); color: var(--soft); }
 .still img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #app .still svg { width: 32px; height: 32px; }
-.still .meter { position: absolute; inset: auto 0 0; height: 6px; border-radius: 0; background: #0009; direction: ltr; }
+.still .meter { position: absolute; inset: auto 0 0; height: 6px; --round: 0px; --start: left; background: #0009; direction: ltr; }
 .words { display: grid; gap: 3px; min-width: 0; }
 .words b { overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: var(--start); }
 .words small, .place small, #placePick small { font-weight: 500; font-size: .85rem; line-height: 1.5; opacity: .85; }
@@ -706,7 +708,8 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 #archiveTop { display: grid; grid-template-columns: minmax(0, min(38%, 32vh)) minmax(0, 1fr); align-items: center; gap: 16px; } #archiveTop h2 { font-size: 1.35rem; line-height: 1.45; overflow-wrap: anywhere; text-align: var(--start); } #archiveTop small { font-size: .92rem; } #archiveFar { color: var(--gold); font-weight: 800; } #archiveTop small#archiveFar { opacity: 1; }
 #archiveDo { display: flex; flex-wrap: wrap; gap: 10px; } #archivePlay { flex: 1 1 12rem; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 68px; padding: 8px 14px; font-size: 1.15rem; line-height: 1.4; } .long #archivePlay { flex-basis: 100%; } #archivePlay svg { flex: none; } #archivePlayWord { min-width: 0; overflow-wrap: anywhere; text-wrap: balance; } #archiveAnew { flex: 1 0 auto; min-height: 68px; border-radius: 14px; font-size: 1rem; font-weight: 800; }
 #archiveAbout { line-height: 1.8; white-space: pre-line; overflow-wrap: anywhere; text-align: var(--start); }
-#archiveParts:empty { display: none; } #archiveParts li { display: block; padding: 4px 0; border: 0; } #archiveParts li > .part { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--well); font-weight: 500; }
+#archiveKeepRow { display: flex; align-items: center; gap: 12px; } #archiveKeptSaid { flex: 1 1 0; min-width: 0; font-weight: 800; overflow-wrap: anywhere; } #archiveKeptSaid:empty { display: none; } :is(#archiveKeep, #archiveKeepAll) { min-height: 54px; padding: 8px 14px; font-size: 1rem; font-weight: 800; line-height: 1.4; text-wrap: balance; } #archiveKeep { flex: 0 1 auto; display: flex; align-items: center; justify-content: center; gap: 10px; } #archiveKeptSaid:empty + #archiveKeep { flex: 1; } #app #archiveKeep svg { flex: none; width: 24px; height: 24px; } :is(#archiveKeep, #archiveKeepAll, .keep)[aria-busy] { opacity: .6; }
+#archiveParts:empty { display: none; } #archiveParts li { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 8px; padding: 4px 0; border: 0; } #archiveParts li:has(> .keep) { grid-template-columns: minmax(0, 1fr) 54px; } #archiveParts li > .keep { display: grid; place-items: center; padding: 0; border-radius: 16px; background: var(--line); } #app .keep svg { width: 24px; height: 24px; } #archiveParts li > .part { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--well); font-weight: 500; }
 #archiveParts .due, #archiveParts .part[aria-current] { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; } .part .drawing { color: var(--gold); } #app .part .drawing svg { width: 24px; height: 24px; } .part.seen .drawing { color: var(--soft); } .part .words { gap: 0; } .part[aria-current] small { color: var(--gold); opacity: 1; font-weight: 800; } .part .meter { direction: ltr; }
 /* where it is */
 #archiveSet h2 { font-size: 1.25rem; } #archiveHow { line-height: 1.8; } #archiveIs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin: 0; } #archiveIs dt { color: var(--soft); } #archiveIs dd { margin: 0; overflow-wrap: anywhere; font-weight: 800; } #archiveSet .does .small { flex: 1 1 auto; min-height: 54px; }

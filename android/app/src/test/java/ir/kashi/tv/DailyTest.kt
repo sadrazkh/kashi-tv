@@ -128,6 +128,13 @@ class DailyTest {
         plays = false; a.began(100, 5); assertFalse("it is over anyway", asks(5_000)); plays = true; assertFalse(asks(6_000))
     }
 
+    /** One part after another by itself: it is asked some hours after the first of them, not after each. */
+    @Test fun nobodyWatchesTheSeries() {
+        val a = Alone(1000); fun asks(now: Long, touched: Long = 0) = a.asks(now, 5, touched) { true }
+        a.wentOn(100, 5); assertFalse(asks(500)); a.wentOn(600, 5); assertFalse(asks(1_099)); a.wentOn(1_099, 5); assertTrue(asks(1_100)); assertFalse(asks(1_200))
+        a.wentOn(2_000, 5); assertFalse(asks(2_500, touched = 2_400)); a.wentOn(2_900, 5); assertFalse("somebody was there: from then on", asks(3_800, touched = 2_400)); assertTrue(asks(3_900, touched = 2_400))
+    }
+
     @Test fun whatIsNone() {
         all.set(100, 600, one("20:30")); val was = saved; val n = all.n
         for (bad in listOf(one("24:00"), one("8:30"), one("20:30", label = " "), one("20:30", kind = "vpn"), one("20:30", value = ""), one("20:30", kind = "tube", value = "UCx"), one("20:30", kind = "video", value = "short"),

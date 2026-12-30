@@ -105,20 +105,21 @@ const ARCHIVE = { name: 'آرشیو آزمایش', items: [
   { id: 'rain', title: 'فیلم بارانی', year: 2001, group: 'فیلم', about: 'یک فیلم کوتاه.', poster: 'photo.jpg', url: 'rain.mkv' },
   { id: 'house', title: 'سریال خانه', group: 'سریال', poster: 'photo.jpg', seasons: [{ episodes: [{ url: 'h1.mkv' }, { url: 'h2.mkv' }] }, { episodes: [{ url: 'h3.mkv' }] }] },
   { title: 'بی نشانی' }, ...Array.from({ length: 70 }, (_, i) => ({ title: `فیلم شماره ${i + 1}`, group: 'فیلم', url: `n${i + 1}.mkv` }))] };
-http.createServer((q, res) => {
+// nc closes its own half as soon as it has asked, and then Node hangs up behind the last byte, whatever the answer means to do: not here
+Object.assign(http.createServer((q, res) => {
   site.asked.push(`${q.url} ${q.headers.range || ''}`);
   if (q.url === '/page.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<a href="/The.Link.2021.1080p.mkv">1080p</a> <a href="/about">x</a>'); }
   if (q.url.startsWith('/sub?')) { res.writeHead(200, { 'Subscription-Userinfo': 'upload=1; download=2; total=1000; expire=1900000000' }); return res.end('socks://10.0.2.2:11081#از اشتراک\nsocks://10.0.2.2:11083'); }
   if (q.url === '/my/archive.json?key=hidden-one') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(ARCHIVE)); }
   if (q.url === '/my/photo.jpg') { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(fs.readFileSync(path.join(__dirname, 'photo.jpg'))); }
-  // to be counted. toybox of Android 9 leaves unread what it still has when the other end hangs up, up to 800 KB: that end waits until all of it was read
-  if (q.url.startsWith('/big')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length, Connection: 'close' }); return res.write(BIG, () => setTimeout(() => res.end(), 2000)); }
+  // to be counted. This end does not hang up on nc: see bigBy
+  if (q.url.startsWith('/big')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length, Connection: 'close' }); return q.url === '/big' ? res.write(BIG, () => setTimeout(() => res.end(), 60000).unref()) : res.end(BIG); }
   if (!q.url.endsWith('.mkv')) { res.writeHead(404); return res.end(); }
   const from = Number((q.headers.range || '').match(/bytes=(\d+)-/)?.[1] || 0), body = FILM.subarray(from);
   res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Content-Range': `bytes ${from}-${FILM.length - 1}/${FILM.length}`, ETag: '"film"' });
   if (!q.url.startsWith('/slow') || site.fast) return res.end(body);
   let at = 0; const t = setInterval(() => { res.write(body.subarray(at, at += 3000)); if (at >= body.length) { clearInterval(t); res.end(); } }, 100); res.on('close', () => clearInterval(t));
-}).listen(SITE);
+}), { httpAllowHalfOpen: true }).listen(SITE);
 const films = async () => (await ask('films')).films || [], film = async (id) => (await films()).find((f) => f.id === id) || {};
 const playing = async () => (await state()).films.playing;
 /** Sent as a phone sends it. */
@@ -164,13 +165,14 @@ const fromAfar = (relay, print) => onPhone(`if (!window.ownPeers) { const own = 
 
 /** How much internet it says it has used these days: {what: [past the VPN, by it]}, in MB. */
 const spent = async () => Object.fromEntries(((await ask('usage')).sums?.['7'] || []).map((x) => [x.id, [x.direct / 1048576, x.vpn / 1048576]]));
-/** How much more it is after [bring], once it has counted: every ten seconds. */
-async function costs(bring) {
+/** How much more it is after [bring], once it has counted: every ten seconds. [again]: and has looked once more, which is when it knows what the VPN had been holding. */
+async function costs(bring, again) {
   await sleep(11000); const before = await spent(); await bring(); let now = {}; const sum = (o) => Object.values(o).reduce((a, [d, v]) => a + d + v, 0);
-  await until(async () => { now = await spent(); return sum(now) - sum(before) > BIG.length / 1048576 * .97; }, 24);
+  await until(async () => { now = await spent(); return sum(now) - sum(before) > BIG.length / 1048576 * .97; }, 24); if (again) { await sleep(11000); now = await spent(); }
   return Object.fromEntries(Object.entries(now).map(([k, v]) => [k, v.map((n, i) => Math.round((n - (before[k]?.[i] || 0)) * 10) / 10)]).filter(([, v]) => v[0] || v[1]));
 }
-const bigBy = (host, port) => shLater(`printf 'GET /big HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 8 ${host} ${port} | wc -c`), about24 = (n) => n > 23.5 && n < 28.5;
+/** The 24 MB, and how many bytes came. nc of Android 9 reads once more when the other end hangs up, and drops the rest that has come (pollinate() of toybox, mended later): it is nc that leaves, when nothing came for four seconds (-q). */
+const bigBy = (host, port) => shLater(`printf 'GET /big HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 8 -q 4 ${host} ${port} | wc -c`), about24 = (n) => n > 23.5 && n < 28.5;
 
 /** The width and height a JPEG says it has; null: it is none. */
 function jpegSize(b) {
@@ -240,6 +242,8 @@ const socks = (port) => net.createServer((c) => {
   });
 });
 
+const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG });
+
 (async () => {
   console.log(`Android ${sh('getprop ro.build.version.release')} (${sdk}), ${sh('getprop ro.product.cpu.abi')}`);
   for (const port of [11080, 11081]) socks(port).listen(port, '0.0.0.0');
@@ -250,7 +254,17 @@ const socks = (port) => net.createServer((c) => {
   forward();
   if (sdk >= 29) sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW deny`);
 
+  // what the last release brings, as a release says it (whatsnew.json). It is put there by root, before the start, which not every emulator lends: the last one may be from before it was said
+  let brings = false;
+  try {
+    const last = (await fetch('https://github.com/sadrazkh/kashi-tv/releases/latest', { redirect: 'manual' })).headers.get('location').split('/tag/v')[1], own = `/data/data/${PKG}`, there = '/data/local/tmp/whatsnew.json', file = path.join(shots, 'whatsnew.json');
+    fs.writeFileSync(file, JSON.stringify({ [last]: { fa: ['خط تازه‌ی یک', 'خط تازه‌ی دو'], en: ['new line one', 'new line two'] } })); adb('push', file, there); fs.rmSync(file);
+    const whose = sh(`su 0 stat -c %u:%g ${own}`), label = /\S*:object_r:\S+/.exec(sh(`su 0 ls -Zd ${own}`))[0];
+    sh(`su 0 mkdir -p ${own}/files && su 0 cp ${there} ${own}/files/whatsnew.json && su 0 chown -R ${whose} ${own}/files && su 0 chmod 700 ${own}/files && su 0 chcon -R ${label} ${own}/files && su 0 rm -f ${there}`); brings = true;
+  } catch (e) { note('what a version brings is not put there: ' + String(e.stderr || e.message).slice(0, 200)); }
+
   // ---- opens, and a phone pairs
+  if (PART !== '1') { light.size(); await light.start('as it was put on'); }
   sh(`am start -W -n ${PKG}/.HomeActivity`);
   check('the web server answers', await until(async () => (await fetch(BOX + '/')).ok, 40), quiet(() => adb('logcat', '-d', '-t', '80', '*:E')));
   check('the page has its font and script', (await Promise.all(['app.js', 'style.css', 'vazirmatn_500.ttf'].map((f) => fetch(`${BOX}/${f}`)))).every((r) => r.ok));
@@ -273,6 +287,13 @@ const socks = (port) => net.createServer((c) => {
   const deaf = () => sh('logcat -d -s Installer').includes('no word from GitHub');
   let asked1 = await within(asks, 120); if (!asked1 && deaf()) { note('GitHub had no answer; Kashi has to ask again by itself'); asked1 = await within(asks, 260); } await sleep(1200); shot('newer');
   check('soon after the start the TV asks about the newer version', /نسخه‌ی \d+\.\d+\.\d+ کاشی آمده/.test(asked1) && asked1.includes('بعداً'), `${asked1 || (await screen()).text} ${quiet(() => sh('logcat -d -s Installer').slice(-300))}`);
+  if (asked1) check('and says which one is here now', asked1.includes('الان 0.1.0 را داری'), asked1);
+  if (asked1 && brings) {
+    check('what it brings waits behind a button', asked1.includes('چی تازه شده؟') && !asked1.includes('خط تازه'), asked1);
+    for (const k of ['DPAD_LEFT', 'DPAD_LEFT', 'DPAD_CENTER']) { sh('input keyevent ' + k); await sleep(500); }
+    const told = await within(async () => { const t = (await screen()).text; return t.includes('خط تازه‌ی یک') && t; }, 15); await sleep(800); shot('newer-brings'); check('which shows it in a few lines', told && told.includes('خط تازه‌ی دو') && told.includes('نصب کن'), told || (await screen()).text);
+    sh('input keyevent BACK'); check('and one is back at the question', await within(async () => { const t = await asks(); return t && t.includes('بعداً') && !t.includes('خط تازه'); }, 15), (await screen()).text); await sleep(800);
+  }
   if (asked1) { sh('input keyevent DPAD_LEFT'); await sleep(500); sh('input keyevent DPAD_CENTER'); check('«بعداً» brings the tiles', await until(async () => !(await asks()) && (await screen()).text.includes('کنترل با گوشی'), 10)); }
   await sleep(2000); shot('home');
   const first = await screen();
@@ -733,7 +754,14 @@ const socks = (port) => net.createServer((c) => {
     await until(async () => (await playing())?.at > 500, 15); await ask('player', { do: 'seek', to: 70000 }); await sleep(2500); await ask('player', { do: 'stop' }); const later = await houseOf(), [one, two] = later.seasons?.[0]?.parts || [];
     check('it knows how far each was seen', one?.seen === true && two?.at >= 60000 && !two.seen && later.next === two.id, JSON.stringify(later));
     await ask('key', { key: 'home' }); await sleep(1000); await tap(/^آرشیو من$/); const offers = await until(async () => { const t = (await screen()).text; return t.includes('ادامه بده') && t; }, 20); await sleep(1200); shot('archive-on'); check('and the TV offers to go on with it', offers && offers.includes('قسمت ۲'), offers || (await screen()).text);
-    await ask('key', { key: 'ok' }); const went = await until(async () => { const p = await playing(); return p && p.at > 60000 && p; }, 20); check('from where it was left', went?.id === two?.id, JSON.stringify(went)); await ask('player', { do: 'stop' });
+    await ask('key', { key: 'ok' }); const went = await until(async () => { const p = await playing(); return p && p.at > 60000 && p; }, 20); check('from where it was left', went?.id === two?.id, JSON.stringify(went));
+    await ask('player', { do: 'seek', to: 89000 }); await until(async () => (await playing())?.at >= 89000, 10); await sleep(3000); shot('archive-goes-on'); check('nobody presses anything, and the next season begins by itself', !!await until(async () => (await playing())?.title === 'سریال خانه · فصل ۲ · قسمت ۱', 30), JSON.stringify(await playing())); await ask('player', { do: 'stop' });
+
+    // ---- kept on the box, a film of it plays with nobody asked for it
+    const rainOf = () => ask('archive/item?id=' + encodeURIComponent(rain.id)); check('one can be kept on the box', (await rainOf()).keeps === true && (await rainOf()).kept === null && (await ask('archive/keep', { id: rain.id })).added === 1); const stays = await until(async () => { const x = (await rainOf()).kept; return x?.state === 'ready' && x; }, 40); check('and it comes', !!stays, JSON.stringify((await rainOf()).kept)); const stands2 = (await films()).find((f) => f.id === stays?.film); check('it stands with the films of the box', stands2?.title === 'فیلم بارانی' && stands2.from === 'archive' && stands2.keep === 'seen' && stands2.size === FILM.length, JSON.stringify(stands2));
+    site.asked.length = 0; await ask('films/play', { id: rain.id, start: true }); const kept1 = await until(async () => { const p = await playing(); return p && p.at > 500 && p; }, 20); check('it plays from there, and its site is not asked', kept1?.id === rain.id && !site.asked.some((u) => u.includes('rain.mkv')), JSON.stringify([kept1, site.asked])); await ask('films/play', { id: stays?.film, start: true }); check('from the list of the films it is the same one', !!await until(async () => { const p = await playing(); return p?.id === rain.id && p.at > 500; }, 20), JSON.stringify(await playing()));
+    check('deleted while it plays, it ends', (await ask('films/remove', { id: stays?.film })).status === 200 && !!await until(async () => !(await playing()), 10) && (await rainOf()).kept === null, JSON.stringify([await playing(), (await rainOf()).kept]));
+    const season = await ask('archive/keep', { id: one?.id, season: 0 }), both = async () => (await houseOf()).seasons[0].parts.map((p) => p.kept?.state); check('a season comes one after another', season.added >= 1 && !!await until(async () => (await both()).filter((s) => s === 'ready').length === season.added, 60), JSON.stringify([season, await both()])); for (const f of (await films()).filter((x) => x.from === 'archive')) await ask('films/remove', { id: f.id });
     check('taken away it is gone from the box', (await ask('archive', { url: '' })).status === 200 && (await state()).films.archive === null && !(await ask('archive')).set); await ask('tiles', { tiles: (await state()).tiles.filter((t) => t.target !== 'archive') });
   }
   await ask('key', { key: 'home' });
@@ -926,6 +954,7 @@ db.commit()`, file, ...mine3]);
     for (let i = 0; i < 6 && !atHome(); i++) { await ask('key', { key: 'back' }); await sleep(1500); }
     check('and so does Back', atHome(), top());
     await ask('open', { pkg: LIVE }); await until(liveOn, 15);
+    light.memory('with the live TV open');
     const it = pidOf(PKG + ':live'); quiet(() => sh('am crash ' + it));
     if (await until(() => pidOf(PKG + ':live') !== it, 10)) check('when it falls over, Kashi and the phone\'s line stay', pidOf(PKG) === first0 && (await state()).status === 200, `${first0} ${pidOf(PKG)}`); else note('the live TV could not be brought down here');
     shot('live-fallen'); if (!atHome()) await tap(/^(Close app|بستن برنامه|OK)$/i);
@@ -994,7 +1023,7 @@ db.commit()`, file, ...mine3]);
   if (up) {
     const got = () => shLater(`printf 'GET / HTTP/1.0\\r\\nHost: kashi.test\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`);
     check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from kashi.test'), 15), reached.slice(-5).join());
-    let big = ''; await cover(app.pkg); const byIt = await costs(async () => { big = await bigBy('198.51.100.7', 80); });
+    let big = ''; await cover(app.pkg); const byIt = await costs(async () => { big = await bigBy('198.51.100.7', 80); }, true);
     check('and is counted as that, once', Number(big) > BIG.length && about24(byIt[app.pkg]?.[1]) && Object.values(byIt).reduce((a, [d, v]) => a + d + v, 0) < 31, JSON.stringify([big, byIt])); note(`24 MB by the VPN: ${JSON.stringify(byIt)}`);
     await ask('key', { key: 'home' }); await until(atHome, 15);
     // Kashi's own traffic stays outside of the tunnel, and the live TV is a part of Kashi: it goes in by the VPN's own door
@@ -1162,6 +1191,9 @@ db.commit()`, file, ...mine3]);
   }
 
   if (PART !== '1') {
+  // ---- how heavy it is on the box
+  await light.all(app.pkg).catch((e) => note('light: ' + e.stack));
+
   // ---- the family's own voices and pictures, as phones record them: they play by themselves, and stay until «دیدم»
   const voiceOf = async (id) => ((await ask('voice')).messages || []).find((v) => v.id === id) || {};
   const speak = async (file, kind, seconds) => {

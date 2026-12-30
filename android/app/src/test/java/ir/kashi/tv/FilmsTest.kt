@@ -94,6 +94,13 @@ class FolderTest {
         assertEquals("further in, a folder is what somebody made", listOf("Series/Music"), Folder.list(root, "Series")!!.map { it.path })
     }
 
+    /** The next part of a series comes by itself, the next film of a folder does not. */
+    @Test fun whatGoesOnByItself() {
+        fun on(a: String, b: String) = Folder.goesOn(File(a), File(b))
+        assertTrue(on("Shahrzad.S01E01.720p.mkv", "shahrzad.s01e02.mkv")); assertTrue(on("Show.S01E12.mkv", "Show.S02E01.mkv")); assertTrue(on("S01E01.mkv", "S01E02.mkv"))
+        assertFalse(on("Shahrzad.S01E12.mkv", "Zakhm.S01E01.mkv")); assertFalse(on("The.Matrix.1999.mkv", "The.Mummy.1999.mkv")); assertFalse(on("Show.S01E12.mkv", "The.Matrix.1999.mkv")); assertFalse(on("1.mp3", "2.mp3"))
+    }
+
     @Test fun nothingOutside() {
         put("a.mkv"); put("Android/data/secret"); File(tmp.root, "outside").writeText("x")
         fun remove(path: String): String? = try { Bin(root, { 2L }, 1L).put(Filing.at(root, path)); null } catch (e: No) { e.message }
@@ -181,6 +188,18 @@ class FilmsStoreTest {
         assertEquals(listOf(stays.id), films().list().map { it.id })
     }
 
+    /** One of the archive that is kept on the box. */
+    @Test fun aPartOfTheArchive() {
+        val all = films(); val url = "https://a.ir/1.mp4?key=secret"
+        fun add(part: String) = all.add("خانه‌ی سبز 2001 · فصل ۱ · قسمت ۱.mp4", 0, Films.ARCHIVE, url, Films.SEEN, "box", part)
+        val f = add("a:1").first!!; assertEquals(f, all.of("a:1")); assertNull(all.of("a:2")); assertNull(all.of("")); assertEquals("no guessing at a name the archive gave", "خانه‌ی سبز 2001 · فصل ۱ · قسمت ۱", f.title)
+        assertEquals("the same part is there once", f, add("a:1").first); assertEquals("another one with the same name is another", 2, add("a:2").let { all.list().size }); assertEquals(f, all.next())
+        all.stop(f, Films.TOO_LARGE); add("a:1"); assertEquals("asked for again it is tried again", "", f.said)
+        all.told(f, 1, ""); all.piece(f, 0, ByteArray(1)); assertEquals(Films.READY, f.state); assertEquals(f, add("a:1").first); assertEquals(Films.READY, f.state)
+        assertEquals("a:1", films().of("a:1")!!.of); assertFalse("the key in it is nobody's to know", "secret" in "${all.json()}")
+        all.reached(f, 97 * 60_000, 100 * 60_000, false); now += hour; assertTrue("it plays under the archive's name", all.sweep("a:1").isEmpty()); assertEquals(listOf(f), all.sweep("")); assertNull(all.of("a:1"))
+    }
+
     @Test fun aWrongClockTakesNothing() {
         now = 5
         val all = films(); val f = all.film("a.mkv", 1, "2d"); all.piece(f, 0, ByteArray(1))
@@ -248,6 +267,16 @@ class FetchTest {
         assertEquals("The.Film.2020.mkv", f.name); assertEquals(film.size.toLong(), f.size)
         assertEquals(0L, fetch.work()); assertEquals(Films.READY, f.state); assertArrayEquals(film, films.file(f)!!.readBytes())
         assertNull(fetch.work()); assertEquals(film.size.toLong(), taken)
+    }
+
+    /** One of the archive: straight there whatever the VPN does, to the address it has by now, and its subtitles before it. */
+    @Test fun bringsOneOfTheArchive() = with { site, films, _ ->
+        var now = "/secret"; val brought = ArrayList<Long>(); val nowhere = java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", 1))
+        val fetch = Fetch(films, where = { site.at(now) }, beside = { brought += it.got; films.sub(it, "فارسی.srt", "1".toByteArray()) }) { nowhere }
+        val f = films.add("باران.mkv", 0, Films.ARCHIVE, site.at("/old"), Films.SEEN, "box", "a:1").first!!
+        fetch.work(); assertEquals(Films.STOPPED, f.state); assertTrue(f.said, "۴۰۳" in f.said); assertTrue(site.asked.none { "/old" in it })
+        now = "/f/The.Film.2020.mkv?k=2"; films.go(f); site.breaks = true; fetch.work(); assertTrue(f.got > 0); site.breaks = false; assertEquals(0L, fetch.work())
+        assertArrayEquals(film, films.file(f)!!.readBytes()); assertEquals("not again in the middle of it", listOf(0L, 0L), brought); assertEquals(listOf("فارسی.srt"), Folder.subs(films.file(f)!!).map { it.name })
     }
 
     @Test fun goesOnWhereTheLineBroke() = with { site, films, fetch ->

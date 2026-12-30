@@ -25,15 +25,20 @@ function site(out, jsqr, name = version(), shared = process.env.KASHI_RELAY || '
   put('    <div id="tiles"></div>', own('install.html'));
   put('<script src="app.js">', '<script src="line.js"></script>\n<script src="seal.js"></script>\n<script src="way.js"></script>\n');
   put('</body>', '<script src="bell.js"></script>\n<script src="trial.js"></script>\n<script src="shell.js"></script>\n');
+  // The rule above stands in the page itself, and behind one Chrome looks no further ahead: each script would be asked for only when the one before it
+  // is there, and the letters only when the first of them is to be drawn.
+  put('</head>', [...html.matchAll(/<script src="([^"]+)">/g)].map(([, f]) => `<link rel="preload" as="script" href="${f}">\n`).join('')
+    + [500, 800].map((w) => `<link rel="preload" as="font" type="font/ttf" crossorigin href="vazirmatn_${w}.ttf">\n`).join(''));
   fs.writeFileSync(path.join(out, 'index.html'), html);
   // a one-tap link's page, for who may never have seen Kashi
   html = fs.readFileSync(path.join(remote, 'link.html'), 'utf8'); put('<title>', RULE); put('<!-- link.js first', '<script src="seal.js"></script>\n');
   fs.writeFileSync(path.join(out, 'l.html'), html); fs.copyFileSync(path.join(remote, 'link.js'), path.join(out, 'link.js'));
 
   const files = fs.readdirSync(out).filter((f) => f !== 'sw.js' && f !== 'index.html').sort();
-  const all = crypto.createHash('sha256'); for (const f of [...files, 'index.html']) all.update(f).update(fs.readFileSync(path.join(out, f)));
+  // each with its mark, so that a phone which has the version before brings only what is new
+  const all = crypto.createHash('sha256'), marks = {}; for (const f of ['index.html', ...files]) { const raw = fs.readFileSync(path.join(out, f)); all.update(f).update(raw); marks[f === 'index.html' ? './' : f] = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24); }
   // all nine themes too, not a megabyte in all: one may be chosen while the phone has no internet
-  fs.writeFileSync(path.join(out, 'sw.js'), own('sw.js').replace('kashi-VERSION', 'kashi-' + all.digest('hex').slice(0, 12)).replace('FILES = []', 'FILES = ' + JSON.stringify(['./', ...files])));
+  fs.writeFileSync(path.join(out, 'sw.js'), own('sw.js').replace('kashi-VERSION', 'kashi-' + all.digest('hex').slice(0, 12)).replace('FILES = {}', () => 'FILES = ' + JSON.stringify(marks)));
   return files;
 }
 module.exports = { site };

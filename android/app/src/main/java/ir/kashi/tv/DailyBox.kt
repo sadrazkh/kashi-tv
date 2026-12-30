@@ -52,7 +52,11 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
 
     override fun again(on: Boolean) { again = on; if (!on) last.done() }
 
-    override fun somebody() = alone.somebody()
+    override fun somebody() { alone.somebody(); chain.somebody() }
+
+    /** One part after another comes by itself. Beside [alone]: whoever watches a series is not taken for nobody when a programme has its hour. */
+    private val chain = Alone()
+    fun wentOn() = chain.wentOn(SystemClock.elapsedRealtime(), volume())
 
     override fun has(id: String) = list.find(id) != null
 
@@ -78,7 +82,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
             if (HomeActivity.live == null && t - asked > 90_000 || a.step == Asking.Step.ASKS && !a.again && (p == null || !has(a.p.id))) end(a, Daily.STAYED)
             return
         }
-        if (alone.asks(t, volume(), HomeActivity.touched) { power.isInteractive && parts.box.busy() }) return still(p)
+        if (listOf(alone, chain).any { it.asks(t, volume(), HomeActivity.touched) { power.isInteractive && parts.box.busy() } }) return still(p)
         if (p == null) return asWas(t)
         // whoever turned it on after that hour does not want it off, and one that sleeps already needs nothing
         if (p.kind == Daily.SLEEP) {
@@ -117,7 +121,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         if (!again || Kashi.used || t > 15 * 60_000) return last.done()
         val ready = when (what.kind) {
             Last.FILE -> File(what.value).isFile                                                // a flash takes its time
-            Daily.FILM -> if (Archive.has(what.value)) AndroidBox.hasNetwork(ctx) && parts.cinema.archive.part(what.value) != null else parts.cinema.films.run { find(what.value)?.let(::file) }?.isFile == true
+            Daily.FILM -> if (Archive.has(what.value)) parts.cinema.archive.part(what.value) != null && (parts.cinema.here(what.value) != null || AndroidBox.hasNetwork(ctx)) else parts.cinema.films.run { find(what.value)?.let(::file) }?.isFile == true
             else -> AndroidBox.hasNetwork(ctx) && (!parts.vpnWanted || parts.box.vpnUp(0) || t > 3 * 60_000)
         }
         val free = Kashi.message.value == null && Kashi.calling.value == null && parts.pairing.code.value == null && !parts.wifi.hotspot.open.value && !Kashi.slides.value &&

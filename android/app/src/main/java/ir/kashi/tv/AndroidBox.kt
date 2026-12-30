@@ -33,6 +33,7 @@ import com.irnetfree.vpn.vpn.XrayVpnService
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.text.Collator
 import java.time.Instant
@@ -46,7 +47,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private val pm = ctx.packageManager
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val power = ctx.getSystemService(PowerManager::class.java)
-    val installer = Installer(ctx, parts.shell, { parts.news.found(it) }, { parts.usage.last() }) { start(it) }
+    val installer = Installer(ctx, parts.shell, { whatsNew.of(it); parts.news.found(it) }, { parts.usage.last() }) { start(it) }
+    val whatsNew: WhatsNew by lazy { WhatsNew(File(ctx.filesDir, "whatsnew.json"), installer::notes) }
 
     override fun state(): JSONObject {
         val stream = AudioManager.STREAM_MUSIC; val wish = wish(); val onNow = onTv.json()
@@ -59,7 +61,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("version", BuildConfig.VERSION_NAME)
             .put("parts", JSONObject().put("vpn", BuildConfig.VPN_VERSION).put("live", BuildConfig.LIVE_VERSION))
             .put("autoUpdate", parts.autoUpdate)
-            .put("update", JSONObject().put("latest", parts.news.latest).put("ask", parts.news.ask.value.isNotEmpty()).put("own", installer.own.value.name.lowercase()))
+            .put("update", JSONObject().put("latest", parts.news.latest).put("ask", parts.news.ask.value.isNotEmpty()).put("own", installer.own.value.name.lowercase())
+                .put("brings", JSONArray(whatsNew.lines.value.map { "$it" })))
             .put("screen", parts.screen.can)
             .put("films", films.brief())
             .put("fast", parts.shell.known)                         // the quick way to the picture (Screen)

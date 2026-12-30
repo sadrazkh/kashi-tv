@@ -36,6 +36,9 @@ class Usage(private val dir: File, private val boot: String, private val built: 
     private var changed = false
     /** What the phones at home were given, or gave, since it was last written. */
     private var homely = 0L
+    /** What had come in and not yet out of the VPN at the last looks, and was taken for gone past it: from whom, to whom, how much; and of which day. */
+    private val held = LinkedHashMap<Pair<String, String>, Long>()
+    private var heldOn: LocalDate? = null
     /** The day of the small file. */
     private var open: LocalDate? = null
     /** Of this day so far, as it was at the last look. */
@@ -96,13 +99,15 @@ class Usage(private val dir: File, private val boot: String, private val built: 
 
         val by = minOf(left, inside + inside / 10)              // the VPN's own wrapping belongs to it
         val past = left - by
+        // more came out of the VPN than went in: it was holding that at the last look
+        if (tun == null || heldOn != today()) held.clear() else givenOn(whole(inside) - left)
         when (val on = if (left < LITTLE || slept) REST else who()) {
             // the live TV goes by the VPN's own door, and not with the other apps
             LIVE -> { add(REST, by, true); add(LIVE, past, door) }
             // a film from an address goes straight, past the VPN, as nearly all of Kashi's own
-            FILMS, REST -> { add(REST, by, true); add(on, past, false) }
+            FILMS, REST -> { add(REST, by, true); add(on, past, false); if (tun != null) hold(on, REST, past) }
             // where most of it did not go by the VPN, this app was told to go past it
-            else -> { add(on, by, true); add(if (past > by) on else REST, past, false) }
+            else -> { add(on, by, true); (if (past > by) on else REST).let { add(it, past, false); if (tun != null) hold(it, on, past) } }
         }
         sofar = ofToday()
         // were Kashi to end now, all since the last writing would be taken for internet
@@ -110,15 +115,31 @@ class Usage(private val dir: File, private val boot: String, private val built: 
     }
     private fun ofToday() = today()?.let { days[it] }?.values?.sumOf { it.all } ?: 0L
 
+    /** A download is up to a few MB further on the box's own line than out of the VPN. Whether it was that, or went past it, the next looks tell. */
+    private fun hold(from: String, to: String, bytes: Long) {
+        if (bytes < LITTLE) return
+        heldOn = today(); held.merge(nameOf(from) to nameOf(to), bytes) { a, b -> a + b }; held.replaceAll { _, n -> minOf(n, HELD) }
+    }
+    private fun givenOn(late: Long) {
+        var n = late; val day = days[heldOn ?: return] ?: return
+        for (k in held.keys.toList()) {
+            val was = day[k.first] ?: continue; val some = minOf(n, held.getValue(k), was.direct); if (some <= 0) continue
+            was.direct -= some; if (was.all == 0L) day.remove(k.first); add(k.second, some, true); n -= some
+            if (some == held[k]) held.remove(k) else held[k] = held.getValue(k) - some
+        }
+    }
+
     /** With the heads of its packets. */
     private fun whole(bytes: Long) = bytes + bytes / 25
 
     private fun add(who: String, bytes: Long, vpn: Boolean) {
         if (bytes <= 0) return
-        val s = into().getOrPut(who.takeIf { NAME.matches(it) } ?: REST, ::Sum)
+        val s = into().getOrPut(nameOf(who), ::Sum)
         if (vpn) s.vpn += bytes else s.direct += bytes
         changed = true
     }
+
+    private fun nameOf(who: String) = who.takeIf { NAME.matches(it) } ?: REST
 
     /** Null: the box does not know it yet. Many wake with a wrong time. */
     private fun today(): LocalDate? = now().takeIf { it >= built }?.let { Instant.ofEpochMilli(it).atZone(zone()).toLocalDate() }
@@ -197,6 +218,8 @@ class Usage(private val dir: File, private val boot: String, private val built: 
         private const val APPS = 20
         const val KEEP = 5 * 60_000L
         private const val MUCH = 64L shl 20
+        /** More than this the VPN does not hold of one app. */
+        private const val HELD = 16L shl 20
         /** Longer than any two looks are apart: the box was asleep, or Kashi not there, and nobody knows what was on. */
         private const val SLEPT = 60_000L
         /** For less than this in a few seconds nobody looks what is on. */

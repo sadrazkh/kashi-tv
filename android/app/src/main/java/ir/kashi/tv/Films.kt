@@ -16,7 +16,8 @@ import java.util.logging.Logger
  */
 class Films(saved: String?, private val save: (String) -> Unit, private val clock: () -> Long, private val sane: Long,
             private val room: (File) -> Long = File::getUsableSpace, private val bin: (String) -> Boolean = { false }, private val home: (String) -> File?) {
-    class Film(val id: String, val name: String, val from: String, val url: String, val place: String, val began: Long) {
+    /** [of]: the part of the archive that this is; empty: none. */
+    class Film(val id: String, val name: String, val from: String, val url: String, val place: String, val began: Long, val of: String = "") {
         /** 0: not known yet. */
         @Volatile var size = 0L
         @Volatile var got = 0L
@@ -35,7 +36,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         /** A piece of it came a moment ago (not kept). */
         @Volatile var moved = 0L
 
-        val title get() = Names.title(name)
+        val title get() = if (of.isEmpty()) Names.title(name) else Names.stem(name)      // the archive has said what it is called
         val state get() = when { arrived > 0 -> READY; trouble != null -> STOPPED; moved != 0L && System.nanoTime() - moved < 12_000_000_000 -> COMING; else -> WAITING }
         /** When it goes by itself; null: it does not, or not before it was watched. */
         val until: Long? get() = when {
@@ -55,7 +56,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     init {
         whole = runCatching { JSONArray(saved ?: "[]") }.getOrNull()?.let { a ->
             for (i in 0 until a.length()) a.optJSONObject(i)?.let { o ->
-                all += Film(o.getString("id"), o.getString("name"), o.optString("from"), o.optString("url"), o.optString("place", BOX), o.optLong("began")).apply {
+                all += Film(o.getString("id"), o.getString("name"), o.optString("from"), o.optString("url"), o.optString("place", BOX), o.optLong("began"), o.optString("of")).apply {
                     size = o.optLong("size"); keep = o.optString("keep", NEVER); arrived = o.optLong("arrived"); seen = o.optLong("seen")
                     at = o.optLong("at"); length = o.optLong("length"); trouble = why(o); tag = o.optString("tag")
                 }
@@ -79,7 +80,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         save(JSONArray(all.map { f ->
             JSONObject().put("id", f.id).put("name", f.name).put("from", f.from).put("url", f.url).put("place", f.place).put("began", f.began)
                 .put("size", f.size).put("keep", f.keep).put("arrived", f.arrived).put("seen", f.seen).put("at", f.at).put("length", f.length)
-                .put("said", f.trouble?.fa ?: "").put("saidEn", f.trouble?.en ?: "").put("tag", f.tag)
+                .put("said", f.trouble?.fa ?: "").put("saidEn", f.trouble?.en ?: "").put("tag", f.tag).put("of", f.of)
         }).toString())
         if (!quietly) changed.value++
     }
@@ -88,6 +89,8 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     /** Null: its flash is not there. */
     fun file(f: Film): File? = dir(f)?.let { File(it, f.name) }
     @Synchronized fun find(id: String): Film? = all.firstOrNull { it.id == id }
+    /** The one that is this part of the archive, whole or on its way; not on a flash that is away. */
+    @Synchronized fun of(part: String): Film? = if (part.isEmpty()) null else all.firstOrNull { it.of == part && home(it.place) != null }
     /** The newest first; those on a flash that is away are away with it. */
     @Synchronized fun list(): List<Film> = all.filter { home(it.place) != null }.sortedByDescending { it.began }
 
@@ -102,18 +105,19 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     }
 
     /** The film, or what is in the way. */
-    @Synchronized fun add(name: String, size: Long, from: String, url: String, keep: String, place: String): Pair<Film?, String?> {
+    @Synchronized fun add(name: String, size: Long, from: String, url: String, keep: String, place: String, part: String = ""): Pair<Film?, String?> {
         val called = Names.safe(name)
         if (keep !in KEEPS) return null to tx("نگفتی کی پاک شود", "You didn’t say when to delete it")
         val home = home(place) ?: return null to if (place == BOX) tx("حافظه‌ی باکس هنوز آماده نیست. کمی بعد دوباره بزن.", "The box’s storage isn’t ready yet. Try again in a moment.") else tx("این فلش دیگر وصل نیست", "This USB drive is no longer plugged in")
+        of(part)?.let { f -> if (f.arrived == 0L) go(f); return f to null }
         // the same again goes on where it was left
-        all.firstOrNull { it.from == from && it.arrived == 0L && it.place == place && if (from == LINK) it.url == url else it.name == called && it.size == size }?.let { f ->
+        all.firstOrNull { part.isEmpty() && it.from == from && it.arrived == 0L && it.place == place && if (from == LINK) it.url == url else it.name == called && it.size == size }?.let { f ->
             f.keep = keep; go(f)
             return f to null
         }
         if (all.size >= MAX) return null to tx("فهرست پر است. اول چند تا را پاک کن.", "The list is full. Delete a few first.")
         noRoom(size, place)?.let { return null to it.toString() }
-        val f = Film(ByteArray(6).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }, called, from, url, place, clock())
+        val f = Film(ByteArray(6).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }, called, from, url, place, clock(), part)
         f.size = size; f.keep = keep
         if (!File(home, f.id).mkdirs()) return null to tx("روی این حافظه نمی‌شود نوشت", "This storage can’t be written to")
         all += f; kept()
@@ -169,7 +173,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
     @Synchronized fun stop(f: Film, why: Words) { if (f in all) { f.trouble = why; kept() } }
     /** Once more, with what is really there of it. */
     @Synchronized fun go(f: Film) { file(f)?.let { f.got = minOf(f.got, it.length()) }; f.trouble = null; kept() }
-    @Synchronized fun next(): Film? = all.firstOrNull { it.from == LINK && it.arrived == 0L && it.trouble == null && home(it.place) != null }
+    @Synchronized fun next(): Film? = all.firstOrNull { it.from != PHONE && it.arrived == 0L && it.trouble == null && home(it.place) != null }
 
     @Synchronized fun keep(f: Film, keep: String): Boolean {
         if (keep !in KEEPS) return false
@@ -214,7 +218,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         // what a power cut left behind of ones that are gone
         // (on the box only: a flash may have been in another TV, and those are that one's)
         if (whole) home(BOX)?.listFiles()?.filter { d -> all.none { it.id == d.name } }?.forEach { it.deleteRecursively() }
-        return all.filter { f -> f.id != on && (f.until ?: Long.MAX_VALUE) <= now && home(f.place) != null }.onEach { remove(it) }
+        return all.filter { f -> f.id != on && (f.of.isEmpty() || f.of != on) && (f.until ?: Long.MAX_VALUE) <= now && home(f.place) != null }.onEach { remove(it) }
     }
 
     fun json(): JSONArray = JSONArray(list().map { f ->
@@ -227,6 +231,7 @@ class Films(saved: String?, private val save: (String) -> Unit, private val cloc
         const val BOX = "box"
         const val PHONE = "phone"
         const val LINK = "link"
+        const val ARCHIVE = "archive"
         const val READY = "ready"; const val COMING = "coming"; const val WAITING = "waiting"; const val STOPPED = "stopped"
         const val SEEN = "seen"; const val NEVER = "never"
         private val DAYS = mapOf("2d" to 2, "7d" to 7)

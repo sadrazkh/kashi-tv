@@ -4,7 +4,10 @@
 // This phone's own choice: the TV has another of its own (Settings).
 const ENGLISH = localStorage.getItem('kashi-lang') === 'en', LOCALE = ENGLISH ? 'en-GB' : 'fa-IR', EN = {};
 document.documentElement.lang = ENGLISH ? 'en' : 'fa'; document.documentElement.dir = ENGLISH ? 'ltr' : 'rtl';
-if (ENGLISH) for (const f of ['page', 'app', 'rooms', 'live']) document.write(`<script src="en-${f}.js"><\/script>`);
+if (ENGLISH) {
+  const all = ['page', 'app', 'rooms', 'live'].map((f) => `en-${f}.js`);          // asked for at once, and run in this order
+  document.write([...all.map((f) => `<link rel="preload" as="script" href="${f}">`), ...all.map((f) => `<script src="${f}"><\/script>`)].join(''));
+}
 
 /** Numbers as this phone reads them. */
 const digits = (s) => (ENGLISH ? String(s) : String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]));
