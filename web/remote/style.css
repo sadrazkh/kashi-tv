@@ -3,9 +3,9 @@
 :root {
   --night: #0f2a2b; --well: #0a1f20; --line: #2c5254; --cream: #fff4df; --soft: #b9cdc6; --ink: #15201f; --gold: #f0b23e; --red: #b8324f;
   /* how the page is read. For what has a direction of its own, as a film's name, or lies in what has: the rest goes by start and end */
-  --dir: rtl; --start: right; --on: -1; --digits: persian; --comma: "، ";
+  --dir: rtl; --start: right; --digits: persian; --comma: "، ";
 }
-:root[dir=ltr] { --dir: ltr; --start: left; --on: 1; --digits: decimal; --comma: ", "; }
+:root[dir=ltr] { --dir: ltr; --start: left; --digits: decimal; --comma: ", "; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html { background: var(--night); color: var(--cream); font: 500 18px/1.6 Vazir, Tahoma, sans-serif; }
@@ -186,9 +186,9 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #films section > * { min-width: 0; }
 .drawing { display: inline-grid; place-items: center; font-style: normal; flex: none; }
 #app .drawing svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.meter { display: block; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-/* --part: how much of it, from 0 to 1 (refill() in films.js) */
-.meter > i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--gold); transform: translateX(calc(var(--on) * (var(--part, 0) - 1) * 100%)); transition: transform .4s; }
+.meter { --round: 4px; display: block; height: 8px; border-radius: var(--round); background: var(--line); overflow: hidden; }
+/* --part: how much of it, from 0 to 1 (refill() in films.js). Its end is as round as it would be if nothing had made it narrower. */
+.meter > i { display: block; width: 100%; height: 100%; border-radius: calc(var(--round) / max(var(--part, 0), .001)) / var(--round); background: var(--gold); transform: scaleX(var(--part, 0)); transform-origin: var(--start); transition: transform .4s; }
 /* what plays */
 #films #playing, #films #sending { padding: 16px; border: 2px solid var(--gold); border-radius: 20px; background: var(--well); }
 #playTitle, #sendName { overflow-wrap: anywhere; text-align: start; }
@@ -233,7 +233,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 .still { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--well); border: 1px solid var(--line); color: var(--soft); }
 .still img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #app .still svg { width: 32px; height: 32px; }
-.still .meter { position: absolute; inset: auto 0 0; height: 6px; border-radius: 0; background: #0009; direction: ltr; --on: 1; }
+.still .meter { position: absolute; inset: auto 0 0; height: 6px; --round: 0px; --start: left; background: #0009; direction: ltr; }
 .words { display: grid; gap: 3px; min-width: 0; }
 .words b { overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: var(--start); }
 .words small, .place small, #placePick small { font-weight: 500; font-size: .85rem; line-height: 1.5; opacity: .85; }
