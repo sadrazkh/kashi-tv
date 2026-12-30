@@ -66,9 +66,9 @@ function drawAir() {
 }
 
 /** A press; no answer from before it puts back what the page shows since. */
-async function act(path, body, done) {
+async function act(path, body, done, seconds = 25) {
   acting++; acts++;
-  try { return await tell(path, body, done, 25); } finally { acting--; acts++; askSoon(); }
+  try { return await tell(path, body, done, seconds); } finally { acting--; acts++; askSoon(); }
 }
 /** A button under what is on. [then]: how it is with that, shown at once. */
 function command(what, then) {
@@ -128,8 +128,9 @@ async function showGuide(id) {
   try {
     const { programmes } = await ask('live/programmes?id=' + encodeURIComponent(id), null, 20);
     if (guide !== id) return;
-    if (!programmes.length) return say(tr`جدول پخش این شبکه پیدا نشد.`);
-    $('programmes').replaceChildren(...programmes.map((p) => el('li', {}, el('b', { textContent: p.start <= nowThere() ? tr`الان` : hour(p.start) }), el('span', { textContent: p.title }))));
+    const c = air?.channel?.id === id ? air.channel : { id, name: id };
+    if (!programmes.length) { say(tr`جدول پخش این شبکه پیدا نشد.`); return $('programmes').prepend(...dailyDoor(c)); }
+    $('programmes').replaceChildren(...dailyDoor(c), ...programmes.map((p) => el('li', {}, el('b', { textContent: p.start <= nowThere() ? tr`الان` : hour(p.start) }), el('span', { textContent: p.title }), ...dailyShow(c, p))));
   } catch (e) { if (guide === id) say(why(e)); }
 }
 $('airGuide').onclick = () => showGuide(guide ? null : air.channel.id);
@@ -276,18 +277,22 @@ $('listMore').onclick = () => moreOf(listed);
 function moreNear() { if (tab === 'channels' && listed?.more && $('listMore').getBoundingClientRect().top < innerHeight + 700) moreOf(listed); }
 document.addEventListener('scroll', moreNear, { passive: true, capture: true });
 
+/** A channel to press: its picture, its name, and a line for what is said of it. */
+function channelTop(c, onclick) {
+  const line = el('small'); return { line, top: el('button', { className: 'channel', onclick }, logo(c), el('span', { className: 'words' }, named('b', c.name), line)) };
+}
+/** What it shows. Found by the name of what it will show: that, and not what is on, is why it is here. */
+const showsOf = (c) => (c.found?.start > nowThere() ? whenIs(c.found.start) + ': ' + c.found.title : running(c)?.title || '');
 /** One channel. Its row stays as it is while the words on it change. */
 function strip(c, list) {
-  const line = el('small'), top = el('button', { className: 'channel', onclick: () => tune(c, list) }, logo(c), el('span', { className: 'words' }, named('b', c.name), line));
+  const { line, top } = channelTop(c, () => tune(c, list));
   const star = el('button', { className: 'star', ariaLabel: tr`علاقه‌مندی: ${c.name}`, onclick: () => favour(c, !c.fav) }, drawing('star')), node = el('li', {}, top, star);
   node.dataset.id = c.id;
   const tellHow = () => {
     const here = air?.channel?.id === c.id;
     if (here) c.fav = air.channel.fav;                   // it may have been chosen on the TV
     if (here !== top.hasAttribute('aria-current')) { if (here) top.setAttribute('aria-current', 'true'); else top.removeAttribute('aria-current'); }
-    // found by the name of what it will show: that, and not what is on, is why it is here
-    const due = c.found?.start > nowThere() && whenIs(c.found.start) + ': ' + c.found.title;
-    sayIn(line, (here && saysNow()) || [here && tr`روی تلویزیون`, due || running(c)?.title].filter(Boolean).join(' · ') || land(c.country || '') || '\u00a0');
+    sayIn(line, (here && saysNow()) || [here && tr`روی تلویزیون`, showsOf(c)].filter(Boolean).join(' · ') || land(c.country || '') || '\u00a0');
     if (star.getAttribute('aria-pressed') !== String(!!c.fav)) star.setAttribute('aria-pressed', String(!!c.fav));
   };
   tellHow();

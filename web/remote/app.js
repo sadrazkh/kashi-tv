@@ -921,14 +921,14 @@ const TABS = ['home', 'keys', 'more'];
 /** The pages of what can be open on the TV: they share one tab (drawHere in now.js). [INNER]: what one of them has in it, with a way back of its own. */
 const STAGES = ['channels', 'youtube', 'films'], INNER = ['tubeFound', 'tubeChannel'];
 /** What a page asks the box for when it is opened, and what it does when it is left. */
-const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => loadLive(), sayPage: () => { readReminders().catch((e) => toast(why(e))); openVoice(); }, photosPage: () => fetchFor('photos', (r) => { photos = r.photos; drawPhotos(); }),
+const OPENS = { keys: () => look(), films: () => loadFilms(), channels: () => loadLive(), sayPage: () => { readReminders().catch((e) => toast(why(e))); openVoice(); }, photosPage: () => { fetchFor('photos', (r) => { photos = r.photos; drawPhotos(); }); loadDaily(); },
   accessPage: () => watchAccess(), netPage: () => { if ('wifi' in state) lookForWifi(); }, appsPage: () => fetchFor('apps', (r) => { apps = r.apps; drawApps(); }), phonesPage: () => { loadPhones(); fetchFor('links', (r) => drawLinks(r.links)); } };
 const LEAVES = { keys: () => writing(false), netPage: () => leaveWifi() };
 /** What can lie over a page: the picture on the whole phone, and what now.js and the app (shell.js) add. */
 const OVER = { full: (on) => grow(on) }, lies = new Set();
 /** Besides a film on its way, what a page would lose if it were loaded anew: each says whether it has such a thing. */
 const UNSAVED = [], unsaved = () => onItsWay() || UNSAVED.some((f) => f());
-const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'carePage' ? hasCare() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
+const may = (p) => (p === 'films' ? hasFilms() : p === 'channels' ? hasLive() : p === 'youtube' ? hasYoutube() : p === 'filesPage' ? settings() && hasFiles() : p === 'backupPage' ? settings() && hasBackup() : p === 'accessPage' ? settings() && knowsAccess() : p === 'carePage' ? hasCare() : p === 'dailyPage' ? settings() && hasDaily() : p === 'now' ? tells() : ['home', 'keys'].includes(p) || p in OVER || settings());
 const rowOf = (page) => document.querySelector(`#more [data-page="${page}"]`);
 
 /**
@@ -1005,7 +1005,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare(); otherVoice(); otherCalls();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare(); otherVoice(); otherCalls(); otherDaily();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
@@ -1026,7 +1026,7 @@ async function refresh() {
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTongue(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
-    sawTube(); sawFiles(); sawBackup(sent); sawCare(); sawVoice(); sawCall();
+    sawTube(); sawFiles(); sawBackup(sent); sawCare(); sawVoice(); sawCall(); sawDaily();
     // who sent one waits for its «دیدم»
     if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();
