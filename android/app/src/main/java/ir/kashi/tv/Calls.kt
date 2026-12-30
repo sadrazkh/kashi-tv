@@ -6,9 +6,10 @@ import java.security.SecureRandom
 
 /**
  * «به من زنگ بزن»: somebody before the TV wants to be called, and one of the family answers on their phone (docs/api.md). It lies here until
- * then, for the phones that get no news too: they see it once Kashi is opened. [now]: Kashi's clock.
+ * then, for the phones that get no news too: they see it once Kashi is opened. [now]: Kashi's clock, not to be
+ * believed before [sane].
  */
-class Calls(stored: String?, private val save: (String) -> Unit, private val now: () -> Long) {
+class Calls(stored: String?, private val save: (String) -> Unit, private val sane: Long = 0, private val now: () -> Long) {
     /** [to]: the one phone it is for; empty: any of them. [by]: who answered, [done]: when, 0 while nobody did. */
     data class Call(val id: String, val to: String, val at: Long, val by: String = "", val done: Long = 0) {
         fun isFor(phone: String) = to.isEmpty() || to == phone
@@ -28,9 +29,16 @@ class Calls(stored: String?, private val save: (String) -> Unit, private val now
     }
 
     /** The last one that this phone may answer, and nobody has. After a day it is no news any more. */
-    @Synchronized fun open(phone: String): Call? = list.lastOrNull { it.done == 0L && it.isFor(phone) && now() - it.at < DAY }
+    @Synchronized fun open(phone: String): Call? = counted().lastOrNull { it.done == 0L && it.isFor(phone) && now() - it.at < DAY }
     /** When it was last asked for; 0: not in the last [within] ms. */
-    @Synchronized fun lately(within: Long): Long = list.lastOrNull()?.at?.takeIf { now() - it in 0..within } ?: 0
+    @Synchronized fun lately(within: Long): Long = counted().lastOrNull()?.at?.takeIf { now() - it in 0..within } ?: 0
+
+    /** After a power cut the box may wake years ago: what was asked for then counts from the moment the clock is right. */
+    private fun counted(): List<Call> {
+        val t = now()
+        if (t >= sane && list.any { it.done == 0L && it.at < sane }) put(list.map { if (it.done == 0L && it.at < sane) it.copy(at = t) else it })
+        return list
+    }
 
     /** Who answered it, and whether that was this one just now. */
     class Answer(val call: Call, val first: Boolean)
@@ -44,7 +52,7 @@ class Calls(stored: String?, private val save: (String) -> Unit, private val now
     }
 
     /** For one phone, the newest first. */
-    @Synchronized fun json(phone: String): JSONArray = JSONArray(list.filter { it.isFor(phone) }.reversed().map { it.json() })
+    @Synchronized fun json(phone: String): JSONArray = JSONArray(counted().filter { it.isFor(phone) }.reversed().map { it.json() })
 
     private fun put(all: List<Call>) {
         list = all.takeLast(MAX)
