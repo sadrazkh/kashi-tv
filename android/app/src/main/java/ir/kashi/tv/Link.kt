@@ -1,7 +1,6 @@
 package ir.kashi.tv
 
 import android.content.Context
-import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
@@ -66,7 +65,7 @@ class Link(private val ctx: Context) {
             while (p.isAlive) {
                 val now = homeAddress()
                 if (now != null && now != told) { say(p, now); told = now }
-                Thread.sleep(Beat.wait(SystemClock.elapsedRealtime(), 3_000))
+                Thread.sleep(3_000)
             }
             Log.w(TAG, "ended: ${p.exitValue()}")
         } finally { program = null; p.destroy() }
