@@ -1,0 +1,13 @@
+{
+  "id": "ir.kashi.tv.service",
+  "description": "Kashi's door: the phones' way in, at home",
+  "services": [
+    {
+      "name": "ir.kashi.tv.service",
+      "description": "Kashi's door",
+      "commands": [
+        { "name": "open", "description": "Opens the door, and says on which port", "public": true }
+      ]
+    }
+  ]
+}

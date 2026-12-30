@@ -1,0 +1,15 @@
+{
+  "id": "ir.kashi.tv",
+  "version": "0.0.0",
+  "vendor": "Kashi",
+  "type": "web",
+  "main": "index.html",
+  "title": "کاشی",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#102a2b",
+  "iconColor": "#102a2b",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false
+}

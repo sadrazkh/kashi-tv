@@ -1,0 +1,6 @@
+{
+  "name": "ir.kashi.tv.service",
+  "version": "0.0.0",
+  "description": "Kashi's door: the phones' way in, at home",
+  "main": "service.js"
+}

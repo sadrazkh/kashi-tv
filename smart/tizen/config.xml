@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kashi for Samsung TVs. The version is put in by tools/smart.js. Every privilege here is of the public level: one of the partner level, and no home could sign it. -->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://sadrazkh.github.io/kashi-tv/" version="0.0.0" viewmodes="maximized">
+  <tizen:application id="KashiTV001.kashi" package="KashiTV001" required_version="4.0"/>
+  <name>کاشی</name>
+  <name xml:lang="en">Kashi</name>
+  <icon src="icon.png"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/screen.size.all"/>
+  <feature name="http://tizen.org/feature/web.service"/>
+  <access origin="*" subdomains="true"/>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+  <tizen:privilege name="http://tizen.org/privilege/application.info"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.audio"/>
+  <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
+  <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
+  <tizen:profile name="tv-samsung"/>
+  <!-- opened again by the door, it goes on where it was -->
+  <tizen:app-control>
+    <tizen:src name="index.html" reload="disable"/>
+    <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume"/>
+  </tizen:app-control>
+  <!-- the phones' way in, at home (service/door.js) -->
+  <tizen:service id="KashiTV001.door" auto-restart="false">
+    <tizen:content src="service/service.js"/>
+    <tizen:name>Kashi door</tizen:name>
+    <tizen:icon src="icon.png"/>
+    <tizen:description>Kashi door</tizen:description>
+    <tizen:category name="http://tizen.org/category/service"/>
+  </tizen:service>
+  <!-- background: a phone is answered while another app is in front -->
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="enable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>
