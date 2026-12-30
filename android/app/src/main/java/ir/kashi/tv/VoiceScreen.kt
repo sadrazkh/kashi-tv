@@ -118,7 +118,8 @@ internal fun sentAt(at: Long, now: Long, zone: ZoneId): String {
             delay(180_000)
         }
     }
-    LaunchedEffect(turn, stirred) { if (turn == Turn.AFTER) { delay(120_000); turn = Turn.ASKS } }
+    // left alone at its end, or put to rest in the middle of it
+    LaunchedEffect(turn, stirred, paused) { if (turn == Turn.AFTER || turn == Turn.PLAYS && paused) { delay(120_000); turn = Turn.ASKS } }
     val whole = turn == Turn.BELL || turn == Turn.PLAYS
     LaunchedEffect(whole) { if (whole) repeat(10) { withFrameNanos { }; if (runCatching { me.requestFocus() }.isSuccess) return@LaunchedEffect } }
 
