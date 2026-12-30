@@ -21,8 +21,8 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/** Puts an app on the box: a file from a phone at home, or a download. Android itself asks for the last word on the TV. */
-class Installer(private val ctx: Context, private val shell: ShellKeys, private val found: (String) -> Unit, private val show: (Intent) -> Words?) {
+/** Puts an app on the box: a file from a phone at home, or a download. Android itself asks for the last word on the TV. [soon]: it may be Kashi itself, which ends then. */
+class Installer(private val ctx: Context, private val shell: ShellKeys, private val found: (String) -> Unit, private val soon: () -> Unit, private val show: (Intent) -> Words?) {
     /** How it goes, for the phone to show; null: nothing was asked for yet. */
     val said = MutableStateFlow<Words?>(null)
     private val busy = AtomicBoolean()
@@ -42,7 +42,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
         val install = try { take(apk, size, Words("از گوشی می‌رسد", "Coming from the phone"), false) } catch (e: Exception) { busy.set(false); return Words("فایل کامل نرسید", "The file did not fully arrive").also { said.value = it }.toString() }
         thread(name = "install") {
             // the phone gets its answer first: with Kashi's own file this process ends on the way
-            try { Thread.sleep(1_000); install() } catch (e: Exception) { Log.w("Installer", e); said.value = Words("نصب نشد", "It was not installed") } finally { busy.set(false) }
+            try { Thread.sleep(1_000); soon(); install() } catch (e: Exception) { Log.w("Installer", e); said.value = Words("نصب نشد", "It was not installed") } finally { busy.set(false) }
         }
         return null
     }
@@ -56,7 +56,7 @@ class Installer(private val ctx: Context, private val shell: ShellKeys, private 
                 val c = follow(url)
                 if (c.responseCode != 200) { said.value = Words("دانلود نشد: ${c.responseCode}", "The download failed: ${c.responseCode}"); stopped() }
                 else if ((c.contentType ?: "").startsWith("text/")) { said.value = Words("این نشانی خود فایل نیست، یک صفحه است", "This address is a page, not the file itself"); stopped() }
-                else c.inputStream.use { take(it, c.contentLengthLong, Words("دانلود می‌شود", "Downloading"), quiet) }.invoke()
+                else c.inputStream.use { take(it, c.contentLengthLong, Words("دانلود می‌شود", "Downloading"), quiet) }.also { soon() }.invoke()
             } catch (e: Exception) { said.value = if (mine) Words("دانلود نشد. اینترنت باکس را نگاه کن و دوباره بزن.", "The download failed. Check the box’s internet and try again.") else Words("دانلود نشد. اینترنت باکس یا نشانی را نگاه کن.", "The download failed. Check the box’s internet or the address."); stopped() }
             finally { busy.set(false) }
         }

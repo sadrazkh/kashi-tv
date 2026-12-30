@@ -155,8 +155,8 @@ const fromAfar = (relay, print) => onPhone(`if (!window.ownPeers) { const own = 
   const to = async (p, o) => { const r = await distant.call('api/' + p, { method: o ? 'POST' : 'GET', headers: { Authorization: 'Bearer ${token}' }, body: o && JSON.stringify(o) }); return r.status; };
   const s = await to('state'), ms = Math.round(performance.now() - t); return [s, await to('pair', { code: '123456', name: 'x' }), await distant.how(), ms + ' ms'].join(' ');`);
 
-/** How much internet it says it has used today: {what: [past the VPN, by it]}, in MB. */
-const spent = async () => Object.fromEntries(((await ask('usage')).sums?.['1'] || []).map((x) => [x.id, [x.direct / 1048576, x.vpn / 1048576]]));
+/** How much internet it says it has used these days: {what: [past the VPN, by it]}, in MB. */
+const spent = async () => Object.fromEntries(((await ask('usage')).sums?.['7'] || []).map((x) => [x.id, [x.direct / 1048576, x.vpn / 1048576]]));
 /** How much more it is after [bring], once it has counted: every ten seconds. */
 async function costs(bring) {
   await sleep(11000); const before = await spent(); await bring(); let now = {}; const sum = (o) => Object.values(o).reduce((a, [d, v]) => a + d + v, 0);
@@ -1063,7 +1063,9 @@ db.commit()`, file, ...mine3]);
   await keyService(false); if (hears) sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); await sleep(25000);
   check('what is turned off while it runs stays off', !await may('keys') && !await may('now'), JSON.stringify(await access()));
   if (onTrial) { const on = await ask('vpn/choose', { id: onTrial.dead }); check('the power goes while a dead server is on trial', on.status === 200 && (await ask('vpn')).trying?.id === onTrial.dead, JSON.stringify(on)); }
-  const used1 = await spent(); const cut = await care(), n0 = (await state()).care.n; check('an update of Kashi is no news', cut.news && !cut.news.some((x) => ENDED.test(x.what)), JSON.stringify(cut));
+  const used1 = await spent(), all1 = Object.values(used1).reduce((a, [d, v]) => a + d + v, 0), card = sh('cat /proc/net/dev').split('\n').map((l) => l.trim().split(/[:\s]+/)).filter((w) => /^(wlan|eth)\d/.test(w[0])).reduce((a, w) => a + Number(w[1]) + Number(w[9]), 0) / 1048576;
+  check('no more in all than its own line has carried', all1 > 70 && all1 <= card + 1, JSON.stringify([used1, card])); note(`${Math.round(all1)} MB in all, of ${Math.round(card)} MB its line has carried: ${JSON.stringify(used1, (k, v) => typeof v === 'number' ? Math.round(v * 10) / 10 : v)}`);
+  const cut = await care(), n0 = (await state()).care.n; check('an update of Kashi is no news', cut.news && !cut.news.some((x) => ENDED.test(x.what)), JSON.stringify(cut));
   await restart();
   check('after a restart the box answers by itself', await until(async () => (await state()).status === 200, 90));
   // its last sign of life is up to a minute old by then, and it was away for as long as the start took

@@ -46,7 +46,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private val pm = ctx.packageManager
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val power = ctx.getSystemService(PowerManager::class.java)
-    val installer = Installer(ctx, parts.shell, { parts.news.found(it) }) { start(it) }
+    val installer = Installer(ctx, parts.shell, { parts.news.found(it) }, { parts.usage.last() }) { start(it) }
 
     override fun state(): JSONObject {
         val stream = AudioManager.STREAM_MUSIC; val wish = wish(); val onNow = onTv.json()
@@ -75,7 +75,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("start", wish.name.lowercase())                    // what is missing for Kashi to be there after a start
             .put("access", parts.access.missing(wish))
             .put("now", onNow ?: JSONObject.NULL).put("front", onTv.front(quiet = onNow == null) ?: "")
-            .put("network", hasNetwork(ctx)).put("usage", parts.usage.today()?.let { JSONObject().put("today", it) } ?: JSONObject.NULL)
+            .put("network", hasNetwork(ctx)).put("usage", parts.usage.told()?.let { JSONObject().put("today", it.sofar) } ?: JSONObject.NULL)
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
                 .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))
             .put("vpn", JSONObject().put("wanted", parts.vpnWanted).put("state", VpnState.state.value.name.lowercase())
@@ -699,7 +699,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun now(what: String, ms: Long, pkg: String): String? = onTv.act(what, ms, pkg)
     override fun access(): JSONObject = parts.access.json()
 
-    override fun usage(): JSONObject? = if (parts.usage.how.isEmpty()) null else parts.usage.sums.json(::nameOf)
+    override fun usage(): JSONObject? = parts.usage.told()?.json(::nameOf)
     /** What is on, for what the box has just used. Another home screen, or a window of Android's own, is nothing one would name. */
     fun uses(): String {
         if (parts.cinema.player.show.value?.let { it.file == null } == true) return Usage.FILMS

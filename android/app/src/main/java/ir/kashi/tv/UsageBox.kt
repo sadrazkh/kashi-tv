@@ -21,8 +21,10 @@ class UsageBox(private val ctx: Context, private val parts: Kashi.Parts, boot: S
     @Volatile var how = ""
         private set
 
-    /** Bytes; null: nothing was counted yet, or this box does not tell. */
-    fun today(): Long? = if (how.isEmpty()) null else sums.sofar
+    /** Null: nothing was counted yet, or this box does not tell. After a start it tells what it had before, and waits for no line. */
+    fun told(): Usage? = sums.takeIf { how.isNotEmpty() || it.any }
+    /** Kashi or the box is about to end. */
+    fun last() { runCatching { look() }; sums.keep() }
 
     /** Every few seconds; what it asks waits for no line. */
     fun look() {

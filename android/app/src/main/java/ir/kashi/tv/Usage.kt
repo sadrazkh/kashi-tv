@@ -34,8 +34,13 @@ class Usage(private val dir: File, private val boot: String, private val built: 
     private var looked = 0L
     private var kept = elapsed()
     private var changed = false
+    /** What the phones at home were given, or gave, since it was last written. */
+    private var homely = 0L
     /** The day of the small file. */
     private var open: LocalDate? = null
+    /** Of this day so far, as it was at the last look. */
+    @Volatile var sofar = 0L
+        private set
 
     init {
         dir.mkdirs()
@@ -45,6 +50,7 @@ class Usage(private val dir: File, private val boot: String, private val built: 
         // the very first look there ever is does not know since when the box is on
         if (at?.optString("boot") == boot) at.optJSONObject("at")?.let { o -> for (k in o.keys()) stood[k] = o.getLong(k) } else fresh = at != null
         last?.drop(1)?.forEach { day(it)?.let { d -> open = d } }
+        sofar = ofToday()
     }
 
     private fun lines(name: String): List<String>? = runCatching { File(dir, name).takeIf { it.isFile }?.readLines() }.getOrNull()
@@ -85,7 +91,7 @@ class Usage(private val dir: File, private val boot: String, private val built: 
         val inside = if (tun == null) 0L else if (tun >= tunnel) tun - tunnel else tun
         if (tun != null) tunnel = tun
 
-        left -= minOf(left, whole(athome.getAndSet(0)))
+        minOf(left, whole(athome.getAndSet(0))).let { left -= it; homely += it }
         for (k in taken.keys.toList()) { val n = minOf(left, whole(taken.remove(k) ?: 0)); add(k.first, n, k.second); left -= n }
 
         val by = minOf(left, inside + inside / 10)              // the VPN's own wrapping belongs to it
@@ -98,9 +104,11 @@ class Usage(private val dir: File, private val boot: String, private val built: 
             // where most of it did not go by the VPN, this app was told to go past it
             else -> { add(on, by, true); add(if (past > by) on else REST, past, false) }
         }
-        sofar = today()?.let { days[it] }?.values?.sumOf { it.all } ?: 0L
-        return e - kept >= KEEP || (known && open == null)
+        sofar = ofToday()
+        // were Kashi to end now, all since the last writing would be taken for internet
+        return e - kept >= (if (homely > MUCH) KEEP / 5 else KEEP) || (known && open == null)
     }
+    private fun ofToday() = today()?.let { days[it] }?.values?.sumOf { it.all } ?: 0L
 
     /** With the heads of its packets. */
     private fun whole(bytes: Long) = bytes + bytes / 25
@@ -137,9 +145,9 @@ class Usage(private val dir: File, private val boot: String, private val built: 
     @Synchronized private fun pages(): List<Pair<String, String>> {
         kept = elapsed()
         val day = today() ?: return emptyList()
-        if (!changed && open != null) return emptyList()
+        if (!changed && homely < LITTLE && open != null) return emptyList()
         into()
-        changed = false
+        changed = false; homely = 0
         val past = if (day == open) emptyList() else {
             while (days.size > DAYS) days.remove(days.firstKey())
             days.values.forEach(::few)
@@ -156,9 +164,8 @@ class Usage(private val dir: File, private val boot: String, private val built: 
 
     // ---- for the phones
 
-    /** Of this day so far, as it was at the last look. */
-    @Volatile var sofar = 0L
-        private set
+    /** Something was counted once: there is something to tell before the first look, too. */
+    val any get() = synchronized(this) { days.values.any { it.isNotEmpty() } }
 
     /** [name]: what an app is called, by its package. */
     @Synchronized fun json(name: (String) -> String): JSONObject {
@@ -189,6 +196,7 @@ class Usage(private val dir: File, private val boot: String, private val built: 
         private const val DAYS = 400
         private const val APPS = 20
         const val KEEP = 5 * 60_000L
+        private const val MUCH = 64L shl 20
         /** Longer than any two looks are apart: the box was asleep, or Kashi not there, and nobody knows what was on. */
         private const val SLEPT = 60_000L
         /** For less than this in a few seconds nobody looks what is on. */

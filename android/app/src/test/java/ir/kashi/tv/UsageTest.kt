@@ -80,9 +80,21 @@ class UsageTest {
         // Kashi put on anew in the same start of the box: nothing is lost, and only whose it was is not known
         uses(5); open(); lines.merge("eth0", 2 * MB, Long::plus); look(); assertEquals(listOf("tv.a 30+0", "rest 7+0"), sums())
         // the power goes: at most the last minutes are lost, and what the box did before Kashi was there is counted
-        u.keep(); uses(4); off(); lines["eth0"] = 6 * MB; look(); assertEquals(listOf("tv.a 30+0", "rest 13+0"), sums())
+        u.keep(); uses(4); off(); assertEquals("told at once, before any look", listOf("tv.a 30+0", "rest 7+0"), sums()); assertEquals(37 * MB, u.sofar); assertTrue(u.any)
+        lines["eth0"] = 6 * MB; look(); assertEquals(listOf("tv.a 30+0", "rest 13+0"), sums())
         on = "tv.b"; uses(9); assertEquals("tv.b 9+0", sums()[1])
         assertEquals("nothing is told of what was on", setOf("tv.a", "tv.b", "rest"), File(dir, "today").apply { u.keep() }.readLines()[1].split(' ').drop(1).map { it.substringBefore('=') }.toSet())
+    }
+
+    @Test fun aBoxThatDoesNotTell() {
+        lines.clear(); open(); repeat(40) { look() }; u.keep(); open(); assertTrue(!u.any); assertEquals(emptyList<String>(), days())
+    }
+
+    @Test fun aFilmFromAPhoneStaysNone() {
+        open(); assertTrue(!u.any); look(); look(); uses(1)
+        // Kashi ends in the middle of it: what it had not written by then would be taken for internet
+        u.home(300 * MB); uses(312); look(50); open(); look(); assertEquals(listOf("tv.a 1+0"), sums())
+        u.home(50 * MB); uses(52); u.keep(); open(); look(); assertEquals(listOf("tv.a 1+0"), sums())
     }
 
     @Test fun eachDayOnItsOwn() {
