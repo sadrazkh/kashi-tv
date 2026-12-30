@@ -301,7 +301,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             }
             // a one-tap link: its code is the whole permission, and for its own steps only
             "GET /api/go" -> return links.find(query["c"])?.let { json(JSONObject().put("label", it.label)) } ?: error(404, GONE)
-            "POST /api/go" -> return links.find(o.optString("c"))?.let { go(it) } ?: error(404, GONE)
+            "POST /api/go" -> return links.find(o.optString("c"))?.let { l -> if (!links.begins(l)) error(409, tx("این لینک همین حالا دارد کارش را می‌کند", "This link is doing its work right now")) else try { go(l) } finally { links.over(l) } } ?: error(404, GONE)
         }
         val me = by ?: pairing.device(token) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
         if (method == "POST") box.daily.somebody()

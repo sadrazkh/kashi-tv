@@ -668,10 +668,12 @@ class QuickLinksTest {
         val once = links().add("اخبار", steps("vpn" to "", "link" to "https://a.ir"), 1, true, "صدرا")!!
         val l = links()                                            // it outlives a restart
         assertEquals(listOf(Step("vpn", ""), Step("link", "https://a.ir")), l.find(once.code)!!.steps)
-        l.used(l.find(once.code)!!)
+        // two taps at one moment: one of them does it, and one that did not go may be tried again
+        val tap = l.find(once.code)!!; assertTrue(l.begins(tap)); assertFalse(l.begins(tap)); l.over(tap); assertTrue(l.begins(tap))
+        l.used(tap); l.over(tap); assertFalse("the other one had found it before", l.begins(tap))
         assertNull(l.find(once.code))
         val day = l.add("x", steps("photos" to ""), 1, false, "")!!
-        l.used(day); assertNotNull(l.find(day.code))
+        assertTrue(l.begins(day) && l.begins(day)); l.used(day); assertNotNull(l.find(day.code))
         now += 86_400_001; assertNull(l.find(day.code))
         assertNull(l.find(null)); assertNull(l.find(""))
     }

@@ -24,7 +24,9 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', ttf: 'font/ttf', png: 'image/png', webp: 'image/webp' };
-const HOLD = 25000, GONE = 15000, ANSWER = 60000, WAITING = 30, PHONE_BODY = 3 << 20, HELD = 12 << 20, HANDED = 4 << 20, BOX_BODY = 12 << 20;
+const HOLD = 25000, GONE = 15000, ANSWER = 60000, WAITING = 30, PHONE_BODY = 3 << 20, HELD = 12 << 20, HANDED = 4 << 20, BOX_BODY = 12 << 20, WORDLESS = 4096;
+/** What is in this server's memory at one moment, of whomever, and one address's part of it. */
+const CARRIED = 96 << 20, ITS_PART = 24 << 20;
 const GUESSES = 100, SPAN = 10 * 60000;     // a box left with an old key asks some twenty times in this while, and must not shut its own home out
 /** The relay's own sentences are few. A phone is answered in the language it asks in, by the box and here: lang=en, or none for Persian. */
 const inTongue = (url) => (fa, en) => (url.searchParams.get('lang') === 'en' ? en : fa);
@@ -41,14 +43,17 @@ function who(req) {
   return a.includes(':') ? (a.split('::')[0] + ':0:0:0:0').split(':').slice(0, 4).join(':') : a;       // a home has a whole /64 of them
 }
 
-const LINES = 1000, LINES_OF_A_BOX = 16, QUIET = 60000, COOKIE = 0x2112a442;
+const LINES = 1000, LINES_OF_A_BOX = 16, LINES_OF_ONE = 64, QUIET = 60000, COOKIE = 0x2112a442;
 /** A line's name: new for each, and known only to the phone, its box and this relay. */
 const LINE = /^kashi[0-9a-z]{27}$/;
 
 /** What a phone says of itself where no bridge sees it: how its modem shows it to the world. */
 const SEEN = /^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$/;
-/** For everybody: that many boxes, so many new ones from one address in SPAN, and what is still carried when a day's share is used up. */
-const BOXES = 2000, NEW = 20, SMALL = 64 << 10, GB = 1e9, DAY = 24 * 3600000;
+/**
+ * For everybody: that many boxes, so many new ones from one address in SPAN and so many at once, how many boxes' shares one address has,
+ * what is still carried when a day's share is used up, and how much more of that in a day, as a part of the share.
+ */
+const BOXES = 2000, NEW = 20, OF_ONE = 40, SHARES = 2, MORE = 1.2, SMALL = 64 << 10, GB = 1e9, DAY = 24 * 3600000;
 
 const LEAST = 60000, MOST = 24 * 3600000, WORDS = 20, WORD = 4096, WATCH_BODY = 256 << 10, TICK = 15000, REST = 60000;
 /** Where a browser's push may live. A box names the address, and this server is to knock nowhere else for it. */
@@ -97,7 +102,7 @@ function createBridge() {
   /** Whether this many bytes more may pass for this box. */
   let may = () => true;
   const socket = dgram.createSocket('udp4'), lines = new Map(), ends = new Map();
-  const at = (a) => a.address + ':' + a.port, to = (a, m) => socket.send(m, a.port, a.address, () => {});
+  const at = (a) => a.address + ':' + a.port, to = (a, m) => socket.send(m, a.port, a.address, () => {});    // throws where the port is none
   /** Who writes from [a] is on this side of this line from now on. */
   function end(l, side, a) {
     const k = at(a), was = ends.get(k), e = was?.l === l && was.side === side ? was : { l, side, told: 0 };
@@ -108,6 +113,7 @@ function createBridge() {
   function drop(name) { const l = lines.get(name); lines.delete(name); for (const k of l.ends) if (ends.get(k)?.l === l) ends.delete(k); }
 
   socket.on('message', (m, from) => {
+    if (!from.port) return;                                // nobody writes from there but who wants this to fall over at the answer
     const s = stun(m), name = s?.asks ? s.user.split(':')[0] : '';
     if (s?.asks && !name) return to(from, seenAs(m, from));
     if (name) {                                            // a phone knocks
@@ -138,12 +144,14 @@ function createBridge() {
     socket,
     limit(f) { may = f; },
     /** A line of this box is about to begin. False: too many. */
-    expect(name, box) {
+    expect(name, box, whose = '') {
       if (lines.has(name)) return true;
-      const same = [...lines].filter(([, l]) => l.of === box);
-      if (same.length >= LINES_OF_A_BOX) drop(same.sort((a, b) => a[1].seen - b[1].seen)[0][0]);
+      // the one that was quiet for the longest gives its place, of this box's and of those from this address
+      for (const [most, same] of [[LINES_OF_A_BOX, (l) => l.of === box], [LINES_OF_ONE, (l) => whose && l.whose === whose]]) {
+        const all = [...lines].filter(([, l]) => same(l)); if (all.length >= most) drop(all.sort((a, b) => a[1].seen - b[1].seen)[0][0]);
+      }
       if (lines.size >= LINES) return false;
-      lines.set(name, { of: box, seen: Date.now(), box: null, phone: null, asked: new Map(), ends: new Set() });
+      lines.set(name, { of: box, whose, seen: Date.now(), box: null, phone: null, asked: new Map(), ends: new Set() });
       return true;
     }
   };
@@ -156,6 +164,8 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
   const open = new Map();                   // request id → { box, done }
   const guesses = new Map();                // whose → { n, till }: wrong keys and codes of the last minutes, the oldest first
 
+  /** For everybody those that cannot be told from each other are one: nobody goes without an end. */
+  const whom = (req) => who(req) || (all ? 'unseen' : '');
   const tired = (whose, most = GUESSES) => { const g = guesses.get(whose); return !!g && g.n >= most && g.till > Date.now(); };
   function wrong(whose) {
     if (!whose) return;
@@ -179,29 +189,42 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
     req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no); req.on('close', () => no(new Error('cut')));
   });
 
-  const boxOf = (id) => { if (!boxes.has(id)) boxes.set(id, { asks: [], poll: null, seen: 0, watch: null, held: new Map(), used: 0 }); return boxes.get(id); };
+  const boxOf = (id) => { if (!boxes.has(id)) boxes.set(id, { asks: [], poll: null, seen: 0, watch: null, held: new Map(), used: 0, from: '' }); return boxes.get(id); };
   /** Is there room for one more, that nobody vouches for? One that has been away for an hour gives its place. */
   function room(whose) {
     if (tired(whose && 'new ' + whose, NEW)) return false;
+    if ([...boxes.values()].filter((b) => b.from === whose && (b.poll || Date.now() - b.seen < 3600000)).length >= OF_ONE) return false;
     if (boxes.size >= BOXES) { const old = [...boxes].filter(([, b]) => !b.poll && Date.now() - b.seen > 3600000).sort((x, y) => x[1].seen - y[1].seen)[0]; if (!old) return false; boxes.delete(old[0]); }
     wrong(whose && 'new ' + whose); return true;
   }
   /** What has passed today, of each box and in all. Beyond its share a box keeps its keys and its words, and has no picture until tomorrow. */
   let day = 0, used = 0;
+  const homes = new Map();                  // whose → what has passed today for the boxes there: ten boxes in one place are not ten homes
   function may(id, n, small = 0) {
     const now = Math.floor(Date.now() / DAY), b = boxes.get(id);
-    if (now !== day) { day = now; used = 0; for (const x of boxes.values()) x.used = 0; }
-    if (!b || (n > small && (b.used + n > each || used + n > whole))) return false;
-    b.used += n; used += n; return true;
+    if (now !== day) { day = now; used = 0; homes.clear(); for (const x of boxes.values()) x.used = 0; }
+    if (!b) return false;
+    const home = homes.get(b.from) || 0, more = n > small ? 1 : MORE;
+    if (b.used + n > each * more || home + n > each * SHARES * more || used + n > whole * more) return false;
+    b.used += n; homes.set(b.from, home + n); used += n; return true;
   }
   bridge?.limit(may);
+  const loads = new Map(); let loaded = 0;
+  /** One request's part of all that is in memory here. False: no more fits, or not from this address. */
+  function carries(whose) {
+    let mine = 0;
+    return {
+      take(n) { const his = loads.get(whose) || 0; if (loaded + n > CARRIED || (whose && his + n > ITS_PART)) return false; mine += n; loaded += n; loads.set(whose, his + n); return true; },
+      free() { const left = (loads.get(whose) || 0) - mine; loaded -= mine; mine = 0; if (left > 0) loads.set(whose, left); else loads.delete(whose); }
+    };
+  }
   /** One request's part of what was sent for a box and it has not fetched yet. That takes no key: so it has an end, and nobody gets more than half of it. */
   function holds(b, from) {
     let mine = 0;
-    const of = () => b.held.get(from) || 0, add = (n) => { mine += n; if (of() + n > 0) b.held.set(from, of() + n); else b.held.delete(from); };
+    const here = carries(from), of = () => b.held.get(from) || 0, add = (n) => { mine += n; if (of() + n > 0) b.held.set(from, of() + n); else b.held.delete(from); };
     return {
-      take(n) { if (of() + n > HELD / 2 || [...b.held.values()].reduce((a, x) => a + x, n) > HELD) return false; add(n); return true; },
-      free() { if (mine) add(-mine); }
+      take(n) { if (of() + n > HELD / 2 || [...b.held.values()].reduce((a, x) => a + x, n) > HELD || !here.take(n)) return false; add(n); return true; },
+      free() { here.free(); if (mine) add(-mine); }
     };
   }
 
@@ -237,29 +260,34 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
 
   async function fromBox(req, res, what) {
     const given = String(req.headers.authorization || '').replace(/^Bearer /, ''), secret = String(req.headers['x-box'] || '');
-    const id = sha(secret).toString('hex').slice(0, 32), whose = who(req);
+    const id = sha(secret).toString('hex').slice(0, 32), whose = whom(req);
     // a box that has been here is let in whoever else guesses from its address: half a town may share one
     if (!boxes.has(id) && tired(whose)) return json(res, 429, { error: 'wait' });
     if ((!all && !crypto.timingSafeEqual(sha(given), sha(key))) || !/^[0-9a-f]{64}$/.test(secret)) { wrong(whose); return json(res, 401, { error: 'key' }); }
     if (all && what !== 'hello' && !boxes.has(id) && !room(whose)) return json(res, 503, { error: 'full' });
-    const raw = req.headers['x-ask'], sent = await read(req, what === 'watch' ? WATCH_BODY : BOX_BODY), body = raw ? {} : JSON.parse(sent.toString('utf8') || '{}');
+    // an answer is large: it is read only when somebody waits for it, and a box of before 0.4, that says for whom inside, is none for everybody
+    const raw = what === 'answer' && req.headers['x-ask'], load = carries(whose); let kept = false;
+    if (what === 'answer' && (raw ? open.get(raw)?.box !== id : all)) { req.resume(); return json(res, 200, {}); }
+    res.on('close', () => { if (!kept) load.free(); });
+    const sent = await read(req, what === 'watch' ? WATCH_BODY : what === 'answer' ? BOX_BODY : WORDLESS, load.take), body = raw ? {} : JSON.parse(sent.toString('utf8') || '{}');
     if (what === 'hello') return json(res, 200, { box: id, raw: true, watch: true, ...(!bridge && { udp: false }), ...(all && { open: true }), ...(version && { version }) });
     if (what === 'answer') {
       const w = open.get(raw || body.id);
-      if (w?.box === id) { if (raw) w.done(Number(req.headers['x-status']), req.headers['content-type'], sent); else w.done(body.status, body.type, Buffer.from(body.body || '', 'base64')); }
+      // it is in memory until the phone has it
+      if (w?.box === id) { kept = true; w.gone(load.free); if (raw) w.done(Number(req.headers['x-status']), req.headers['content-type'], sent); else w.done(body.status, body.type, Buffer.from(body.body || '', 'base64')); }
       return json(res, 200, {});
     }
     if (what === 'watch') {
       const { after, sends } = body, words = Array.isArray(sends) && sends.length <= WORDS ? sends.map(word) : [null];
       if (words.includes(null) || (words.length && !(after >= least && after <= MOST))) return json(res, 400, { error: 'watch' });
       const b = boxOf(id), told = b.watch?.told || b.watch?.going;       // one on its way may still arrive
-      b.seen = Date.now(); b.watch = words.length ? { after, words, next: 0, going: 0, told: 0 } : null;
+      b.seen = Date.now(); b.from = whose; b.watch = words.length ? { after, words, next: 0, going: 0, told: 0 } : null;
       return json(res, 200, { told: told ? Date.now() - told : null });
     }
     if (what !== 'poll') return json(res, 404, {});
     const b = boxOf(id);
     if (b.poll) json(b.poll, 200, { asks: [] });          // an older wait of the same box, its line gone
-    b.poll = res; b.seen = Date.now();
+    b.poll = res; b.seen = Date.now(); b.from = whose;
     const timer = setTimeout(() => { if (b.poll === res) { b.poll = null; b.seen = Date.now(); json(res, 200, { asks: [] }); } }, hold);
     // its line is gone, not the box: that was here until now, and most often is back in a moment
     res.on('close', () => { clearTimeout(timer); if (b.poll === res) { b.poll = null; b.seen = Date.now(); } });
@@ -283,25 +311,25 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
     if (all && name !== 'api/line' && name !== 'api/sealed') return json(res, 404, { error: tx('این رله فقط چیزی را رد می‌کند که قفل باشد. باکس و برنامه‌ی گوشی را به‌روز کن.', 'This relay only passes on what is locked. Update the box and the phone app.') });
     const off = () => JSON.stringify({ error: tx('تلویزیون الان به اینترنت وصل نیست', 'The TV isn’t connected to the internet right now'), ...(boxes.get(id)?.seen && { since: Date.now() - boxes.get(id).seen }) });
     // these two are open to whoever has a code; no paired phone is ever stopped here
-    const whose = /^api\/(pair|go)$/.test(name) && who(req), guess = whose && id + whose;
+    const whose = /^api\/(pair|go)$/.test(name) && whom(req), guess = whose && id + whose;
     if (guess && tired(guess)) return json(res, 429, { error: tx('این کد چند بار اشتباه بود. ده دقیقه صبر کن.', 'The code was wrong a few times. Wait ten minutes.') });
     const b = boxes.get(id);
     if (!b || (!b.poll && Date.now() - b.seen > gone)) return send(res, 503, 'application/json', off());
     const busy = () => { if (b.asks.length >= WAITING) throw Object.assign(new Error('busy'), { status: 503 }); };
     busy();
-    const load = holds(b, who(req)); res.on('close', load.free);
-    const body = await read(req, PHONE_BODY, load.take), most = () => json(res, 429, { error: tx('سهم امروز این تلویزیون از رله تمام شد. دکمه‌ها کار می‌کنند، تصویر فردا برمی‌گردد.', 'This TV has used up its share of the relay for today. The buttons work, and the picture is back tomorrow.'), share: true });
+    const load = holds(b, whom(req)); res.on('close', load.free);
+    const body = await read(req, name === 'api/line' ? WORDLESS : PHONE_BODY, load.take), most = () => json(res, 429, { error: tx('سهم امروز این تلویزیون از رله تمام شد. دکمه‌ها کار می‌کنند، تصویر فردا برمی‌گردد.', 'This TV has used up its share of the relay for today. The buttons work, and the picture is back tomorrow.'), share: true });
     if (!may(id, body.length, SMALL)) return most();
     busy();                                               // many may have begun at once
     const query = Object.fromEntries(url.searchParams);
     if (name === 'api/line') {
       // open to whoever knows the box's address here, and each makes the box write to where it is told
-      const from = who(req), calls = from && 'line ' + id + from;
+      const from = whom(req), calls = from && 'line ' + id + from;
       if (tired(calls)) return json(res, 429, {});
       wrong(calls);
       const { line, at } = JSON.parse(body.toString('utf8') || '{}'), told = !bridge && Array.isArray(at) && at.length > 0 && at.length <= 4 && at.every((a) => SEEN.test(a));
       if ((!bridge && !told) || !LINE.test(line)) return json(res, 404, {});
-      if (bridge && !bridge.expect(line, id)) return json(res, 503, {});
+      if (bridge && !bridge.expect(line, id, from)) return json(res, 503, {});
       if (bridge) query.udp = String(shown || bridge.socket.address().port);
     }
     const ask = crypto.randomBytes(12).toString('hex');
@@ -309,14 +337,15 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
     // nobody has come for it: the box went off after its last wait
     const left = setTimeout(() => { if (b.asks.some((a) => a.id === ask)) w.done(503, 'application/json', off()); }, gone);
     const forget = () => { clearTimeout(late); clearTimeout(left); b.asks = b.asks.filter((a) => a.id !== ask); open.delete(ask); };
-    const w = { box: id, done: (status, type, out) => {
+    let over = false;
+    const w = { box: id, gone: (then) => (over ? then() : res.on('close', then)), done: (status, type, out) => {
       forget();
       if (guess && (status === 403 || status === 404)) wrong(guess);
       if (!may(id, out.length, SMALL)) { if (!res.writableEnded) most(); return; }
       if (!res.writableEnded) send(res, status >= 200 && status < 600 ? Math.floor(status) : 502, harmless(type), out);
     } };
     open.set(ask, w);
-    res.on('close', forget);
+    res.on('close', () => { over = true; forget(); });
     b.asks.push({ id: ask, method: req.method, path: '/' + name, query, token: String(req.headers.authorization || '').replace(/^Bearer /, ''), body: body.toString('base64'), free: load.free });
     hand(b);
   }
@@ -333,6 +362,8 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
   server.on('close', () => clearInterval(watching));
   // longer than Caddy keeps an idle line (two minutes), or now and then a key press goes into one just closed
   server.keepAliveTimeout = 150000;
+  // and one that takes nothing of what it asked for, or says nothing for longer than any wait here lasts, is let go
+  server.setTimeout(180000);
   return server;
 }
 module.exports = { createRelay, createBridge, who, word };

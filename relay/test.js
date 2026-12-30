@@ -392,4 +392,43 @@ test('for everybody: the bridge too ends with the day\'s share', async (t) => {
   let n = 0; for (let i = 0; i < 6; i++) { phone.send(DATA); if (await box_.next()) n++; } assert.equal(n, 3);
 });
 
+test('for everybody: one address has an end, however many boxes it says it is', async (t) => {
+  const url = await relay(t, { open: true, each: 100000 }), id = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 32), hex = (n) => String(n).padStart(64, 'd');
+  const as = (a, secret, what = 'watch', body = '{"sends":[]}', more) => fetch(`${url}/box/${what}`, { method: 'POST', headers: { 'X-Box': secret, 'X-Forwarded-For': a, ...more }, body });
+  // twenty that came from here and twenty from there, all in one place by now
+  for (let i = 0; i < 40; i++) { assert.equal((await as(i < 20 ? '203.0.113.30' : '203.0.113.31', hex(i))).status, 200); await as('203.0.113.32', hex(i)); }
+  assert.equal((await as('203.0.113.32', hex(40))).status, 503); assert.equal((await as('203.0.113.33', hex(40))).status, 200); assert.equal((await as('203.0.113.32', hex(0))).status, 200);
+  // three with a share each, and two shares for the place
+  const through = async (n) => { const wait = as('203.0.113.32', hex(n), 'poll', '{}'); await nap(40); const p = fetch(`${url}/b/${id(hex(n))}/api/sealed`, { method: 'POST', body: Buffer.alloc(90000) }).then((r) => r.status); for (const a of (await (await wait).json()).asks) await as('203.0.113.32', hex(n), 'answer', 'ok', { 'X-Ask': a.id, 'X-Status': '200' }); return p; };
+  assert.deepEqual([await through(1), await through(2), await through(3)], [200, 200, 429]);
+});
+
+test('for everybody: nobody fills its memory', async (t) => {
+  const url = await relay(t, { open: true, each: 1e9, answer: 5000 }), big = Buffer.alloc(11 << 20);
+  // nothing large is taken that nobody waits for
+  for (const what of ['hello', 'poll']) assert.equal((await box(url, what, { x: 'x'.repeat(5000) }, '')).status, 413, what);
+  assert.equal((await fetch(`${url}/box/answer`, { method: 'POST', headers: { 'X-Box': SECRET, 'X-Ask': 'nobody' }, body: big })).status, 200);
+  // and what is waited for only until one address has its part: answers that come but for their last byte
+  const agent = new http.Agent({ keepAlive: true }), open = [], stalls = (id) => new Promise((ok) => {
+    const r = http.request(`${url}/box/answer`, { method: 'POST', agent, headers: { 'X-Box': SECRET, 'X-Ask': id, 'X-Status': '200', 'Content-Length': big.length + 1 } }, (x) => { x.resume(); ok(x.statusCode); });
+    r.on('error', () => ok(0)); r.write(big, () => setTimeout(ok, 250, 'waits')); open.push(r);
+  });
+  t.after(() => { open.forEach((r) => r.destroy()); agent.destroy(); });
+  const first = box(url, 'poll', {}, ''); await nap(50); const phones = [1, 2, 3].map(() => fetch(`${url}/b/${ID}/api/sealed`, { method: 'POST', body: 'x' })); phones[1].catch(() => {}); const asks = (await (await first).json()).asks;
+  while (asks.length < 3) asks.push(...(await (await box(url, 'poll', {}, '')).json()).asks);
+  assert.deepEqual([await stalls(asks[0].id), await stalls(asks[1].id), await stalls(asks[2].id)], ['waits', 'waits', 503]);
+  // one that is whole reaches its phone, and one that broke off leaves its room to the next
+  open[0].end('x'); const r = await phones[0]; assert.equal((await r.arrayBuffer()).byteLength, big.length + 1); open[1].destroy(); await nap(50);
+  assert.equal(await stalls(asks[2].id), 'waits'); open[3].end('x'); assert.equal((await phones[2]).status, 200);
+});
+
+test('a line: no datagram brings it down, and one address does not take them all', async (t) => {
+  const bridge = createBridge(); await new Promise((r) => bridge.socket.bind(0, '127.0.0.1', r)); t.after(() => bridge.socket.close());
+  bridge.socket.emit('message', stun(1, 'one', ''), { address: '127.0.0.1', port: 0 }); bridge.socket.emit('message', Buffer.from('kashi-join ' + NAME), { address: '127.0.0.1', port: 0 });
+  const port = bridge.socket.address().port, name = (n) => 'kashi' + String(n).padStart(27, '0'), other = await end(t, port), first = await end(t, port);
+  assert.ok(bridge.expect(name(999), 'x', '203.0.113.8')); await nap(5);
+  for (let i = 0; i < 65; i++) { assert.ok(bridge.expect(name(i), 'box' + (i >> 3), '203.0.113.9')); if (!i) await nap(5); }
+  first.send(Buffer.from('kashi-join ' + name(0))); assert.equal(await first.next(), null); first.send(Buffer.from('kashi-join ' + name(1))); assert.ok(await first.next()); other.send(Buffer.from('kashi-join ' + name(999))); assert.ok(await other.next());
+});
+
 test('refuses to start with a short key', () => { assert.throws(() => createRelay({ key: 'short', web: '.' })); });
