@@ -61,6 +61,7 @@ async function all() {
       await p.js(`document.documentElement.style.fontSize = '${big}px'; go('home'); if ('${page}' !== 'home') { go('more'); go('${page}'); }`); await p.sees(`tab === '${page}' && !moving && (tab !== 'home' || $('calling').checkVisibility()) && (tab !== 'sayPage' || $('voices').childElementCount) && (tab !== 'carePage' || !$('careCalls').hidden)`); await sleep(120);
       const s = await p.js(POOR(...ids)); if (s) poor.push(page + ': ' + s); await p.js(`$('${ids[ids.length - 1]}').scrollIntoView()`); await shot(`call-${w}-${big}-${page}${name}.png`, p);
     }
+    const bar = await p.js(`(() => { const w = document.documentElement.clientWidth; return [...$('strip').querySelectorAll('button')].filter((b) => { if (!b.checkVisibility()) return false; const r = b.getBoundingClientRect(); return r.left < -1 || r.right > w + 1 || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.id || b.textContent).join(', '); })()`); if (bar) poor.push('the bar below: ' + bar);
     check(`it fits ${w}×${h} with letters of ${big}${name}`, !poor.length, poor.join('\n'));
     if (name && big === 26) { const left = await p.js(`['calling', 'sayTellRow', 'sayTellHow', 'callPart', 'careCalls'].map((i) => $(i).textContent.replaceAll(state.name, '').replaceAll('سارا', '')).filter((t) => /[\\u0600-\\u06ff]/.test(t)).join(' | ')`); check('no word of it is left in Persian', !left, left); }
   }

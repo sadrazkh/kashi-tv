@@ -97,7 +97,7 @@ async function byTheBox() {
   await fits(E, ' in English'); await E.close();
 
   // ---- a phone without the settings, and an older box
-  await size(P, 390, 844); await P.js(`document.documentElement.style.fontSize = ''; localStorage.setItem('kashi-plain', '1'); go('home'); drawTabs(); toCare()`); check('a phone that hides the settings is led there by a news too', await P.sees(`tab === 'carePage' && trail.join() === 'home,carePage' && !moving`)); await P.js(`localStorage.removeItem('kashi-plain'); go('home')`);
+  await size(P, 390, 844); await P.js(`document.documentElement.style.fontSize = ''; localStorage.setItem('kashi-plain', '1'); go('home'); drawTabs(); toNews('carePage')`); check('a phone that hides the settings is led there by a news too', await P.sees(`tab === 'carePage' && trail.join() === 'home,carePage' && !moving`)); await P.js(`localStorage.removeItem('kashi-plain'); go('home')`);
   await A.tv({ noCare: true }); check('an older box has no such page', await P.sees(`rowOf('carePage').hidden && !may('carePage')`));
 }
 

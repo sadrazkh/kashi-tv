@@ -112,7 +112,8 @@ class PushTest {
     private var now = 1_800_000_000_000L
     private var elapsed = 0L
     private var answer: (Push.Send) -> Int = { 201 }
-    private val out = ArrayList<Push.Send>()
+    /** Written to by several at once, where all are told in one moment. */
+    private val out: MutableList<Push.Send> = java.util.Collections.synchronizedList(ArrayList())
     private fun pushes(stored: String? = null) = Pushes(stored, { saved = it }, { now }, { elapsed }) { out += it; answer(it) }
     private fun told() = out.map { open(it.body).getString("title") }.also { out.clear() }
     private val hers = "endpoint" to "https://web.push.apple.com/hers"

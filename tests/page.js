@@ -103,10 +103,11 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   // ---- a sentence on the TV: now, or at its hour
   const line = (text) => I.js(`[...document.querySelectorAll('#reminders li')].find((l) => l.textContent.includes('${text}'))?.textContent`), under = (text, n) => I.js(`[...document.querySelectorAll('#reminders li')].find((l) => l.textContent.includes('${text}')).querySelectorAll('button')[${n}].click()`);
   await I.js(`go('sayPage')`); await I.press('#sayNow'); check('nothing written is said', await toast('اول بنویس') && !(await tv()).message);
-  await I.fill({ say: 'ناهار حاضر است' }); await I.press('#sayNow');
+  // a box from before 0.17: a sentence is shown at once, or not at all (what stays until it is seen: page-calls.js)
+  await set({ noCalls: true }); await I.sees(`!('call' in state)`); await I.fill({ say: 'ناهار حاضر است' }); await I.press('#sayNow');
   check('a message comes this moment, with its sound', await until(async () => { const m = (await tv()).message; return m?.text === 'ناهار حاضر است' && m.ring; }) && await I.sees(`document.getElementById('say').value === ''`)); await post('/api/key', { key: 'ok' }, token);
   await set({ deaf: true }); await I.fill({ say: 'سلام' }); await I.press('#sayNow');
-  check('one that did not come is not said to have', await toast('نیامد') && await I.js(`document.getElementById('say').value === 'سلام'`)); await set({ deaf: false });
+  check('one that did not come is not said to have', await toast('نیامد') && await I.js(`document.getElementById('say').value === 'سلام'`)); await set({ deaf: false, noCalls: false }); await I.sees(`'call' in state`);
   const wall = (await tv()).wall, shift = (min) => new Date(Date.parse(wall + 'Z') + min * 6e4).toISOString().slice(11, 16), soon = shift(9);
   await I.fill({ say: 'قرص قند', sayTime: soon }); await I.press('#sayLater');
   check('a reminder is added', await I.sees(`document.querySelectorAll('#reminders li').length === 2`) && (await line('قرص قند')).includes('هر روز'));
@@ -123,7 +124,7 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   check('and is for one time', await until(async () => (await line('دکتر')).includes('فقط یک بار')));
   // another phone added one meanwhile
   await post('/api/reminders', { reminders: [...(await get('/api/reminders', family)).reminders, { text: 'قطره‌ی چشم', time: '21:30' }] }, family);
-  await under('دکتر', 1); check('one is taken off, and that of another phone stays', await I.sees(`!document.getElementById('reminders').textContent.includes('دکتر') && document.getElementById('reminders').textContent.includes('قطره‌ی چشم')`));
+  await under('دکتر', 2); check('one is taken off, and that of another phone stays', await I.sees(`!document.getElementById('reminders').textContent.includes('دکتر') && document.getElementById('reminders').textContent.includes('قطره‌ی چشم')`));
 
   // ---- the TV's clock
   const zone = await I.js('ZONE'); await set({ zone });

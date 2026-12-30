@@ -436,7 +436,7 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 
 /* ---------- what is on now (now.js) ---------- */
 #loud { display: flex; align-items: center; justify-content: center; }
-#volume #loud { flex: none; min-width: 0; font-size: .9rem; opacity: 1; }
+#volume #loud { flex: none; min-width: 0; font-size: min(.9rem, 5vw); opacity: 1; }
 #strip.on { grid-template-columns: minmax(0, 1fr) 104px 58px 58px; gap: 8px; padding-inline: 12px; }
 #strip:is(.on, .stage) #volume { position: relative; } #strip:is(.on, .stage) #volume > [data-key] { padding: 0 0 14px; }
 #strip:is(.on, .stage) #volume #loud { position: absolute; inset: auto 0 5px; height: auto; font-size: .74rem; line-height: 1.2; pointer-events: none; } #strip:is(.on, .stage) #loud svg { display: none; }
