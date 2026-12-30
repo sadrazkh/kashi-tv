@@ -93,7 +93,8 @@ async function listed() {
   await button(P, 'خانواده', 'همین حالا'); check('what keeps it from coming is said', await says(P, 'toast', 'هنوز عکسی فرستاده نشده')); check('the button can be pressed again', await P.sees(`![...${row('dailyList', 'خانواده')}.querySelectorAll('button')].some((b) => b.disabled) && !$('dailyList').textContent.includes('دارد می‌آید')`));
 
   // ---- its hour comes
-  await P.js(`${row('dailyList', 'اخبار')}.scrollIntoView()`); await daily({ turn: 'اخبار', wait: 800 }); check('the TV asks', await until(async () => (await daily()).screen?.label === 'اخبار')); await until(async () => !(await daily()).screen); await daily({ turn: 'مهری', wait: 20000 }); await until(async () => (await daily()).screen); await tv({ key: 'left' }); await tv({ key: 'ok' });
+  await P.js(`${row('dailyList', 'اخبار')}.scrollIntoView()`); await daily({ turn: 'اخبار', wait: 800 }); check('the TV asks', await until(async () => (await daily()).screen?.label === 'اخبار')); await until(async () => (await daily()).screen === null && (await tv()).showing); check('nobody says a word: it plays', (await tv()).showing?.includes('شبکه خبر'), (await tv()).showing);
+  await daily({ turn: 'مهری', wait: 20000 }); check('with nobody seen since, the next may take its place', (await until(async () => (await daily()).screen))?.plays === false); await tv({ key: 'left' }); await tv({ key: 'ok' });
   check('and the list hears how it ended', await P.sees(`/امروز ساعت .* «نه»/.test(${row('dailyList', 'مهری')}.textContent)`, 8), await said('مهری')); await tv({ key: 'home' });
 
   // ---- changed, and changed by two phones at once

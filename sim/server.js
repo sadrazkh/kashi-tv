@@ -556,6 +556,7 @@ async function api(method, url, token, o, body) {
   const me = box.phones.find((p) => p.token === token);
   if (!me) return refuse(401, 'این گوشی هنوز وصل نشده');
   if (what === 'GET /api/screen') return picture(url.searchParams);
+  if (method === 'POST') daily.somebody();
   const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'update/later', 'about', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (box.old && !me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
