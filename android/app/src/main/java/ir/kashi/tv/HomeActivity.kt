@@ -570,7 +570,8 @@ private fun Tile.said() = when (this) { PHONE -> tx("کنترل با گوشی", 
                         .border(if (focused) 5.dp else 1.dp, line, CircleShape), contentAlignment = Alignment.Center) {
                         HomeIcon(box, tile, 43, ink)
                     }
-                } else HomeIcon(box, tile, if (dense) 40 else 52, ink)
+                    // a strip is as low as it was drawn: two lines of larger letters leave less for what is above them
+                } else HomeIcon(box, tile, if (dense || strip && (LocalFit.current?.by ?: 1f) > 1f) 40 else 52, ink)
                 Say(label, size, color = if (circle) (if (focused) look.selected else look.text) else fg,
                     bold = true, lines = 2, center = id != 1)
             }
