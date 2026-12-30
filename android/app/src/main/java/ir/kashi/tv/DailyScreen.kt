@@ -91,7 +91,7 @@ private const val ASKS = 20
         val from = SystemClock.elapsedRealtime()
         while (true) {
             delay(2_000)
-            if (HomeActivity.live != null && SystemClock.elapsedRealtime() - maxOf(from, HomeActivity.touched, HomeActivity.came) >= after * 60_000L && withContext(Dispatchers.IO) { parts.photos.list().isNotEmpty() }) { rests = true; break }
+            if (HomeActivity.live != null && SystemClock.elapsedRealtime() - maxOf(from, HomeActivity.touched, HomeActivity.arrived) >= after * 60_000L && withContext(Dispatchers.IO) { parts.photos.list().isNotEmpty() }) { rests = true; break }
         }
     }
     if (rests && after > 0) RestScreen(parts) { rests = false } else tiles()
