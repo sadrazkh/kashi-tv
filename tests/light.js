@@ -6,8 +6,8 @@ const fs = require('fs'), http = require('http'), { execFileSync } = require('ch
 
 exports.light = ({ sh, quiet, ask, until, sleep, note, top, apk, BOX, PKG }) => {
   const mb = (n, digits = 1) => (n / 1048576).toFixed(digits), sorted = (a) => [...a].sort((x, y) => x - y), at = (a, p) => sorted(a)[Math.min(a.length - 1, Math.floor(a.length * p))];
-  /** Every process of Kashi's: its own, the live TV's, and the line's, which is no app's. */
-  const ours = () => { const all = quiet(() => sh('ps -A -o PID,USER,NAME')).split('\n').map((l) => l.trim().split(/\s+/)), us = all.find(([, , name]) => name === PKG)?.[1]; return all.filter(([, user]) => user === us).map(([pid, , name]) => [pid, name]); };
+  /** Every process of Kashi's: its own, the live TV's, the line's, which is no app's, and what it runs by the box's ADB. */
+  const ours = () => { const all = quiet(() => sh('ps -A -o PID,USER,NAME')).split('\n').map((l) => l.trim().split(/\s+/)), us = all.find(([, , name]) => name === PKG)?.[1]; return all.filter(([, user, name]) => user === us || user === 'shell' && /^app_process/.test(name)).map(([pid, , name]) => [pid, name]); };
   const main = () => ours().find(([, name]) => name === PKG)?.[0];
 
   /** What the APK is made of, as it is packed. */
