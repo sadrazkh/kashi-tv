@@ -198,6 +198,7 @@ function whyLost() {
   if (starting && !starting.late) return tr`باکس دارد از نو روشن می‌شود. یکی دو دقیقه صبر کن.`;
   if (installs()) return tr`تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.`;
   if (!navigator.onLine) return tr`این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.`;
+  if (way.away && way.unknown) return tr`رله می‌گوید تلویزیون این گوشی را نمی‌شناسد. اگر کسی آن را از «گوشی‌ها» برداشته، یک دعوت تازه بخواه. در خانه خودش معلوم می‌شود.`;
   if (way.off) return tr`باکس خاموش است یا اینترنت ندارد.` + sinceGone();
   if (way.box?.away) return tr`نه در خانه پیدایش کردم، نه از راه دور. اینترنت این گوشی را نگاه کن.`;
   if (navigator.connection?.type === 'cellular') return tr`این گوشی الان به وای‌فای وصل نیست. به وای‌فای خانه‌ی تلویزیون وصلش کن.`;

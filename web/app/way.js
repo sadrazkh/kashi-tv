@@ -25,6 +25,8 @@ window.way = new class {
   goneAt = 0;
   /** What went by the relay itself last was locked. */
   sealed = false;
+  /** The relay says that the TV does not know this phone: it may be so, but only the TV's own word takes the key off the phone. */
+  unknown = false;
   #seal = new Seal();
 
   /** The open TV; each tab has its own. */
@@ -242,7 +244,7 @@ window.way = new class {
     for (const s of ends) s?.addEventListener('abort', stop);
     try {
       if (tells) this.off = false;
-      const { r, sealed } = await this.#seal.fetch(relay, path, { ...opts, signal: ctl.signal }, this.box?.seals), body = await r.blob(); this.sealed = sealed;
+      const { r, sealed, must } = await this.#seal.fetch(relay, path, { ...opts, signal: ctl.signal }, this.box?.seals), body = await r.blob(); this.sealed = sealed; if (sealed) this.unknown = false;
       // the relay's own word, not the box's: there is no way to the TV
       if (tells && !sealed && r.status >= 502) {
         const { since } = await body.text().then((t) => JSON.parse(t) || {}).catch(() => ({}));
@@ -251,6 +253,7 @@ window.way = new class {
       if (next && r.ok) this.becomes();
       // locked with an invitation that the box knows no more, it could not even be read there
       if (!sealed && r.status === 401 && path.split('?')[0] === 'pair') return new Response(JSON.stringify({ error: tr`این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.` }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+      if (must && r.status === 401) { this.unknown = true; throw new Error('not known there, says the relay'); }
       return new Response(body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
     } finally { for (const s of ends) s?.removeEventListener('abort', stop); }
   }

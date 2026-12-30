@@ -299,16 +299,21 @@ function serve() {
   await pair(F, { phoneName: 'دایی' }); check('and is paired from another city, with nothing for the relay to read', await F.sees(`${HOME} && way.away && location.hash === ''`, 12) && await passed() === 'true,0', await passed() + ' ' + await F.js(`document.getElementById('pairSaid').textContent`));
   const L = await phone('late', invited); await pair(L, { phoneName: 'همسایه' });
   check('a used one says so, and how to go on', await L.sees(`!document.getElementById('pairSaid').hidden && document.getElementById('pairSaid').textContent.includes('دعوت') && document.getElementById('pairSaid').textContent.includes('یکی دیگر') && !way.tvs.length`, 12), await L.js(`document.getElementById('pairSaid').textContent`)); await L.shot('app-used.png');
+  const nobody = away.replace(/[0-9a-f]{32}/, '0'.repeat(32));
+  await take(L, `#i=${'a'.repeat(32)}-${home}-${A.print}-${encodeURIComponent(nobody)}`); await pair(L, {});
+  check('with the box off it says that, and not that the link is used', await L.sees(`document.getElementById('pairSaid').textContent.includes('باکس خاموش است')`, 12), await L.js(`document.getElementById('pairSaid').textContent`)); await L.close();
+  await F.js(`way.saw({ ...state, away: { url: '${nobody}' } })`);
+  check('the relay is there and the box is not: it says that', await F.sees(`${LOST} && document.getElementById('lostWhy').textContent.includes('باکس خاموش است')`, 12)); await F.js(`way.saw({ ...state, away: { url: '${away}' } }); way.again()`);
+
   // a TV from before 0.21 takes nothing locked: it is answered as ever, and once it is brought up to date, the same phone goes by the locked way
   await A.tv({ noSeals: true }); const { code: plain } = await A.ask('invite', {}, token), O2 = await phone('older', `#i=${plain}-${home}-${A.print}-${encodeURIComponent(away)}`); await pair(O2, { phoneName: 'دایی' });
   check('with an older TV it works as ever, and says that the relay could read it', !plain.startsWith('5ea1') && await O2.sees(`${HOME} && way.away && way.how().then((h) => h === 'relay')`, 12) && (await A.tv()).unlocked > 0 && await O2.js(`go('phonesPage'); 1`) && await O2.sees(`$('awayText').textContent === FAR.relay`, 12), JSON.stringify([plain.slice(0, 4), await O2.js(`way.how()`), await O2.js(`$('awayText').textContent`)]));
   await A.tv({ noSeals: false }); check('and is locked as soon as the TV can', await O2.sees(`way.how().then((h) => h === 'sealed') && $('awayText').textContent === FAR.sealed`, 12), await O2.js(`way.how()`)); const then = (await A.tv()).unlocked; await sleep(1500); check('from then on all of it', (await A.tv()).unlocked === then); await O2.close();
 
-  const nobody = away.replace(/[0-9a-f]{32}/, '0'.repeat(32));
-  await take(L, `#i=${'a'.repeat(32)}-${home}-${A.print}-${encodeURIComponent(nobody)}`); await pair(L, {});
-  check('with the box off it says that, and not that the link is used', await L.sees(`document.getElementById('pairSaid').textContent.includes('باکس خاموش است')`, 12), await L.js(`document.getElementById('pairSaid').textContent`)); await L.close();
-  await F.js(`way.saw({ ...state, away: { url: '${nobody}' } })`);
-  check('the relay is there and the box is not: it says that', await F.sees(`${LOST} && document.getElementById('lostWhy').textContent.includes('باکس خاموش است')`, 12)); await F.close();
+  // what the relay says for itself takes no phone's key away: only the TV's own word does
+  const { devices: all } = await A.ask('devices', null, token), uncle = all.filter((d) => d.name === 'دایی');
+  for (const d of uncle) await A.ask('devices/remove', { id: d.id }, token);
+  check('taken off meanwhile, it says so and keeps its key until the TV itself says it', uncle.length > 0 && await F.sees(`${LOST} && $('lostWhy').textContent.includes('رله می‌گوید') && way.token`, 15), await F.js(`$('lostWhy').textContent`)); await F.close();
 
   // ---- an iPhone's icon: nothing stored, all of it in the address it was made with
   const ICON = `#k=${token}-${home}-${A.print}-${encodeURIComponent(away)}`, STANDS = `Object.defineProperty(navigator, 'standalone', { value: true });`;

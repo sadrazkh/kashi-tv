@@ -52,7 +52,7 @@ window.Seal = class {
       const r = await fetch(relay + 'api/sealed', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await this.#lock(key, head, sent), signal }), b = new Uint8Array(await r.arrayBuffer());
       if (!r.ok || b[0] !== 1) {
         const own = new Response(b, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
-        if (r.status > 404 || (must && r.status === 401)) return { r: own, sealed: false };
+        if (r.status > 404 || (must && r.status === 401)) return { r: own, sealed: false, must };
         if (must) throw new Error('not locked');
         const old = await plain(); if (old.r.ok) this.#plain.set(relay, Date.now() + 600000); return old;
       }
