@@ -61,7 +61,8 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false                 // libv2ray is called by reflection
+            isMinifyEnabled = true                  // the libraries alone: what is called by its name is kept whole
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "kept.pro")
             signingConfig = signingConfigs.getByName(if (keyFile != null) "release" else "debug")
         }
     }

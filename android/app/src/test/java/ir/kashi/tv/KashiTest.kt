@@ -109,6 +109,20 @@ class PairingTest {
     }
 }
 
+class BeatTest {
+    @Test fun nobodyWaitsLonger() {
+        for (ms in listOf(2_000L, 3_000L, 5_000L, 10_000L)) for (now in 7_000_000L..7_030_000L step 7) {
+            val w = Beat.wait(now, ms); assertEquals("$now $ms", 0L, (now + w) % ms); assertTrue("$now $ms: $w", w >= ms / 10 && w < ms + ms / 10)
+        }
+        assertEquals("what comes a moment early is not done twice", 3_001L, Beat.wait(2_999, 3_000)); assertEquals(3_000L, Beat.wait(3_000, 3_000))
+    }
+    @Test fun theyWakeTheBoxTogether() {
+        val woke = HashSet<Long>()
+        for ((i, ms) in listOf(3_000L, 3_000L, 3_000L, 2_000L, 2_000L, 2_000L, 5_000L, 5_000L, 5_000L, 5_000L, 5_000L, 10_000L).withIndex()) { var at = 600_000L + i * 137; while (true) { at += Beat.wait(at, ms); if (at > 660_000) break; if (at > 630_000) woke += at } }
+        assertEquals(22, woke.size)
+    }
+}
+
 class VpnKeeperTest {
     private val now = VpnKeeper.Now(wanted = true, ready = true, up = false, networkForMs = 5_000, clockOk = true, sinceTryMs = 1_000_000, tries = 0)
 
@@ -355,6 +369,25 @@ class ApiTest {
             for ((path, body) in listOf("/app.js" to null, "/api/photo" to ByteArray(300_000), "/api/install/file" to ByteArray(700_000))) {
                 val n = ask(path, body, far = false); assertEquals(path, n + (body?.size ?: 0).toLong(), told.getAndSet(0)); ask(path, body, far = true); assertEquals(path, 0L, told.get())
             }
+        } finally { web.stop() }
+    }
+
+    @Test fun thePageIsNotSentTwice() {
+        val page = "<p>سلام</p>".repeat(2_000); var read = 0
+        val web = WebServer(0, api, {}, "k1") { name -> read++; if (name == "index.html" || name == "motif.png") page.byteInputStream() else null }.apply { start(5_000, true) }
+        try {
+            fun ask(path: String, vararg more: Pair<String, String>) = (java.net.URL("http://127.0.0.1:${web.listeningPort}$path").openConnection() as java.net.HttpURLConnection).apply { for ((k, v) in more) setRequestProperty(k, v); responseCode }
+            fun body(c: java.net.HttpURLConnection) = c.inputStream.use { it.readBytes() }
+            val plain = ask("/"); assertEquals(page, String(body(plain))); assertNull(plain.contentEncoding); assertEquals("no-cache", plain.getHeaderField("Cache-Control"))
+            val zip = "Accept-Encoding" to "gzip, deflate"; val small = ask("/", zip); val sent = body(small)
+            assertEquals("gzip", small.contentEncoding); assertEquals("Accept-Encoding", small.getHeaderField("Vary")); assertEquals("text/html; charset=utf-8", small.contentType); assertTrue("${sent.size}", sent.size < page.length / 10)
+            assertEquals(page, String(java.util.zip.GZIPInputStream(sent.inputStream()).readBytes())); val n = read
+            assertArrayEquals("packed once", sent, body(ask("/", zip))); assertEquals(n, read); assertNull("a picture is packed already", ask("/motif.png", zip).contentEncoding)
+            val mark = small.getHeaderField("ETag"); val m = read; val same = ask("/", zip, "If-None-Match" to mark)
+            assertEquals(304, same.responseCode); assertEquals(mark, same.getHeaderField("ETag")); assertEquals(0, same.contentLength); assertEquals("nor read", m, read)
+            assertEquals("another Kashi's", 200, ask("/", zip, "If-None-Match" to "W/\"k0\"").responseCode); assertEquals(404, ask("/none.js", zip).responseCode); assertEquals(404, ask("/../x", zip, "If-None-Match" to mark).responseCode)
+            // what the phones ask of the box is never kept
+            val state = ask("/api/state", zip, "Authorization" to "Bearer ${phone("صدرا")}", "If-None-Match" to mark); assertEquals(200, state.responseCode); assertEquals("no-store", state.getHeaderField("Cache-Control")); assertNull(state.getHeaderField("ETag"))
         } finally { web.stop() }
     }
 
