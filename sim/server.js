@@ -28,6 +28,7 @@ const box = {
   noFiles: false,                                          // a box from before 0.12: its files are looked at on the films' page, and no more
   noBackup: false,                                         // a box from before 0.12
   noCare: false, awake: true,                              // a box from before 0.15 cannot be looked after from afar; the TV's picture is on
+  noVoice: false,                                          // a box from before 0.16 has no place for voice and video messages
   noLang: false,                                           // a box from before 0.13: it has Persian only
   print: (process.env.HERE || '').split('-')[1] || '', secret: crypto.randomBytes(32).toString('hex'),         // what the phones know it by, and the relay
   noLive: false,                                           // a box whose live TV has no page on the phones yet
@@ -57,7 +58,7 @@ const newCode = () => String(crypto.randomInt(100000, 1000000));
 const tunnel = require('./vpn.js')(box);
 const backup = require('./backup.js')(box, tunnel, { away: (r, secret) => `${r.url}/b/${idOf(secret)}/`, reach: () => away(box.relay) });
 const now = () => Date.now() + box.slow;
-const care = require('./care.js')(box, now);
+const care = require('./care.js')(box, now), voice = require('./voice.js')(box, now);
 function offset(zone) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(now()).map((x) => [x.type, Number(x.value)]));
   return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(now() / 6e4) * 6e4) / 6e4);
@@ -522,7 +523,7 @@ const spoken = (url, r) => (english(url) && r.out ? { ...r, out: inEnglish(r.out
 /** One request, from the home network or from the relay. */
 async function answer(method, url, token, body) {
   let o = {};
-  if (method === 'POST' && !['/api/photo', '/api/install/file', '/api/films/piece', '/api/files/piece', '/api/backup/piece'].includes(url.pathname)) try { o = JSON.parse(body.toString('utf8') || '{}'); } catch { return refuse(400, 'درخواست خوانا نبود'); }
+  if (method === 'POST' && !['/api/photo', '/api/install/file', '/api/films/piece', '/api/files/piece', '/api/backup/piece', '/api/voice/piece'].includes(url.pathname)) try { o = JSON.parse(body.toString('utf8') || '{}'); } catch { return refuse(400, 'درخواست خوانا نبود'); }
   return api(method, url, token, english(url) ? fromEnglish(url.pathname, o) : o, body);
 }
 
@@ -550,7 +551,7 @@ async function api(method, url, token, o, body) {
   const ownerOnly = ['theme', 'tiles', 'vpn/import', 'vpn/bypass', 'setup', 'devices', 'devices/remove', 'install', 'install/file', 'update', 'update/auto', 'update/later', 'about', 'photos', 'photo', 'photos/remove', 'reminders', 'links', 'links/remove', 'away'].includes(url.pathname.slice(5));
   if (box.old && !me.owner && (ownerOnly || (what === 'POST /api/vpn' && !o.on))) return refuse(403, 'این کار با گوشی مدیر انجام می‌شود');
   switch (what) {
-    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home'), ...(box.noLang ? {} : { lang: box.lang }), ...(box.noLive ? {} : { live: 1 }), ...(box.noServers ? {} : { servers: box.fewWords ? 1 : 2 }), ...(box.noFiles ? {} : { files: cabinet.state() }), ...(box.noBackup ? {} : { backup: 1 }), ...(box.noCare ? {} : care.state()), ...(box.noYoutube ? {} : { youtube: box.fewWords ? 1 : 2 }), ...(box.noNow ? {} : { now: onNow(), ...(box.noFront ? {} : { front: showsApp() }), access: access().filter((x) => !x.ok).length }) }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE ? `${process.env.HERE.split('-')[0]}-${box.print}` : '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, installing: box.install === 'دارد نصب می‌شود', away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${idOf(box.secret)}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
+    case 'GET /api/state': return { status: 200, out: { name: box.name, android: '11', abi: 'arm64-v8a', keys: box.keys, home: box.home, realKeys: box.setup, screen: box.keys, ...(box.old ? {} : { clock: { now: now(), zone: box.zone, offset: offset(box.zone) }, wifi: { wired: box.wifi.wired }, fast: box.setup, apps: crypto.createHash('md5').update(JSON.stringify(box.apps.map((a) => a.pkg + a.label))).digest().readInt32BE() }), ...(box.old ? {} : { films: { n: shelf.changes, playing: nowPlaying() }, start: box.start || (box.home || box.keys ? 'nothing' : 'home'), ...(box.noLang ? {} : { lang: box.lang }), ...(box.noLive ? {} : { live: 1 }), ...(box.noServers ? {} : { servers: box.fewWords ? 1 : 2 }), ...(box.noFiles ? {} : { files: cabinet.state() }), ...(box.noBackup ? {} : { backup: 1 }), ...(box.noCare ? {} : care.state()), ...(box.noVoice ? {} : voice.state()), ...(box.noYoutube ? {} : { youtube: box.fewWords ? 1 : 2 }), ...(box.noNow ? {} : { now: onNow(), ...(box.noFront ? {} : { front: showsApp() }), access: access().filter((x) => !x.ok).length }) }), version: box.version, autoUpdate: box.autoUpdate, ...(box.old ? {} : { parts: { vpn: '1.50.0', live: '0.8.0' }, update: box.update }), app: { url: process.env.SITE || '', here: process.env.HERE ? `${process.env.HERE.split('-')[0]}-${box.print}` : '', ...(box.old ? {} : { all: process.env.HERE ? [process.env.HERE.split('-')[0]] : [] }) }, install: box.install, installing: box.install === 'دارد نصب می‌شود', away: { ...(box.old ? {} : { version: box.relayUp ? box.relay?.version || '' : '' }), url: box.relay ? `${box.relay.url}/b/${idOf(box.secret)}/` : '', up: box.relayUp }, network: box.network, volume: { level: box.volume, max: 15, muted: box.muted, fixed: false }, vpn: box.vpn, owner: !box.old || me.owner, tiles: tiles(), theme: box.theme } };
     case 'GET /api/icon': { const i = icon(url.searchParams.get('pkg')); return i ? { status: 200, type: 'image/svg+xml', raw: i } : refuse(404, 'آیکون پیدا نشد'); }
     case 'GET /api/apps': return { status: 200, out: { apps: box.apps } };
     case 'POST /api/key': return key(o.key);
@@ -619,6 +620,7 @@ async function api(method, url, token, o, body) {
   if (!box.old && !box.noServers) { const r = await tunnel.answer(what, o, me.name); if (r) return r; }
   if (!box.old && !box.noBackup) { const r = await backup.answer(what, url.searchParams, o, body, me); if (r) return r; }
   if (!box.old && !box.noCare) { const r = await care.answer(what, o, me, english(url) ? 'en' : 'fa'); if (r) return r; }
+  if (!box.old && !box.noVoice) { const r = voice.answer(what, url.searchParams, o, body, me); if (r) return r; }
   if (!box.old && !box.noYoutube && /^\/api\/youtube(\/|$)/.test(url.pathname)) return await youtube(what, url.searchParams, o) || refuse(404, 'پیدا نشد');
   if (!box.old && !box.noNow) switch (what) {
     case 'POST /api/now': return steer(o);
@@ -711,7 +713,7 @@ function key(k) {
   else if (k === 'voldown') box.volume = Math.max(0, box.volume - 1);
   else if (k === 'enter') { if (!box.field) return refuse(409, 'تلویزیون هنوز اجازه‌ی این دکمه را نداده'); box.showing = 'جست‌وجو: ' + box.field.text; box.field = null; }
   else if (k === 'home') { box.showing = null; box.message = null; box.all = false; box.media = null; }
-  else if (k === 'back') { if (box.message) seen(); else if (box.field) { if (box.field.text) box.field.text = ''; else box.field = null; } else if (box.code) box.code = null; else if (box.showing) box.showing = null; else box.all = false; }
+  else if (k === 'back') { if (box.message) seen(); else if (voice.seen()) { /* that was its «دیدم» */ } else if (box.field) { if (box.field.text) box.field.text = ''; else box.field = null; } else if (box.code) box.code = null; else if (box.showing) box.showing = null; else box.all = false; }
   // as the live TV's search does: up and down lead out of it, OK opens a keyboard on the TV
   else if (box.field && ['up', 'down'].includes(k)) box.field = null;
   else if (box.field && k === 'ok') box.showing = 'صفحه‌کلید تلویزیون';
@@ -724,6 +726,7 @@ function key(k) {
 }
 function press() {
   if (box.message) seen();
+  else if (voice.seen()) return;
   else if (box.code) box.code = null;
   else if (box.focus === tiles().length + 1) box.all = true;
   else if (box.focus === tiles().length) { box.code = newCode(); box.misses = 0; }
@@ -738,17 +741,18 @@ const server = http.createServer((req, res) => {
   req.on('end', async () => {
     const body = Buffer.concat(parts);
     if (url.pathname === '/sim/icon') return send(200, 'image/svg+xml', icon(url.searchParams.get('pkg')) || '');
+    if (url.pathname === '/sim/voice') { const f = voice.file(url.searchParams.get('id')); return f ? send(200, f.type, f.raw) : send(404, 'text/plain', 'not found'); }
     if (url.pathname === '/tv') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'tv.html')));
     if (url.pathname === '/sim/tv') {                      // the TV's own remote: what the pretend screen shows, and its keys
-      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys', 'noLive', 'noServers', 'noFiles', 'noBackup', 'noCare', 'awake', 'noLang', 'lang', 'print', 'secret', 'phones', 'noYoutube', 'fewWords', 'noNow', 'noFront', 'media', 'lag', 'dev', 'usb', 'over', 'sees', 'installs', 'stays', 'more', 'volume']) if (k in o) box[k] = o[k]; Object.assign(telly, o.live); Object.assign(tube, o.youtube); if (o.tunnel) tunnel.set(o.tunnel); if (o.files) cabinet.set(o.files); if (o.backup) backup.set(o.backup); if (o.care) care.set(o.care); if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
+      if (req.method === 'POST') { const o = JSON.parse(body); if (o.key) key(o.key); if (Number.isInteger(o.focus) && o.focus >= 0 && o.focus <= tiles().length + 1) { box.focus = o.focus; press(); } for (const k of ['network', 'field', 'qr', 'still', 'dark', 'version', 'apps', 'old', 'tapped', 'deaf', 'zone', 'slow', 'name', 'setup', 'flash', 'may', 'cut', 'showing', 'stuck', 'start', 'home', 'keys', 'noLive', 'noServers', 'noFiles', 'noBackup', 'noCare', 'noVoice', 'awake', 'noLang', 'lang', 'print', 'secret', 'phones', 'noYoutube', 'fewWords', 'noNow', 'noFront', 'media', 'lag', 'dev', 'usb', 'over', 'sees', 'installs', 'stays', 'more', 'volume']) if (k in o) box[k] = o[k]; Object.assign(telly, o.live); Object.assign(tube, o.youtube); if (o.tunnel) tunnel.set(o.tunnel); if (o.files) cabinet.set(o.files); if (o.backup) backup.set(o.backup); if (o.care) care.set(o.care); if (o.voice) voice.set(o.voice); if (o.latest) { box.update = { latest: o.latest, ask: true, own: 'no' }; box.newsAt = 0; } if (o.film) { const f = shelf.films.find((x) => x.title.includes(o.film.title)); if (f) Object.assign(f, o.film.set); shelf.changes++; } for (const k of ['can', 'wired', 'ssid']) if (k in o) box.wifi[k] = o[k];
         if (o.clock) box.slow += Date.parse(wall().slice(0, 11) + o.clock + 'Z') - Date.parse(wall() + 'Z'); }                    // «07:45»: what it shows from now on
       const { code, showing, message, focus, vpn, all, apps, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, version } = box;
-      return send(200, 'application/json', JSON.stringify({ version, news: asksNews() && { ...box.update, at: box.newsAt }, code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), lang: box.lang, ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing, live: { ...telly, ...onAir() }, youtube: tube, now: onNow(), access: access(), muted: box.muted, tunnel: tunnel.see(), files: cabinet.see(), backup: backup.see(), care: care.see(), print: box.print, phones: box.phones.map((p) => p.name) }));
+      return send(200, 'application/json', JSON.stringify({ version, news: asksNews() && { ...box.update, at: box.newsAt }, code, showing, message, focus, tiles: tiles(), all, apps, vpn, volume, network, theme, field, tapped, last, autoUpdate, slow, zone, wall: wall(), lang: box.lang, ssid: box.wifi.ssid, install: box.install, films: shelf.films.map(({ all, ...f }) => f), playing: shelf.playing, live: { ...telly, ...onAir() }, youtube: tube, now: onNow(), access: access(), muted: box.muted, tunnel: tunnel.see(), files: cabinet.see(), backup: backup.see(), care: care.see(), voice: voice.see(), print: box.print, phones: box.phones.map((p) => p.name) }));
     }
     if (url.pathname.startsWith('/api/')) {
       // a line that breaks: once before the piece was taken, once when only the answer was still missing
       if (backup.gone() || care.gone()) return req.socket.destroy();
-      if (/^\/api\/(films|files|backup)\/(piece|take)$/.test(url.pathname) && box.cut > 0) { if (--box.cut % 2 === 0) await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body); return req.socket.destroy(); }
+      if (/^\/api\/(films|files|backup|voice)\/(piece|take)$/.test(url.pathname) && box.cut > 0) { if (--box.cut % 2 === 0) await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body); return req.socket.destroy(); }
       const r = spoken(url, (req.headers['x-far'] && onlyAtHome(url.pathname, body)) || await answer(req.method, url, String(req.headers.authorization || '').replace('Bearer ', ''), body));
       return send(r.status, r.type || 'application/json', r.raw || JSON.stringify(r.out));
     }

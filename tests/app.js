@@ -140,6 +140,12 @@ function serve() {
   check('a film is sent over the line, though it broke', await until(async () => (({ state, sum: s }) => state === 'ready' && s === sum)(await sent('Dar.Barouye.Elly.2009.mkv') || {}), 40), JSON.stringify([await sent('Dar.Barouye.Elly.2009.mkv'), await P.js(`[pieces, jobs.length, !!way.line?.up]`)]));
   check('and went on where it was', await P.js(`pieces[1] === 2097152 && pieces.slice(2).every((at) => at >= 2097152) && !onItsWay()`), await P.js(`pieces.join()`)); await P.js(`go('home')`); await P.sees(`misses === 0 && way.line?.up`);
 
+  // ---- a voice is recorded, heard and sent: the page's own content policy (tools/site.js) must let it be played
+  await P.js(`window.blocked = []; document.addEventListener('securitypolicyviolation', (e) => blocked.push(e.violatedDirective)); go('more'); go('sayPage')`); await P.press('#voiceSound'); await P.press('#tapeGo'); await P.sees(`tape?.step === 'on' && performance.now() - tape.began > 1500`); await P.press('#tapeGo');
+  await P.sees(`tape?.step === 'done'`); await P.cdp('Runtime.evaluate', { expression: `$('tapePlay').click()`, userGesture: true });          // no page may make a sound before a finger
+  check('a recording can be heard in the app before it goes', await P.sees(`shown.p.currentTime > .3 && !shown.p.error && !blocked.length`), await P.js(`blocked.join() + ' ' + shown?.p.error?.message`));
+  await P.press('#tapeSend'); check('and goes over the line', await until(async () => (await A.tv()).voice.all.some((m) => m.got === m.size && m.size > 3000)), JSON.stringify((await A.tv()).voice)); await A.tv({ voice: { put: [] } }); await P.js(`go('home')`); await P.sees(`!parcels.length`);
+
   // ---- it opens with no internet at all
   const icons = await P.js(`fetch('manifest.json').then((r) => r.json()).then((m) => Promise.all(m.icons.map((i) => fetch(i.src).then((r) => r.blob()).then(createImageBitmap).then((b) => b.width + 'x' + b.height === i.sizes)))).then((a) => a.every(Boolean), String)`);
   check('its icons are there, so that it can be installed', icons === true, icons);

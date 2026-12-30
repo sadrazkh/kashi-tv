@@ -25,11 +25,14 @@ for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) fo
   if (all[j][1].has(name) && all[j][1].get(name) !== body && !FINE.has(name)) { bad++; console.log(`::error title=Two of one name::${name} is in both ${all[i][0]} and ${all[j][0]}, and only one of them would be in the APK`); }
 
 // The page's scripts share one room: of two that declare the same name the later one does not run at all. And what a test puts on the
-// window under a name the page has declared is not what the test finds there afterwards.
+// window under a name the page has declared is not what the test finds there afterwards. Two functions of one name are no error to anybody:
+// the later one is simply called in the place of the other.
 const web = (f) => fs.readFileSync(path.join(root, 'web', f), 'utf8'), scripts = (page) => [...web(page).matchAll(/<script src="([\w-]+\.js)"/g)].map((m) => web('remote/' + m[1]));
 const fails = (code) => { try { new vm.Script(code); return null; } catch (e) { return e.message; } };
 const page = scripts('remote/index.html').join('\n'), app = [page, ...['line', 'way', 'bell', 'shell'].map((f) => web(`app/${f}.js`))].join('\n');
 if (page.length < 1e5) { bad++; console.log('::error::the page\'s scripts were not found'); }
+const said = new Map(), theirs = [...web('remote/index.html').matchAll(/<script src="([\w-]+\.js)"/g)].map((m) => 'remote/' + m[1]).concat(['line', 'way', 'bell', 'shell'].map((f) => `app/${f}.js`));
+for (const f of theirs) for (const [, n] of web(f).matchAll(/^(?:async )?function\*? ?(\w+)/gm)) { if (said.has(n)) { bad++; console.log(`::error title=Two of one name::web/${said.get(n)} and web/${f} both have a function ${n}`); } said.set(n, f); }
 const twice = fails(app); if (twice) { bad++; console.log(`::error title=Two of one name::in web/remote and web/app: ${twice}`); }
 else for (const f of fs.readdirSync(__dirname).filter((x) => /^(page.*|app|device)\.js$/.test(x))) for (const n of new Set([...fs.readFileSync(path.join(__dirname, f), 'utf8').matchAll(/window\.(\w+) *(?:\|\|)?=(?!=)/g)].map((m) => m[1])))
   if (fails(`${f === 'app.js' ? app : page}\nlet ${n};`)) { bad++; console.log(`::error title=Two of one name::tests/${f} puts ${n} on the window, and the page has declared that name`); }

@@ -155,7 +155,7 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
 
   const send = (res, status, type, body, more) => {
     res.writeHead(status, { 'Content-Type': type, ...(status !== 204 && { 'Content-Length': Buffer.byteLength(body) }), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'", ...more });
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-ancestors 'none'", ...more });
     res.end(body);
   };
   const json = (res, status, o) => send(res, status, 'application/json; charset=utf-8', JSON.stringify(o));

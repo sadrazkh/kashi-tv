@@ -185,7 +185,7 @@ $('lostTvs').onclick = () => go('own');
 let noWay = false, spoke = 0;
 way.lost = (lost) => {
   noWay = lost; if (!lost) { spoke = Date.now(); $('code').value = ''; }         // its key is good: what the square said is of no more use
-  if (!token || !$('scan').hidden || !$('tvs').hidden || (lost && (stillTurns() || stillStarts()))) return;       // the hand is on something else
+  if (!token || !$('scan').hidden || !$('tvs').hidden || (lost && (stillTurns() || stillStarts() || tape))) return;       // the hand is on something else
   if (lost) { if ($('lost').hidden) drawLost(); $('lostWhy').textContent = whyLost(); }
   else if (!$('lost').hidden) { ownScreen(null); $('app').hidden = false; }
 };
