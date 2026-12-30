@@ -697,7 +697,7 @@ class RemindersTest {
 
     @Test fun nobodyHasSeenIt() {
         val r = Reminders(null) { saved = it }
-        r.set(100, 480, one("09:00").put("tell", true), one("09:10", "قطره"), one("23:50", "شب").put("tell", true))
+        r.set(100, 480, one("09:00").put("tell", true), one("09:10", "قطره"))
         assertTrue(r.look(100, 480)[0].getBoolean("tell")); assertEquals("made after its time for today", emptyList<String>(), r.missing(100, 481))
         r.comes(100, 540); assertEquals(emptyList<String>(), r.missing(100, 569)); assertEquals("only the one that is to be told of", listOf("قرص"), r.missing(100, 570)); assertEquals("once", emptyList<String>(), r.missing(100, 571)); assertEquals("after a restart, too", emptyList<String>(), Reminders(saved) {}.missed(100, 600, ms(100, 600)).map { it.text })
         // seen in time, and seen late
@@ -705,7 +705,9 @@ class RemindersTest {
         // a «دیدم» of the morning, when a phone showed it, is not one for its time
         r.shown(id, 102, 400, 0); r.seen(id, 102, ms(102, 401)); assertEquals("the TV was off at nine", listOf("قرص"), r.missing(102, 580))
         // over midnight; and hours later it is no news
-        assertEquals(listOf("شب"), r.missing(103, 21)); assertEquals(emptyList<String>(), r.missing(103, 22)); assertEquals(emptyList<String>(), r.missing(104, 541 + 720))
+        assertEquals("twelve hours are the end of it", emptyList<String>(), r.missing(103, 541 + 720))
+        val n = Reminders(null) {}; n.set(100, 480, one("23:50", "شب").put("tell", true)); n.comes(100, 1430); assertEquals(emptyList<String>(), n.missing(101, 19)); assertEquals(listOf("شب"), n.missing(101, 20)); assertEquals(emptyList<String>(), n.missing(101, 21))
+        n.comes(101, 1430); n.seen(n.look(101, 1430)[0].getString("id"), 102, ms(102, 5)); assertEquals("seen after midnight", emptyList<String>(), n.missing(102, 30))
         // a phone that knows nothing of it leaves it as it is, and one that does may turn it off
         val a = r.look(104, 1300); r.set(104, 1300, *a.map { JSONObject(it.toString()).apply { remove("tell") } }.toTypedArray()); assertTrue(r.look(104, 1300)[0].getBoolean("tell"))
         r.set(104, 1300, *a.map { it.put("tell", false) }.toTypedArray()); assertEquals(emptyList<String>(), r.missing(105, 600))
