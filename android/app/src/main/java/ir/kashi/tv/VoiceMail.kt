@@ -9,7 +9,7 @@ import java.io.RandomAccessFile
 import java.security.SecureRandom
 
 /**
- * What the family says to the one before the TV with their own voice, or with their picture (docs/api.md). Each lies in [dir] under
+ * What the family says to the one before the TV: with their own voice, with their picture, or written (docs/api.md). Each lies in [dir] under
  * its id, all of them noted in one file beside them: what was not seen comes again after a power cut. [now]: Kashi's clock, not to be
  * believed before [sane]; [up]: one that nobody puts right. [free]: the room on the box. [why]: what keeps the TV from showing one at
  * this moment, or nothing.
@@ -20,7 +20,7 @@ class VoiceMail(private val dir: File, private val now: () -> Long, private val 
 
     /** [phone]: whose it is, and [from] its name at that time. [due]: since when it waits for the TV. [shown] and [seen]: when, 0 while it was not. */
     data class Mail(val id: String, val phone: String, val from: String, val video: Boolean, val size: Long, val seconds: Int, val at: Long,
-                    val state: State = State.COMING, val due: Long = 0, val shown: Long = 0, val seen: Long = 0) {
+                    val state: State = State.COMING, val due: Long = 0, val shown: Long = 0, val seen: Long = 0, val text: String = "") {
         val open get() = state == State.WAITING || state == State.THERE
     }
 
@@ -46,24 +46,40 @@ class VoiceMail(private val dir: File, private val now: () -> Long, private val 
     @Synchronized override fun list(phone: String): JSONObject {
         val mine = list.filter { it.phone == phone }.sortedByDescending { it.at }
         return JSONObject().put("now", now()).put("most", MOST).put("why", if (mine.any { it.state == State.WAITING }) why() else "").put("messages", JSONArray(mine.map {
-            JSONObject().put("id", it.id).put("kind", if (it.video) VIDEO else SOUND).put("at", it.at).put("seconds", it.seconds).put("size", it.size)
-                .put("got", got[it.id] ?: it.size).put("state", it.state.name.lowercase()).put("shown", it.shown).put("seen", it.seen)
+            JSONObject().put("id", it.id).put("kind", if (it.text.isNotEmpty()) TEXT else if (it.video) VIDEO else SOUND).put("at", it.at).put("seconds", it.seconds).put("size", it.size)
+                .put("got", got[it.id] ?: it.size).put("state", it.state.name.lowercase()).put("shown", it.shown).put("seen", it.seen).apply { if (it.text.isNotEmpty()) put("text", it.text) }
         }))
     }
 
     @Synchronized override fun begin(phone: String, from: String, kind: String, size: Long, seconds: Int): JSONObject {
         if (size > MOST) return no(tx("این پیام خیلی بزرگ است (${Names.size(size)}). تا ${Names.size(MOST)} می‌شود؛ کوتاه‌ترش کن.", "This message is too large (${Names.size(size)}). It can be up to ${Names.size(MOST)}; make it shorter."))
-        sweep()
-        if (list.count { it.open || it.state == State.COMING } >= MANY) return no(tx("${Names.digits(MANY)} پیام هنوز دیده نشده. صبر کن تا دیده شوند، یا یکی را پاک کن.", "${Names.digits(MANY)} messages have not been seen yet. Wait until they are, or delete one."))
-        // the oldest of those that were seen make room; one that was not is never given up for another
-        val old = list.filter { !it.open && it.state != State.COMING }.sortedBy { it.at }.toMutableList()
-        while (list.size >= MANY || list.sumOf { it.size } + size > ALL) drop((old.removeFirstOrNull() ?: return no(tx("جا برای این پیام نیست. یکی از پیام‌های ندیده را پاک کن.", "There is no room for this message. Delete one that has not been seen."))))
+        full(size)?.let { return no(it) }
         if (!dir.isDirectory && !dir.mkdirs()) return no(Films.full(bin = false).toString())
         if (free() - size < SPARE) return no(Films.noRoom(size, maxOf(0, free() - SPARE), bin = false).toString())
-        val id = ByteArray(8).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
-        list = list + Mail(id, phone, from, kind == VIDEO, size, seconds.coerceIn(0, 36_000), now())
-        got[id] = 0; touched[id] = up(); write()
-        return JSONObject().put("id", id).put("got", 0)
+        val m = Mail(newId(), phone, from, kind == VIDEO, size, seconds.coerceIn(0, 36_000), now())
+        list = list + m
+        got[m.id] = 0; touched[m.id] = up(); write()
+        return JSONObject().put("id", m.id).put("got", 0)
+    }
+
+    /** One with nothing to come after it. */
+    @Synchronized override fun write(phone: String, from: String, text: String): JSONObject {
+        full(0)?.let { return no(it) }
+        if (!dir.isDirectory && !dir.mkdirs()) return no(Films.full(bin = false).toString())
+        val m = Mail(newId(), phone, from, false, 0, 0, now(), State.WAITING, now(), text = text)
+        list = list + m; write(); changed()
+        return JSONObject().put("id", m.id).put("got", 0)
+    }
+
+    private fun newId() = ByteArray(8).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+    /** Makes room for one more of [size], or says why there is none. */
+    private fun full(size: Long): String? {
+        sweep()
+        if (list.count { it.open || it.state == State.COMING } >= MANY) return tx("${Names.digits(MANY)} پیام هنوز دیده نشده. صبر کن تا دیده شوند، یا یکی را پاک کن.", "${Names.digits(MANY)} messages have not been seen yet. Wait until they are, or delete one.")
+        // the oldest of those that were seen make room; one that was not is never given up for another
+        val old = list.filter { !it.open && it.state != State.COMING }.sortedBy { it.at }.toMutableList()
+        while (list.size >= MANY || list.sumOf { it.size } + size > ALL) drop(old.removeFirstOrNull() ?: return tx("جا برای این پیام نیست. یکی از پیام‌های ندیده را پاک کن.", "There is no room for this message. Delete one that has not been seen."))
+        return null
     }
 
     @Synchronized override fun piece(phone: String, id: String, at: Long, b: ByteArray): JSONObject {
@@ -123,7 +139,7 @@ class VoiceMail(private val dir: File, private val now: () -> Long, private val 
         n++
         val a = JSONArray(list.map {
             JSONObject().put("id", it.id).put("phone", it.phone).put("from", it.from).put("video", it.video).put("size", it.size).put("seconds", it.seconds).put("at", it.at)
-                .put("state", it.state.name).put("due", it.due).put("shown", it.shown).put("seen", it.seen)
+                .put("state", it.state.name).put("due", it.due).put("shown", it.shown).put("seen", it.seen).put("text", it.text)
         })
         val fresh = File(dir, "list.new")
         try {
@@ -136,18 +152,19 @@ class VoiceMail(private val dir: File, private val now: () -> Long, private val 
         val a = JSONArray(notes.readText())
         (0 until a.length()).map { a.getJSONObject(it) }.filter { ID.matches(it.getString("id")) }.map {
             Mail(it.getString("id"), it.getString("phone"), it.getString("from"), it.getBoolean("video"), it.getLong("size"), it.getInt("seconds"), it.getLong("at"),
-                State.valueOf(it.getString("state")), it.getLong("due"), it.getLong("shown"), it.getLong("seen"))
+                State.valueOf(it.getString("state")), it.getLong("due"), it.getLong("shown"), it.getLong("seen"), it.optString("text"))
         }
     } catch (e: Exception) { emptyList() }
 
     companion object {
         const val SOUND = "sound"
         const val VIDEO = "video"
+        const val TEXT = "text"
         /** The most one may have, all together, and what stays free on the box beside them. */
         const val MOST = 200L * 1000 * 1000
         private const val ALL = 500L * 1000 * 1000
         private const val SPARE = 300L * 1000 * 1000
-        const val MANY = 20
+        const val MANY = 30
         private const val HOUR = 3_600_000L
         private const val MONTH = 30 * 24 * HOUR
         private val ID = Regex("[0-9a-f]{16}")

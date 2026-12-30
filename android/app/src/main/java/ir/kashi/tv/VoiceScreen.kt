@@ -74,7 +74,8 @@ internal fun sentAt(at: Long, now: Long, zone: ZoneId): String {
 
 /** A voice, or a video, over the whole TV. It begins by itself: nothing has to be found or pressed to hear it. */
 @OptIn(UnstableApi::class)
-@Composable internal fun VoiceScreen(parts: Kashi.Parts, m: Kashi.Message, mail: VoiceMail.Mail, onSeen: () -> Unit) {
+@Composable internal fun VoiceScreen(parts: Kashi.Parts, m: Kashi.Message, mail: VoiceMail.Mail, onSeen: () -> Unit, onCall: () -> Unit) {
+    Aloud()
     val ctx = LocalContext.current
     val look = LocalLook.current
     val view = LocalView.current
@@ -167,7 +168,7 @@ internal fun sentAt(at: Long, now: Long, zone: ZoneId): String {
                 Say(if (turn == Turn.BROKEN) tx("این باکس نمی‌تواند پخشش کند.", "This box can’t play it.") else sentAt(mail.at, parts.clock.ms(), parts.clock.zone), 24)
                 val again = if (turn == Turn.AFTER) tx("دوباره پخش کن", "Play it again") else if (mail.video) tx("ببین", "Watch") else tx("گوش کن", "Listen")
                 when (turn) {
-                    Turn.AFTER -> { BigButton(tx("دیدم", "Got it"), onClick = onSeen); BigButton(again, first = false, size = 24) { turn = Turn.PLAYS } }
+                    Turn.AFTER -> { BigButton(tx("دیدم", "Got it"), onClick = onSeen); BigButton(again, first = false, size = 24) { turn = Turn.PLAYS }; BigButton(tx("به من زنگ بزن", "Call me"), first = false, size = 24, onClick = onCall) }
                     Turn.ASKS -> BigButton(again) { turn = Turn.PLAYS }
                     else -> BigButton(tx("باشه", "OK"), onClick = onSeen)
                 }
@@ -176,7 +177,20 @@ internal fun sentAt(at: Long, now: Long, zone: ZoneId): String {
     }
 }
 
-private suspend fun bell(times: Int) {
+/** A TV that somebody had turned down, or off, is still to be heard while a message is on it; after that it is as it was. */
+@Composable internal fun Aloud() {
+    val ctx = LocalContext.current
+    DisposableEffect(Unit) {
+        val audio = ctx.getSystemService(AudioManager::class.java); val music = AudioManager.STREAM_MUSIC
+        val least = (audio.getStreamMaxVolume(music) * 2 + 4) / 5; val was = audio.getStreamVolume(music); val mute = audio.isStreamMute(music)
+        val low = !audio.isVolumeFixed && (mute || was < least)
+        if (low) runCatching { if (mute) audio.adjustStreamVolume(music, AudioManager.ADJUST_UNMUTE, 0); if (audio.getStreamVolume(music) < least) audio.setStreamVolume(music, least, 0) }
+        // whoever has touched it meanwhile wants it as it is now
+        onDispose { if (low && audio.getStreamVolume(music) == maxOf(was, least)) runCatching { audio.setStreamVolume(music, was, 0); if (mute) audio.adjustStreamVolume(music, AudioManager.ADJUST_MUTE, 0) } }
+    }
+}
+
+internal suspend fun bell(times: Int) {
     val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() ?: return delay(600)
     try { repeat(times) { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); delay(900) } } finally { tone.release() }
 }

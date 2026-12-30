@@ -67,6 +67,13 @@ class VoiceMailTest {
         assertEquals("the newest is on top", listOf(c, b, a), m.all().map { it.getString("id") })
     }
 
+    @Test fun aWrittenOne() {
+        val m = mail(); val id = m.write("me", "سارا", "سلام").getString("id"); now += 10; assertEquals(1, told); val it = m.all()[0]
+        assertEquals("text waiting 0 سلام", listOf("kind", "state", "size", "text").joinToString(" ") { k -> it.get(k).toString() }); assertEquals("text", mail().all()[0].getString("kind")); assertEquals("سلام", mail().next(false)!!.text)
+        val sound = m.send(); assertFalse(m.all()[0].has("text")); assertEquals("in the order they came", listOf(id, sound), List(2) { m.next(false)!!.id.also(m::seen) }); assertEquals(0, m.piece("me", id, 0, ByteArray(3)).getInt("got")); assertNull(m.again("me", id)); assertEquals(id, m.next(false)!!.id)
+        repeat(VoiceMail.MANY - 2) { m.write("me", "", "x") }; m.write("me", "", "y").also { o -> assertFalse("the one that was seen made room", o.has("error")) }; m.write("me", "", "z").no()
+    }
+
     @Test fun afterAPowerCut() {
         val m = mail(); val seen = m.send(); m.seen(seen); val there = m.send(); m.shown(there); val waits = m.send(); val gone = m.send(); val big = 5 * 1024 * 1024L
         val half = m.begin("me", "سارا", "video", big, 9).getString("id"); m.piece("me", half, 0, ByteArray(4_500_000)); m.file(gone).writeText("x"); File(dir, "0000").writeText("stray"); val n = m.n

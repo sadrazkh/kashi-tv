@@ -209,6 +209,10 @@ interface Care {
     /** Two seconds later. [by]: the name of the phone. */
     fun restart(by: String): String?
     fun close(pkg: String): String?
+    /** What the one before the TV asks of this phone: to be called. Null: nothing. */
+    fun call(phone: String): JSONObject?
+    /** This one calls now. */
+    fun answer(id: String, phone: String, name: String): String?
     /** Wakes the TV, or puts it to sleep. */
     fun power(on: Boolean): String?
 }
@@ -223,6 +227,8 @@ interface Voice {
     fun list(phone: String): JSONObject
     /** [from]: the phone's name. [seconds]: 0 where it does not know. */
     fun begin(phone: String, from: String, kind: String, size: Long, seconds: Int): JSONObject
+    /** A written one, which has no pieces. */
+    fun write(phone: String, from: String, text: String): JSONObject
     /** With the last one it is whole, and comes on the TV by itself. */
     fun piece(phone: String, id: String, at: Long, b: ByteArray): JSONObject
     fun again(phone: String, id: String): String?
@@ -261,7 +267,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n)) }
+            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n)) }
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("آیکون پیدا نشد", "Icon not found"))
             "POST /api/key" -> {
@@ -422,10 +428,12 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/care/restart" -> unless(box.care.restart(me.name))
             "POST /api/care/close" -> o.optString("pkg").let { if (!APP.matches(it)) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.care.close(it)) }
             "POST /api/power" -> if (o.opt("on") !is Boolean) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.care.power(o.getBoolean("on")))
+            "POST /api/call/answer" -> unless(box.care.answer(o.optString("id"), me.id, me.name))
             "GET /api/voice" -> json(box.voice.list(me.id))
             "POST /api/voice/new" -> {
                 val kind = o.optString("kind"); val size = o.optLong("size")
-                if (kind != VoiceMail.SOUND && kind != VoiceMail.VIDEO) error(400, tx("درخواست خوانا نبود", "The request could not be read"))
+                if (kind == VoiceMail.TEXT) o.optString("text").trim().take(300).let { if (it.isEmpty()) error(400, tx("پیام خالی است", "The message is empty")) else unlessError(box.voice.write(me.id, me.name, it)) }
+                else if (kind != VoiceMail.SOUND && kind != VoiceMail.VIDEO) error(400, tx("درخواست خوانا نبود", "The request could not be read"))
                 else if (size <= 0) error(400, tx("این پیام خالی است", "This message is empty")) else unlessError(box.voice.begin(me.id, me.name, kind, size, o.optInt("seconds")))
             }
             "POST /api/voice/piece" -> {

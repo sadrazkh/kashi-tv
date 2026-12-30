@@ -25,13 +25,16 @@ import kotlin.concurrent.thread
 object Kashi {
     const val PORT = 8765
 
-    /** [from]: the phone; empty with a [reminder], which is the one it is of. [ring]: with a sound, until it is seen. [at]: when it was made, by Kashi's clock. [mail]: what is to be heard or watched instead of a [text]. */
-    class Message(val from: String, val text: String, val ring: Boolean, val reminder: String? = null, val at: Long = 0, val mail: VoiceMail.Mail? = null) {
+    /** [from]: the phone; empty with a [reminder], which is the one it is of. [ring]: with a sound, until it is seen. [at]: when it was made, by Kashi's clock. [mail]: what the phone keeps an eye on, and to be heard or watched where it has no [text]. [brief]: it goes by itself after a minute. */
+    class Message(val from: String, val text: String, val ring: Boolean, val reminder: String? = null, val at: Long = 0, val mail: VoiceMail.Mail? = null, val brief: Boolean = false) {
+        constructor(m: VoiceMail.Mail) : this(m.from, m.text, ring = m.text.isNotEmpty(), mail = m)
         /** It came over another app, which is gone back to after it. */
         @Volatile var over = false
     }
 
     val message = MutableStateFlow<Message?>(null)
+    /** «به من زنگ بزن» is on the screen, or what came of it. */
+    val calling = MutableStateFlow<Calling?>(null)
     val step = MutableStateFlow(VpnKeeper.Step.NOTHING)
     val tiles = MutableStateFlow<List<Tile>>(emptyList())
     /** Every app of the box, as (package, label): the same list on the TV and on the phones. Null until it is known. */
@@ -91,7 +94,7 @@ object Kashi {
 
     /** Back to the tiles, from whatever of ours is on the screen. */
     fun toTiles(parts: Parts) = onMain {
-        slides.value = false; leaving.value = false; allApps.value = false
+        slides.value = false; leaving.value = false; allApps.value = false; calling.value = null
         parts.cinema.run { player.close(); picture.value = null; screen.value = null }
         parts.pairing.close(); parts.wifi.hotspot.open.value = false
     }

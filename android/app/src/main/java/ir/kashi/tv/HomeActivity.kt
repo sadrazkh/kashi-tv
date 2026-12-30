@@ -10,8 +10,6 @@ import android.icu.text.DateFormat
 import android.icu.text.SimpleDateFormat
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -322,10 +320,17 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
     val homeless = wish != HomeKeeper.Wish.NOTHING && !answered
     var trouble by remember { mutableStateOf<String?>(null) }
     val screen = LocalContext.current as HomeActivity
+    val calling by Kashi.calling.collectAsState()
     fun seen() {
         val m = Kashi.message.value ?: return
         parts.box.seen(m)
-        if (m.over && Kashi.message.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
+        if (m.over && Kashi.message.value == null && Kashi.calling.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
+    }
+    fun callBack() { Kashi.message.value?.let { parts.box.callBack(it) } }
+    fun called() {
+        val c = Kashi.calling.value ?: return
+        Kashi.calling.value = null
+        if (c.over && Kashi.message.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)
     }
 
     val theme by parts.theme.collectAsState()
@@ -335,9 +340,10 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
             val c = code
             val f = film
             // under a message it stays where it is, and goes on after it
-            if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null) }
+            if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null || calling != null) }
             when {
-                m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { if (m.mail != null) key(m) { VoiceScreen(parts, m, m.mail, ::seen) } else MessageScreen(m, ::seen) }
+                m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { if (m.mail != null && m.text.isEmpty()) key(m) { VoiceScreen(parts, m, m.mail, ::seen, ::callBack) } else key(m) { MessageScreen(parts, m, ::seen, ::callBack) } }
+                calling != null -> calling?.let { c -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { CallScreen(parts, c, ::called) } }
                 f != null -> {}
                 wifi -> WifiScreen(parts)
                 leaving -> LeaveScreen(parts.box)
@@ -357,7 +363,7 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
                 else -> TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (homeless) parts.starts.answer() else if (update) notNow() } }
+            BackHandler { if (m != null) seen() else if (calling != null) called() else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (homeless) parts.starts.answer() else if (update) notNow() } }
         }
     }
 }
@@ -737,17 +743,21 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
     LaunchedEffect(Unit) { runCatching { me.requestFocus() } }
 }
 
-@Composable private fun MessageScreen(m: Kashi.Message, onSeen: () -> Unit) {
-    if (m.ring) LaunchedEffect(m) {
-        val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() ?: return@LaunchedEffect
-        try { while (true) { repeat(3) { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); delay(900) }; delay(180_000) } } finally { tone.release() }
+@Composable private fun MessageScreen(parts: Kashi.Parts, m: Kashi.Message, onSeen: () -> Unit, onCall: () -> Unit) {
+    Aloud()
+    LaunchedEffect(m) {
+        if (m.ring) while (true) { bell(3); delay(180_000) }
+        else if (m.brief) { bell(2); delay(60_000); onSeen() }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 40.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Say(if (m.reminder != null) tx("یادآور", "Reminder") else tx("پیام از ${m.from}", "Message from ${m.from}"), 26)
+        if (!m.brief) Say(if (m.reminder != null) tx("یادآور", "Reminder") else tx("پیام از ${m.from}", "Message from ${m.from}"), 26)
         Spacer(Modifier.height(16.dp))
         Say(m.text, if (m.text.length < 80) 52 else 34, bold = true, center = true)
+        // one that waited for the TV says since when
+        if (m.mail != null && parts.clock.ms() - m.mail.at > 600_000) { Spacer(Modifier.height(12.dp)); Say(sentAt(m.mail.at, parts.clock.ms(), parts.clock.zone), 22) }
         Spacer(Modifier.height(36.dp))
-        BigButton(tx("دیدم", "Got it"), onClick = onSeen)
+        BigButton(if (m.brief) tx("باشه", "OK") else tx("دیدم", "Got it"), onClick = onSeen)
+        if (m.mail != null) { Spacer(Modifier.height(20.dp)); BigButton(tx("به من زنگ بزن", "Call me"), first = false, size = 24, onClick = onCall) }
     }
 }
 
