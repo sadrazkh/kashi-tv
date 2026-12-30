@@ -1,13 +1,23 @@
 'use strict';
-// Keeps the whole app on the phone: it opens on any network, and with none. tools/site.js fills these in.
-const NAME = 'kashi-VERSION', FILES = [];
+// Keeps the whole app on the phone: it opens on any network, and with none. tools/site.js fills these in: FILES is each file and its mark.
+const NAME = 'kashi-VERSION', FILES = {};
+/** What a file has in it, in a few letters: the first of its SHA-256. */
+const markOf = async (r) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await r.arrayBuffer()))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+/** The same file, letter for letter, of the version that is here already: from one to the next most of them are, and the letters and pictures always. */
+async function kept(f, before) {
+  for (const c of before) { const r = await c.match(f); if (r?.ok && await markOf(r.clone()) === FILES[f]) return r; }
+}
 self.addEventListener('install', (e) => {
   // the version in each address: what serves them may still hold the files of the one before
-  e.waitUntil(caches.open(NAME).then((c) => Promise.all(FILES.map(async (f) => {
-    const r = await fetch(f + '?' + NAME, { cache: 'reload' });
-    if (!r.ok) throw new Error(f + ' ' + r.status);
-    await c.put(f, r);
-  }))).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const before = await Promise.all((await caches.keys()).filter((n) => n.startsWith('kashi-') && n !== NAME).map((n) => caches.open(n))), c = await caches.open(NAME);
+    await Promise.all(Object.keys(FILES).map(async (f) => {
+      const r = await kept(f, before).catch(() => null) || await fetch(f + '?' + NAME, { cache: 'reload' });
+      if (!r.ok) throw new Error(f + ' ' + r.status);
+      await c.put(f, r);
+    }));
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((all) => Promise.all(all.filter((n) => n.startsWith('kashi-') && n !== NAME).map((n) => caches.delete(n)))).then(() => self.clients.claim()));
