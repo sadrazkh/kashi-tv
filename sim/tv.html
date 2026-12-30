@@ -102,6 +102,7 @@ function symbol(tile) {
   if (tile.kind === 'photos') return 3;
   if (tile.kind === 'link') return 5;
   if (tile.kind === 'films') return 7;
+  if (tile.kind === 'call') return 9;
   return ({ yt: 0, filimo: 1, telewebion: 2, 'ir.kashi.live': 8 })[tile.target] ?? 6;
 }
 function tileButton(tile, i, theme, focus) {
@@ -127,12 +128,19 @@ function draw(s) {
   const layout = [1, 6, 9].includes(theme) ? 'cards' : [3, 4, 8].includes(theme) ? 'list' : 'row';
   tv.dataset.theme = theme;
   const letter = s.voice.all.find((m) => m.id === s.voice.on);
-  tv.className = s.message || letter || s.code || s.showing || s.news ? '' : 't' + theme + ' ' + layout;
+  const call = s.calls.screen;
+  tv.className = call || s.message || letter || s.code || s.showing || s.news ? '' : 't' + theme + ' ' + layout;
   tv.style.backgroundImage = tv.className && theme > 1 && !s.all ? 'url(/theme-' + theme + '.webp)' : 'none';
   if (s.care.gone || !s.care.awake) { tv.className = ''; tv.style.backgroundImage = 'none'; tv.style.backgroundColor = '#000'; return tv.replaceChildren(); }
   tv.style.backgroundColor = '';
+  if (call) {
+    const says = { asks: call.name ? `بگویم ${call.name} به تو زنگ بزند؟` : 'بگویم به تو زنگ بزنند؟', told: 'خبرش رفت. منتظر تلفن باش.', answered: `${call.name} الان زنگ می‌زند` }[call.step];
+    const button = (textContent, press, on) => h('span', { textContent, className: on ? 'on' : '', onclick: () => send({ calls: { press } }) });
+    return tv.replaceChildren(h('div', { className: 'full' }, h('b', { textContent: says }), h('div', { className: 'keys' }, ...(call.step === 'asks' ? [button('بله، بگو', 'yes', true), button('نه', 'no')] : [button('باشد', 'no', true)]))));
+  }
   if (s.message) return tv.replaceChildren(h('div', { className: 'full' }, (s.message.reminder ? '' : 'پیام از ') + s.message.from, h('b', { textContent: s.message.text }), 'دیدم'));
   // a page may not make a sound before somebody has touched it: then it shows itself and waits for that
+  if (letter?.kind === 'text') return tv.replaceChildren(h('div', { className: 'full' }, 'پیام از ' + letter.from, h('b', { textContent: letter.text }), h('div', { className: 'keys' }, h('span', { textContent: 'دیدم', className: 'on', onclick: () => send({ voice: { pressed: true } }) }), h('span', { textContent: 'به من زنگ بزن', onclick: () => send({ voice: { pressed: true }, calls: { ask: letter.from } }) }))));
   if (letter) return tv.replaceChildren(h('div', { className: 'full' }, 'پیام از ' + letter.from, h('video', { className: 'letter ' + letter.kind, src: '/sim/voice?id=' + letter.id, autoplay: true, controls: true }), h('div', { className: 'keys' }, h('span', { textContent: 'دیدم', className: 'on', onclick: () => send({ voice: { pressed: true } }) }), h('span', { textContent: 'دوباره', onclick: () => { const p = tv.querySelector('.letter'); p.currentTime = 0; p.play(); } }))));
   if (s.code) return tv.replaceChildren(h('div', { className: 'full' }, 'با گوشی این را اسکن کن', h('b', { id: 'code', textContent: s.code }), location.origin + '/#' + s.code));
   if (s.showing) return tv.replaceChildren(h('div', { className: 'full' }, 'روی صفحه:', h('b', { textContent: s.showing })));

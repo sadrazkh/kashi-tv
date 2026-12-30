@@ -363,6 +363,7 @@ function symbol(t) {
   if (t.kind === 'photos') return 3;
   if (t.kind === 'link') return 5;
   if (t.kind === 'films') return 7;
+  if (t.kind === 'call') return 9;
   if (/^yt$|youtube|smarttube|teamsmart/i.test(t.target)) return 0;
   if (/filimo/i.test(t.target)) return 1;
   if (/telewebion/i.test(t.target)) return 2;
@@ -378,7 +379,8 @@ function drawTiles() {
   const now = JSON.stringify(state.tiles);
   if (now === drawnTiles) return;
   drawnTiles = now;
-  $('tiles').replaceChildren(...state.tiles.map((t) => {
+  // «به من زنگ بزن» is for who stands before the TV, and nothing to press here
+  $('tiles').replaceChildren(...state.tiles.filter((t) => t.kind !== 'call').map((t) => {
     const b = el('button', { className: 'tile', onclick: () => (t.kind === 'link' ? tell('link', { url: t.target }) : t.kind === 'photos' ? tell('photos/show', {}) : t.kind === 'films' ? go('films') : openApp(t.target)) }, el('span', { textContent: t.label }));
     b.dataset.color = t.color;
     const id = symbol(t);
@@ -646,6 +648,7 @@ function drawReminders() {
   $('reminders').replaceChildren(...reminders.map((r) => el('li', {}, el('span', { textContent: digits(r.time) + '  ' + r.text }),
     el('span', { className: 'hint', textContent: [newer() && (r.once ? tr`فقط یک بار` : tr`هر روز`), today(r)].filter(Boolean).join(tr`، `) }),
     ...(newer() ? [el('button', { className: 'small', textContent: tr`الان بفرست`, onclick: async () => { if (await tell('reminders/now', { id: r.id }, RINGS, 20)) readReminders().catch(() => {}); } })] : []),
+    ...('tell' in r ? [toggle(tr`ندید خبر بده`, r.tell, () => saveReminders((all) => all.map((x) => (x.id === r.id ? { ...x, tell: !r.tell } : x))))] : []),
     el('button', { className: 'small', textContent: tr`بردار`, onclick: () => saveReminders((all) => all.filter((x) => x.id !== r.id)) }))));
 }
 async function readReminders() {
@@ -667,7 +670,7 @@ $('sayForm').onsubmit = async (e) => {
   e.preventDefault();
   const text = sentence(); if (!text) return;
   $('sayNow').disabled = true;
-  if (await tell('message', newer() ? { text, ring: true } : { text }, newer() ? RINGS : tr`پیام روی تلویزیون است`, 20)) $('say').value = '';
+  if (hasCalls() ? await writeTo(text) : await tell('message', newer() ? { text, ring: true } : { text }, newer() ? RINGS : tr`پیام روی تلویزیون است`, 20)) $('say').value = '';
   $('sayNow').disabled = false;
 };
 $('sayLater').onclick = async () => {
@@ -676,7 +679,7 @@ $('sayLater').onclick = async () => {
   if (!time) { toast(tr`ساعتش را هم بگذار`); return $('sayTime').focus(); }
   if (text.length > 120) return toast(tr`برای یادآور کوتاه‌تر بنویس`);
   $('sayLater').disabled = true;
-  if (await saveReminders((all) => [...all, newer() ? { text, time, once: $('sayOnce').checked } : { text, time }])) {
+  if (await saveReminders((all) => [...all, newer() ? { text, time, once: $('sayOnce').checked, ...(hasCalls() && { tell: $('sayTell').checked }) } : { text, time }])) {
     toast(newer() && time === now ? tr`همین حالا می‌آید` : newer() && time < now ? tr`از فردا ساعت ${digits(time)} روی تلویزیون می‌آید` : tr`ساعت ${digits(time)} روی تلویزیون می‌آید`); $('sayForm').reset();
   }
   $('sayLater').disabled = false;
@@ -1002,7 +1005,7 @@ function another(seen) {
   pictures.clear();
   token = way.token; state = seen; apps = []; reminders = []; photos = []; wifi = null; $('wifiAll').disabled = false; ahead = clockSent = 0;
   drawnTiles = drawnSetup = drawnReminders = ''; drawnApps = null; shot = fieldId = misses = 0; field = null; drawQr(null); black = false; showLive(false);
-  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare(); otherVoice();
+  otherFilms(); otherLive(); otherNow(); otherAccess(); otherVpn(); otherTube(); otherFiles(); otherBackup(); otherCare(); otherVoice(); otherCalls();
   $('tiles').replaceChildren(); $('all').hidden = true; $('status').hidden = true;
   $('about').open = false; $('newer').hidden = true;
   for (const id of ['allApps', 'reminders', 'devices', 'links', 'nets', 'photos', 'apps']) $(id).replaceChildren();
@@ -1023,7 +1026,7 @@ async function refresh() {
     if (APP) { way.saw(state); way.lost(false); }
     drawTheme(); drawTongue(); drawTiles(); drawWays(); drawMore(); loadApps();
     drawTabs(); sawNow(before, sent); sawFilms(before); sawLive(); sawAccess();
-    sawTube(); sawFiles(); sawBackup(sent); sawCare(); sawVoice();
+    sawTube(); sawFiles(); sawBackup(sent); sawCare(); sawVoice(); sawCall();
     // who sent one waits for its «دیدم»
     if (tab === 'sayPage' && reminders.some((x) => x.shown && !x.seen)) readReminders().catch(() => {});
     $('status').textContent = trouble();

@@ -276,20 +276,22 @@ async function bringOver(text) {
 }
 
 /* ---------- a news that was tapped (sw.js) ---------- */
+/** Where the news of messages and calls lead; all else is «مراقبت». */
+const NEWS_AT = { call: 'home', seen: 'sayPage', missed: 'sayPage' };
 /** [tv]: the first digits of the certificate of the one it tells of. One that is no more on this phone opens nothing but the app. */
-function tapped(tv) {
+function tapped(tv, what) {
   const b = /^[0-9a-f]{8}$/.test(tv) && way.tvs.find((x) => x.print.startsWith(tv));
   if (!b || !b.token) return;
   if (b.print !== way.box?.print) openTv(b.print); else if (!$('tvs').hidden || !$('scan').hidden) goBack();
-  toCare();
+  toNews(Object.hasOwn(NEWS_AT, what) ? NEWS_AT[what] : 'carePage');
 }
-navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.news) tapped(e.data.news); });
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.news) tapped(e.data.news, String(e.data.what || '')); });
 
 /* ---------- the start ---------- */
 /** Takes what this page's address says, if it is news. */
 function arrived() {
-  const tv = /#care=(\w+)$/.exec(location.href)?.[1];
-  if (tv) { history.replaceState(history.state, '', location.pathname); if ($('app').hidden && $('lost').hidden) goOver(); tapped(tv); return true; }
+  const [, tv, what = ''] = /#care=(\w+)(?:&(\w+))?$/.exec(location.href) || [];
+  if (tv) { history.replaceState(history.state, '', location.pathname); if ($('app').hidden && $('lost').hidden) goOver(); tapped(tv, what); return true; }
   const p = way.read(location.href);
   if (!p || p.page || (p.token && !way.news(p.token))) return false;
   take(p); return true;

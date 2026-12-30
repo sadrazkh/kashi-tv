@@ -137,6 +137,9 @@ const SAID = {
   // ---- looked after from afar
   'باکس هنوز اجازه‌ی این کار را ندارد': 'The box has no permission for this yet',
   'سرویس اعلان گوشی این را نگرفت. کمی بعد دوباره امتحان کن.': 'The phone\'s notification service didn\'t take it. Try again a little later.',
+  // ---- who is asked to call
+  'این درخواست دیگر نیست': 'This request is no longer there',
+  '{} زودتر جواب داد': '{} answered first',
   // ---- voice and video messages
   'این پیام خالی است': 'This message is empty',
   'این پیام دیگر روی باکس نیست': 'This message is no longer on the box',

@@ -53,6 +53,10 @@
       <p id="newerText"></p>
       <div id="newerKeys"><button id="newerYes" class="small">نصب کن</button><button id="newerNo" class="small">بعداً</button></div>
     </section>
+    <section id="calling" class="need" role="status" hidden>
+      <p><b id="callText"></b><small id="callWhen"></small></p>
+      <div id="callKeys"><button id="callYes" class="small">الان زنگ می‌زنم</button><button id="callLater" class="small">بعداً</button></div>
+    </section>
     <div id="tiles"></div>
     <div id="ways" hidden>
       <button id="liveWay"><img src="symbol-8.png" alt="">زنده</button>
@@ -333,6 +337,8 @@
             <label><input type="radio" name="often" id="sayOnce"><span>فقط یک بار</span></label>
           </div>
         </div>
+        <label id="sayTellRow" class="tick" hidden><input id="sayTell" type="checkbox"> اگر تا نیم ساعت «دیدم» را نزد، به ما خبر بده</label>
+        <p id="sayTellHow" class="hint" hidden>خبر به گوشی‌هایی می‌رسد که در «مراقبت» خبر گرفتن را روشن کرده‌اند.</p>
         <p id="sayAbroad" class="hint" hidden></p>
         <button id="sayLater" type="button" class="small">سر ساعت بگذار</button>
       </form>
@@ -359,6 +365,12 @@
       <input id="voiceEar" type="file" accept="audio/*" aria-label="فرستادن یک فایل صدا" hidden>
     </section>
     <section id="remindersPart" hidden><h2>یادآورها</h2><ul id="reminders"></ul></section>
+    <section id="callPart" hidden>
+      <h2>دکمه‌ی «به من زنگ بزن»</h2>
+      <p class="hint">یک دکمه روی صفحه‌ی تلویزیون. هر وقت بزندش به گوشی‌ها خبر می‌رسد، و هر کس جواب بدهد اسمش روی تلویزیون می‌آید.</p>
+      <button id="callTile" class="small">«به من زنگ بزن» روی صفحه‌ی تلویزیون</button>
+      <button id="callBell" class="small" hidden>خبر گرفتن روی این گوشی</button>
+    </section>
     <section>
       <h2>باز کردن لینک روی تلویزیون</h2>
       <form id="linkForm" class="line">
@@ -615,6 +627,7 @@
       <p id="careWatch" class="hint"></p>
       <ul id="careNews"></ul>
       <button id="careAll" class="small" hidden>خبرهای قبلی</button>
+      <div id="careCalls" hidden><h2>خواسته زنگ بزنید</h2><ul id="careCallList"></ul></div>
     </section>
     <section>
       <h2>اگر گیر کرد</h2>
@@ -800,5 +813,6 @@
 <script src="backup.js"></script>
 <script src="care.js"></script>
 <script src="voice.js"></script>
+<script src="calls.js"></script>
 </body>
 </html>

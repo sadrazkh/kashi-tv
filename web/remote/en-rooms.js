@@ -274,6 +274,21 @@
     'باکس از نو روشن نشد. کمی بعد دوباره امتحان کن.': 'The box didn’t restart. Try again a little later.',
     'حال باکس و خبرهایش': 'How the box is, and its news',
 
+    // ---- «به من زنگ بزن», written messages and missed reminders (calls.js)
+    'از {} خواسته‌اند زنگ بزنی': 'Someone at {} wants you to call',
+    'از {} خواسته‌اند زنگ بزنی. در صفحه‌ی «خانه» جواب بده.': 'Someone at {} wants you to call. Answer on the “Home” page.',
+    '{}، بعد از دیدن پیامت': '{}, after seeing your message',
+    'روی تلویزیون آمد که الان زنگ می‌زنی': 'The TV says you’re calling now',
+    '{} جواب داد: {}': '{} answered: {}',
+    'هنوز کسی جواب نداده': 'Nobody has answered yet',
+    'فرستاده شد و تا «دیدم» را نزند، می‌ماند': 'Sent. It stays until “Got it” is pressed',
+    'ندید خبر بده': 'Tell us if missed',
+    'دوباره نشان بده': 'Show again',
+    'دوباره روی تلویزیون می‌آید': 'It will be on the TV again',
+    'رسید. بعد از پیام قبلی می‌آید.': 'It has arrived. It comes after the message before it.',
+    'رسید. چند لحظه‌ی دیگر روی تلویزیون می‌آید.': 'It has arrived. It’s on the TV in a moment.',
+    'رسید. نوبتش که شد، خودش می‌آید.': 'It has arrived. It comes by itself when its turn is up.',
+
     // ---- voice and video messages (voice.js)
     'نوشته، صدا و ویدیو، و باز کردن لینک': 'Text, voice and video, and opening links',
     'و باز کردن لینک روی تلویزیون': 'And opening links on the TV',

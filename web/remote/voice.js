@@ -11,7 +11,7 @@ const LONGEST = { sound: 180, video: 60 };
 const records = () => !!navigator.mediaDevices?.getUserMedia && !!window.MediaRecorder;
 Object.assign(ICONS, {
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3.500"/>', cam: '<rect x="3" y="6.500" width="12.500" height="11" rx="2.500"/><path d="M15.500 10.500l5.500-3v9l-5.500-3"/>',
-  other_way: '<path d="M4 10a8 8 0 0 1 14.500-2.500M20 4v4.500h-4.500M20 14a8 8 0 0 1-14.500 2.500M4 20v-4.500h4.500"/>', rec: '<circle cx="12" cy="12" r="9" fill="currentColor"/>'
+  note: '<path d="M4 4.500h16v12h-9.500L6 20.500v-4H4zM8 9h8M8 12.500h5"/>', other_way: '<path d="M4 10a8 8 0 0 1 14.500-2.500M20 4v4.500h-4.500M20 14a8 8 0 0 1-14.500 2.500M4 20v-4.500h4.500"/>', rec: '<circle cx="12" cy="12" r="9" fill="currentColor"/>'
 });
 /** Recorded or picked and not sent yet, by the key of the TV it is for: { kind, blob, seconds, poster, from }. [from]: the field it was picked in. */
 const drafts = new Map();
@@ -310,7 +310,7 @@ function sawVoice() {
   if (hasVoice() && (mailMark() !== mailOf || (Date.now() - askedMail > 9000 && mail?.messages.some((m) => m.state === 'waiting')))) askMail();
   drawVoice();
 }
-const mailName = ({ kind, seconds }) => { const long = seconds ? timeIn(seconds * 1000) : ''; return kind === 'sound' ? (long ? tr`پیام صوتی، ${long}` : tr`پیام صوتی`) : long ? tr`ویدیو، ${long}` : tr`ویدیو`; };
+const mailName = ({ kind, seconds, text }) => { if (kind === 'text') return quoted(text); const long = seconds ? timeIn(seconds * 1000) : ''; return kind === 'sound' ? (long ? tr`پیام صوتی، ${long}` : tr`پیام صوتی`) : long ? tr`ویدیو، ${long}` : tr`ویدیو`; };
 function drawVoice() {
   $('voice').hidden = !hasVoice(); if (!hasVoice()) return;
   const d = drafts.get(token), here = records();
@@ -319,17 +319,18 @@ function drawVoice() {
   if (d) { sayIn($('draftName'), mailName(d)); sayIn($('draftOpen'), d.kind === 'sound' ? tr`گوش کن و بفرست` : tr`ببین و بفرست`); }
   const mine = parcels.filter((p) => p.token === token), theirs = (mail?.messages || []).filter((m) => !mine.some((p) => p.id === m.id));
   const all = [...mine, ...theirs], some = allMail ? all : all.slice(0, Math.max(SOME_MAIL, mine.length)); $('voicesAll').hidden = some.length === all.length;
-  const nodes = some.map((x) => { const key = x.key || x.id; if (!mailRows.has(key)) mailRows.set(key, mailRow()); const r = mailRows.get(key); r.x = x; tellOf(r, x); return r.node; });
+  const nodes = some.map((x) => { const key = x.key || x.id; if (!mailRows.has(key)) mailRows.set(key, mailRow(x.kind)); const r = mailRows.get(key); r.x = x; tellOf(r, x); return r.node; });
   for (const [key, r] of mailRows) if (!nodes.includes(r.node)) mailRows.delete(key);
   if (nodes.length !== $('voices').childElementCount || nodes.some((n, i) => $('voices').children[i] !== n)) $('voices').replaceChildren(...nodes);
 }
 $('voicesAll').onclick = () => { allMail = true; drawVoice(); };
 /** A row lives as long as its message, and only what it says changes: a screen reader hears that, and a finger finds its button. */
 const mailRows = new Map();
-function mailRow() {
+function mailRow(kind) {
+  const text = kind === 'text';
   const r = { x: null, node: el('li'), icon: el('span', { className: 'kind' }), name: el('b'), when: el('small', { className: 'when' }), said: el('small', { className: 'said' }), bar: meter(0), far: el('small', { className: 'far' }), at: 0, of: 0, done: 0, rate: 0 };
   r.said.setAttribute('aria-live', 'polite');
-  r.again = sign('again', tr`دوباره پخش کن`, async () => { r.again.disabled = true; if (await tell('voice/again', { id: r.x.id }, tr`دوباره روی تلویزیون پخش می‌شود`, 20)) await askMail(); r.again.disabled = false; });
+  r.again = sign('again', text ? tr`دوباره نشان بده` : tr`دوباره پخش کن`, async () => { r.again.disabled = true; if (await tell('voice/again', { id: r.x.id }, text ? tr`دوباره روی تلویزیون می‌آید` : tr`دوباره روی تلویزیون پخش می‌شود`, 20)) await askMail(); r.again.disabled = false; });
   r.retry = sign('again', tr`دوباره بفرست`, () => { r.x.said = ''; r.x.at = Date.now(); r.at = 0; drawVoice(); carryAll(token); });
   r.bin = sign('bin', tr`پاک کن`, () => throwAway(r.x));
   r.node.append(r.icon, el('div', { className: 'words' }, r.name, r.when, r.said, r.bar, r.far, el('div', { className: 'does' }, r.again, r.retry, r.bin)));
@@ -337,7 +338,7 @@ function mailRow() {
 }
 function tellOf(r, x) {
   const parcel = !!x.key, lost = parcel && x.lost, wrong = parcel ? !!x.said : ['broken', 'coming'].includes(x.state), goes = parcel && !x.said;
-  if (r.icon.dataset.is !== x.kind) { r.icon.dataset.is = x.kind; r.icon.replaceChildren(drawing(x.kind === 'sound' ? 'mic' : 'cam')); }
+  if (r.icon.dataset.is !== x.kind) { r.icon.dataset.is = x.kind; r.icon.replaceChildren(drawing({ sound: 'mic', text: 'note' }[x.kind] || 'cam')); }
   r.node.className = wrong ? 'wrong' : parcel ? 'goes' : x.state;
   sayIn(r.name, mailName(x)); sayIn(r.when, parcel ? '' : whenWas(x.at - mail.off));
   const next = goes && parcels.filter((p) => p.token === x.token && !p.said).pop() !== x, far = goes && !next ? howFar(r, x.got, x.file.size) : '';
@@ -347,6 +348,8 @@ function tellOf(r, x) {
 }
 /** What the box says of one, in a sentence. */
 function saidOf(m) {
+  if (m.kind === 'text' && m.state === 'waiting' && !mail.why)
+    return mail.messages.some((x) => x.state === 'there') ? tr`رسید. بعد از پیام قبلی می‌آید.` : Date.now() + mail.off - m.at < 12e4 ? tr`رسید. چند لحظه‌ی دیگر روی تلویزیون می‌آید.` : tr`رسید. نوبتش که شد، خودش می‌آید.`;
   switch (m.state) {
     case 'coming': return tr`کامل نرسید (${number(percent(m.got, m.size))}٪) و ضبطش دیگر در این گوشی نیست. پاکش کن و اگر خواستی از نو ضبط کن.`;
     case 'waiting': return mail.why ? tr`رسید و منتظر تلویزیون است. ${mail.why}` : mail.messages.some((x) => x.state === 'there' && x.id !== m.id) ? tr`رسید. بعد از پیام قبلی پخش می‌شود.` : Date.now() + mail.off - m.at < 12e4 ? tr`رسید. چند لحظه‌ی دیگر روی تلویزیون پخش می‌شود.` : tr`رسید. نوبتش که شد، خودش پخش می‌شود.`;

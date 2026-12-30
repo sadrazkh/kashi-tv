@@ -2,7 +2,7 @@
 // The voice and video messages of the pretend box (docs/api.md, «پیام صوتی و تصویری»; VoiceMail.kt is the real one): they stay on it
 // until «دیدم», and come onto the TV by themselves, one after another. The TV itself plays them in sim/tv.html.
 const crypto = require('crypto');
-const PIECE = 4 * 1024 * 1024, KEPT = 20, DAYS = 30 * 864e5;
+const PIECE = 4 * 1024 * 1024, KEPT = 30, DAYS = 30 * 864e5;
 const UNREAD = 'درخواست خوانا نبود', EMPTY = 'این پیام خالی است', GONE = 'این پیام دیگر روی باکس نیست', FULL = 'جا برای این پیام نیست. یکی از پیام‌های ندیده را پاک کن.', MANY = '۲۰ پیام هنوز دیده نشده. صبر کن تا دیده شوند، یا یکی را پاک کن.';
 const OFF = 'تلویزیون خاموش است. روشن که شد خودش می‌آید.', MAY_NOT = 'هنوز راهی به روی تلویزیون ندارد. در «بیشتر»، «دسترسی‌ها» را ببین. تا آن وقت، هر بار که تلویزیون به خانه برود می‌آید.';
 
@@ -46,8 +46,15 @@ module.exports = (box, now) => {
     answer(what, q, o, body, me) {
       const mine = (id) => all.find((m) => m.id === id && m.by === me.id);
       switch (what) {
-        case 'GET /api/voice': return { status: 200, out: { now: now(), most: v.most, why: all.some((m) => m.by === me.id && m.state === 'waiting') ? why() : '', messages: all.filter((m) => m.by === me.id).sort((a, b) => b.at - a.at).map((m) => Object.fromEntries(['id', 'kind', 'at', 'seconds', 'size', 'got', 'state', 'shown', 'seen'].map((k) => [k, m[k]]))) } };
+        case 'GET /api/voice': return { status: 200, out: { now: now(), most: v.most, why: all.some((m) => m.by === me.id && m.state === 'waiting') ? why() : '', messages: all.filter((m) => m.by === me.id).sort((a, b) => b.at - a.at).map((m) => Object.fromEntries(['id', 'kind', 'at', 'seconds', 'size', 'got', 'state', 'shown', 'seen', ...(m.kind === 'text' ? ['text'] : [])].map((k) => [k, m[k]]))) } };
         case 'POST /api/voice/new': {
+          // a written one is there at once
+          if (o.kind === 'text' && !box.noCalls) {
+            const text = String(o.text || '').trim().slice(0, 300); if (!text) return refuse(400, UNREAD);
+            if (all.filter((m) => !done(m)).length >= KEPT) return refuse(409, MANY); if (!fits(0)) return refuse(409, FULL);
+            const m = { id: crypto.randomBytes(8).toString('hex'), by: me.id, from: me.name, kind: 'text', text, at: now(), seconds: 0, size: 0, got: 0, state: 'waiting', shown: 0, seen: 0, last: Date.now(), due: now(), parts: [] };
+            all.push(m); changed(); return { status: 200, out: { id: m.id, got: 0 } };
+          }
           if (!['sound', 'video'].includes(o.kind) || !Number.isSafeInteger(o.size) || !Number.isSafeInteger(o.seconds) || o.seconds < 0) return refuse(400, UNREAD);
           if (o.size <= 0) return refuse(400, EMPTY);
           if (o.size > v.most) return refuse(409, `این پیام خیلی بزرگ است (${digits(Math.round(o.size / 1e6))} مگابایت). تا ${digits(Math.round(v.most / 1e6))} مگابایت می‌شود؛ کوتاه‌ترش کن.`);

@@ -171,6 +171,8 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
 
     override fun answer(id: String, phone: String, name: String): String? {
         val a = calls.answer(id, phone, name) ?: return tx("این درخواست دیگر نیست", "This request is no longer there")
+        // its first yes came, and only the answer to it was lost
+        if (!a.first && a.call.by == name) return null
         if (!a.first) return tx("${a.call.by} زودتر جواب داد", "${a.call.by} answered first")
         parts.box.answered(name)
         pushes.tell(Note.calls(name)) { it != phone && a.call.isFor(it) }

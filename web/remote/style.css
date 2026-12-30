@@ -79,7 +79,7 @@ button:disabled, fieldset:disabled :is(button, input) { opacity: .55; }
 .join .hint { color: var(--cream); }
 .join .small { background: var(--gold); color: var(--ink); }
 #nets .join:first-child { padding: 12px 0 0; font-weight: inherit; }
-.tick { display: flex; align-items: center; gap: 10px; } .tick input { width: 26px; min-height: 26px; flex: none; accent-color: var(--gold); }
+.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; } .tick input { width: 26px; min-height: 26px; flex: none; accent-color: var(--gold); }
 #photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #photos button { aspect-ratio: 1; padding: 0; border-radius: 10px; overflow: hidden; background: var(--well); }
 #photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -90,6 +90,8 @@ button:disabled, fieldset:disabled :is(button, input) { opacity: .55; }
 .need { padding: 14px; border-radius: 12px; background: var(--well); display: grid; gap: 10px; }
 p.need { display: block; }
 #newer { gap: 12px; border: 2px solid var(--gold); } #newerText { font-weight: 800; }
+#calling { border: 2px solid var(--gold); } #callText { display: block; font-size: 1.1rem; line-height: 1.5; overflow-wrap: anywhere; } #callWhen { color: var(--soft); font-size: .95rem; }
+#callKeys { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; } #callKeys .small { min-height: 54px; font-size: 1rem; font-weight: 800; } #callYes { background: var(--gold); color: var(--ink); }
 #partsText bdi { white-space: nowrap; }
 #newerKeys { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } #newerKeys .small { min-height: 54px; font-size: 1rem; font-weight: 800; } #newerYes { background: var(--gold); color: var(--ink); }
 #aboutList, #backupList { margin-bottom: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; font-size: .95rem; } #aboutList dt, #backupList dt { color: var(--soft); } #aboutList dd, #backupList dd { margin: 0; overflow-wrap: anywhere; }
@@ -609,12 +611,12 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 
 /* ---------- looked after from afar (care.js) ---------- */
 #careStart { border: 0; } #careStartName { outline: 0; } #carePage .small { min-height: 54px; font-size: 1rem; font-weight: 800; }
-#careNow, #careNews { border: 1px solid var(--line); border-radius: 16px; background: var(--well); }
-:is(#careNow, #careNews) li { flex-wrap: nowrap; gap: 12px; padding: 12px 14px; } :is(#careNow, #careNews) li:first-child { border: 0; }
-:is(#careNow, #careNews) .drawing { flex: none; color: var(--soft); } :is(#careNow, #careNews) .drawing svg { width: 26px; height: 26px; }
-:is(#careNow, #careNews) span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; } #careNow span { font-weight: 800; }
-#careNews b { line-height: 1.5; } #careNews small { color: var(--soft); font-size: .9rem; line-height: 1.5; }
-#careNow .bad, #careNow .bad .drawing, #careNews .lasts :is(.drawing, small) { color: var(--gold); }
+#careNow, #careNews, #careCallList { border: 1px solid var(--line); border-radius: 16px; background: var(--well); }
+:is(#careNow, #careNews, #careCallList) li { flex-wrap: nowrap; gap: 12px; padding: 12px 14px; } :is(#careNow, #careNews, #careCallList) li:first-child { border: 0; }
+:is(#careNow, #careNews, #careCallList) .drawing { flex: none; color: var(--soft); } :is(#careNow, #careNews, #careCallList) .drawing svg { width: 26px; height: 26px; }
+:is(#careNow, #careNews, #careCallList) span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; } #careNow span { font-weight: 800; }
+:is(#careNews, #careCallList) b { line-height: 1.5; } :is(#careNews, #careCallList) small { color: var(--soft); font-size: .9rem; line-height: 1.5; }
+#careNow .bad, #careNow .bad .drawing, :is(#careNews, #careCallList) .lasts :is(.drawing, small) { color: var(--gold); }
 #careSaid { border: 2px solid var(--gold); font-weight: 800; } #careApp { display: grid; align-items: center; min-height: 44px; }
 
 /* ---------- voice and video messages (voice.js) ---------- */
