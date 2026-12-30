@@ -107,7 +107,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         }
         val free = Kashi.message.value == null && Kashi.calling.value == null && parts.pairing.code.value == null && !parts.wifi.hotspot.open.value && !Kashi.slides.value
         if (!ready || !free || !power.isInteractive || !parts.box.stays() || parts.box.busy()) return
-        last.done(); asked = t
+        last.done(); asked = t; under = parts.cinema.player.show.value
         Kashi.asks.value = Asking(Daily.Program("", 0, emptySet(), what.kind, what.value, what.label, true, 0), over = false, plays = gone > Last.SHORT, again = true)
     }
 

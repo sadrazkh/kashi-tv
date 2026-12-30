@@ -1158,6 +1158,8 @@ db.commit()`, file, ...mine3]);
   // ---- a restart that takes the box's own ADB away, and one of the permissions with it
   if (hears) { await sleep(22000); sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); }       // seen by Kashi as given, and then gone
   await ask('language', { lang: 'en' }); await itsOwnHome();
+  // a film is on, under the message that nobody has seen, when the box goes
+  const f7 = await send('Shab.2021.mkv', FILM, { keep: 'seen' }); check('a film is on before it', (await ask('films/play', { id: f7.id })).status === 200 && await until(playing, 10), JSON.stringify(await film(f7.id))); await sleep(17000);
   // this one is asked for from afar; where the ADB key cannot be kept the box may have to refuse, and says so
   const again = await restart(() => ask('care/restart', {}, BOX, token, 40).catch((e) => ({ status: 0, error: String(e) }))), afar = again.status === 200; note(`a restart from afar: ${afar ? 'done' : again.error}`);
   check('a phone has the box restarted', afar || forgets && again.status === 409, JSON.stringify(again));
@@ -1166,6 +1168,8 @@ db.commit()`, file, ...mine3]);
   const why = await happened(afar ? 'restart' : 'dark'); check('and it knows who had it restarted', why && why.by === (afar ? 'صدرا' : '') && why.ms > 0 && (await care()).news.filter((x) => ENDED.test(x.what)).length === 1, JSON.stringify((await care()).news));
   check('the voice nobody had seen is there again', await within(async () => /پیام صوتی از|Voice message from/.test((await screen()).text), 90), (await screen()).text + JSON.stringify(await voiceOf(v6)));
   check('until it is', await within(async () => { await ask('key', { key: 'ok' }); await sleep(2500); return (await voiceOf(v6)).state === 'seen'; }, 60), JSON.stringify(await voiceOf(v6)));
+  check('and then what was on when the box went', await says('پیش از خاموش شدن', 40), (await screen()).text); shot('again');
+  check('goes on by itself', await until(playing, 45), top() + (await screen()).text); await ask('player', { do: 'stop' }); await ask('films/remove', { id: f7.id }); await ask('key', { key: 'home' }); await says('کنترل با گوشی', 10);
 
   // ---- its Wi-Fi: set by a phone, gone back to by itself, and the first one of a box that is on nothing
   // Android 9 and 11 are on a Wi-Fi here and on no cable; Android 14 is on a cable that nobody can pull out, so what comes without one is not seen there

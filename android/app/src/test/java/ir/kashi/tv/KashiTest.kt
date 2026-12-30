@@ -221,6 +221,7 @@ class ApiTest {
             override fun channel(id: String) = JSONObject().put("id", id)
             override fun picture(id: String) = if (id == "x") byteArrayOf(1, 2, 3) else null
             override fun play(id: String): String? = (if (id == "gone") "نیست" else null).also { asked += "watch $id" }
+            override fun seen(title: String): String? = null
             override fun keep(id: String, on: Boolean): String? = (if (id == "gone") "نیست" else null).also { asked += "keep $id $on" }
             override fun mine(id: String, name: String, on: Boolean) = JSONObject().put("id", id).also { asked += "mine $id $name $on" }
             override fun mine(url: String) = JSONObject().put("id", "x").also { asked += "mine $url" }
@@ -323,7 +324,7 @@ class ApiTest {
         assertEquals(200, post("/api/daily", me, "programs" to JSONArray("[{},{}]"))); assertEquals("daily 2", asked.last()); assertEquals(409, post("/api/daily", me, "programs" to JSONArray("[1,2,3]"))); assertEquals(409, post("/api/daily", me))
         assertEquals(200, post("/api/daily/now", me, "id" to "d1")); assertEquals("now d1", asked.last()); assertEquals(409, post("/api/daily/now", me, "id" to "d2"))
         val n = asked.size; assertEquals(404, post("/api/daily/now", me, "id" to "x")); assertEquals(404, post("/api/daily/now", me)); assertEquals(n, asked.size)
-        assertEquals(200, post("/api/daily/rest", me, "after" to 10)); assertEquals("rest 10", asked.last()); assertEquals(400, post("/api/daily/rest", me, "after" to 7)); assertEquals(400, post("/api/daily/rest", me))
+        assertEquals(200, post("/api/daily/rest", me, "after" to 10)); assertEquals("rest 10", asked.last()); assertEquals(200, post("/api/daily/again", me, "on" to false)); assertEquals("again false", asked.last()); assertEquals(401, post("/api/daily/again", null, "on" to true)); assertEquals(400, post("/api/daily/rest", me, "after" to 7)); assertEquals(400, post("/api/daily/rest", me))
         val k = hands; get("/api/state"); get("/api/daily"); post("/api/key", null, "key" to "ok"); assertEquals("to look is no sign of anybody, nor is a stranger", k, hands); post("/api/key", me, "key" to "ok"); assertEquals(k + 1, hands)
     }
 
