@@ -24,7 +24,9 @@ class InsideTest {
             .map { it.groupValues[1] to Words(it.groupValues[2], it.groupValues[3]) }.toList()
         assertTrue("none found", own.size > 10)
         assertEquals(own, Lists.GROUPS)
-        assertEquals("lists of its own that are none of these", ChannelGroups.availability.keys + ChannelGroups.sourceFilters.keys, Lists.ANEW)
+        // one by languages stands in the same menu, and is as lasting as any other: a place in it stays one
+        assertTrue(ChannelGroups.matches(Lists.FAMILY, channel("a")) && !ChannelGroups.matches(Lists.FAMILY, Channel("b", "", "", "US", "eng", "news")))
+        assertEquals("lists of its own that are none of these", ChannelGroups.availability.keys + ChannelGroups.sourceFilters.keys - Lists.FAMILY, Lists.ANEW)
     }
 
     /** Kashi's language is told to it by its own preference, and then by what its own choice of a language does (Phone.speak). */

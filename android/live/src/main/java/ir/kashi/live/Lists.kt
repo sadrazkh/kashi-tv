@@ -154,6 +154,8 @@ internal class Lists(private val app: Context) {
         const val NEWER = "satellite-list-v1"
         /** ChannelGroups.availability and sourceFilters: who has a guide, more than one source, or worked today is looked up anew each time, and no place in them is one for long. What is new in the catalogue stands there too. The phones have none of them. */
         val ANEW = setOf("arrivals", "guide24", "sampled", "multiple", "played")
+        /** Persian, Dari and Tajik together: in the same menu there, and yet a group like those below. */
+        const val FAMILY = "persianFamily"
         /** To one page of the phone. */
         const val MANY = 30
 
