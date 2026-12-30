@@ -211,6 +211,7 @@ object Kashi {
         val away = Away(api, secret, link::call)
         val care = CareBox(ctx, this, boot)
         val daily = DailyBox(ctx, this, prefs, boot)
+        val usage = UsageBox(ctx, this, boot)
         var place: Away.Place?
             get() = prefs.getString("relay", null)?.let { Away.Place(it, prefs.getString("relayKey", "")!!) }
             set(v) { prefs.edit().putString("relay", v?.url).putString("relayKey", v?.key).apply() }

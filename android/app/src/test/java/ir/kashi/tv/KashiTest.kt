@@ -176,6 +176,7 @@ class ApiTest {
         override fun autoUpdate(on: Boolean) { asked += "auto $on" }
         override fun updateLater() { asked += "later" }
         override fun about() = JSONObject().put("model", "X96")
+        override fun usage() = if (counts) JSONObject().put("today", "2027-01-10") else null
         override fun apps() = JSONArray()
         override fun icon(pkg: String): ByteArray? = null
         override fun openApp(pkg: String): String? = null
@@ -320,6 +321,7 @@ class ApiTest {
     /** How often somebody of the family did something. */
     private var hands = 0
     private var tvFree = true
+    private var counts = true
     /** The phone that gets the news, and the last one that said its language. */
     private var pushed = ""
     private var spoken = ""
@@ -332,6 +334,23 @@ class ApiTest {
         api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
     private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
+
+    @Test fun whatStaysAtHome() {
+        val me = phone("صدرا"); fun get(token: String?) = api.handle("GET", "/api/usage", emptyMap(), token, ByteArray(0))
+        assertEquals(200, get(me).status); assertEquals(401, get(null).status); counts = false; assertEquals(409, get(me).status)
+        // what goes between a phone at home and the box is told, both ways; a phone in another city comes by the internet
+        val told = java.util.concurrent.atomic.AtomicLong(); val web = WebServer(0, api, { told.addAndGet(it) }) { "x".repeat(5_000).byteInputStream() }.apply { start(5_000, true) }
+        try {
+            fun ask(path: String, body: ByteArray?, far: Boolean): Int = (java.net.URL("http://127.0.0.1:${web.listeningPort}$path").openConnection() as java.net.HttpURLConnection).run {
+                setRequestProperty("Authorization", "Bearer $me"); if (far) setRequestProperty("X-Far", "1")
+                if (body != null) { doOutput = true; outputStream.use { it.write(body) } }
+                (if (responseCode < 400) inputStream else errorStream).use { it.readBytes().size }
+            }
+            for ((path, body) in listOf("/app.js" to null, "/api/photo" to ByteArray(300_000), "/api/install/file" to ByteArray(700_000))) {
+                val n = ask(path, body, far = false); assertEquals(path, n + (body?.size ?: 0).toLong(), told.getAndSet(0)); ask(path, body, far = true); assertEquals(path, 0L, told.get())
+            }
+        } finally { web.stop() }
+    }
 
     @Test fun whatComesByItself() {
         val me = phone("صدرا")

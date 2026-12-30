@@ -143,6 +143,15 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         else -> null
     }
 
+    /**
+     * The app that what the box brings in is for ([Usage]): the one that plays, else the one in front. Null: Kashi itself is, or it is not known.
+     * It waits, and is asked for only while something is brought in.
+     */
+    fun user(): String? {
+        on(wait = true)?.takeIf { it.state != Heard.PAUSED }?.let { return if (it.from == "film") null else it.pkg }
+        return front(quiet = false) ?: if (HomeActivity.live != null) null else front.fresh()?.takeIf { it != ctx.packageName }
+    }
+
     /** [pkg]: what the phone showed. A button that was pressed for one thing is not to hit another. */
     fun act(what: String, ms: Long, pkg: String): String? {
         val on = on(wait = true) ?: return tx("الان چیزی روی تلویزیون پخش نمی‌شود", "Nothing is playing on the TV right now")

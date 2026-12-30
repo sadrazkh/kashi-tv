@@ -75,7 +75,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("start", wish.name.lowercase())                    // what is missing for Kashi to be there after a start
             .put("access", parts.access.missing(wish))
             .put("now", onNow ?: JSONObject.NULL).put("front", onTv.front(quiet = onNow == null) ?: "")
-            .put("network", hasNetwork(ctx))
+            .put("network", hasNetwork(ctx)).put("usage", parts.usage.today()?.let { JSONObject().put("today", it) } ?: JSONObject.NULL)
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
                 .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))
             .put("vpn", JSONObject().put("wanted", parts.vpnWanted).put("state", VpnState.state.value.name.lowercase())
@@ -699,6 +699,14 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override fun now(what: String, ms: Long, pkg: String): String? = onTv.act(what, ms, pkg)
     override fun access(): JSONObject = parts.access.json()
 
+    override fun usage(): JSONObject? = if (parts.usage.how.isEmpty()) null else parts.usage.sums.json(::nameOf)
+    /** What is on, for what the box has just used. Another home screen, or a window of Android's own, is nothing one would name. */
+    fun uses(): String {
+        if (parts.cinema.player.show.value?.let { it.file == null } == true) return Usage.FILMS
+        val pkg = onTv.user()
+        return if (pkg == LiveWay.PKG) Usage.LIVE else pkg?.takeIf { p -> Kashi.apps.value?.any { it.first == p } == true } ?: Usage.REST
+    }
+
     /** As the TV's list of apps has it. */
     private fun nameOf(pkg: String): String = if (pkg == ctx.packageName) tx("کاشی", "Kashi")
         else Kashi.apps.value?.firstOrNull { it.first == pkg }?.let { Tile.appName(pkg, it.second) } ?: runCatching { pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString() }.getOrDefault(tx("یک برنامه‌ی دیگر", "Another app"))
@@ -733,7 +741,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("home", isHome()).put("over", Settings.canDrawOverlays(ctx)).put("files", parts.cinema.places.may())
             .put("installs", pm.canRequestPackageInstalls()).put("clockOk", System.currentTimeMillis() >= BuildConfig.BUILT_AT)
             .put("vpn", VpnState.state.value.name.lowercase()).put("relay", if (parts.place == null) "none" else if (parts.away.up) "up" else "down")
-            .put("start", parts.starts.json()).put("homes", JSONArray(otherHomes().map { JSONObject().put("pkg", it.activityInfo.packageName).put("above", it.priority > 0) }))
+            .put("usage", parts.usage.how).put("start", parts.starts.json()).put("homes", JSONArray(otherHomes().map { JSONObject().put("pkg", it.activityInfo.packageName).put("above", it.priority > 0) }))
     }
 
     override fun photos(): List<String> = parts.photos.list()

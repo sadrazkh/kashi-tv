@@ -7,8 +7,11 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.Socket
 
-/** The phone's page and its requests, on the home network only. The relay's come by Away instead. */
-class WebServer(port: Int, private val api: Api, private val asset: (String) -> InputStream?) : NanoHTTPD(port) {
+/**
+ * The phone's page and its requests, on the home network only. The relay's come by Away instead. [home]: told of the bytes that went between
+ * a phone at home and the box, which are no internet.
+ */
+class WebServer(port: Int, private val api: Api, private val home: (Long) -> Unit = {}, private val asset: (String) -> InputStream?) : NanoHTTPD(port) {
     /** Each piece goes at once: held back to fill a packet, the end of every picture would wait for the phone's "got it". */
     override fun createClientHandler(s: Socket, from: InputStream): ClientHandler {
         runCatching { s.tcpNoDelay = true }
@@ -21,7 +24,8 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
     override fun serve(s: IHTTPSession): Response {
         if (!isHome(s.remoteIpAddress)) return text(403, "home network only")
         return try {
-            if (s.uri.startsWith("/api/")) serveApi(s) else serveFile(s.uri)
+            val tell: (Long) -> Unit = if (FAR in s.headers) { _ -> } else home
+            (if (s.uri.startsWith("/api/")) serveApi(s, tell) else serveFile(s.uri)).apply { data = Part(data, Long.MAX_VALUE, tell) }
         } catch (e: Exception) {
             text(500, "error")
         } catch (e: OutOfMemoryError) {
@@ -29,11 +33,11 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
         }
     }
 
-    private fun serveApi(s: IHTTPSession): Response {
+    private fun serveApi(s: IHTTPSession, tell: (Long) -> Unit): Response {
         val token = s.headers["authorization"]?.removePrefix("Bearer ")
         if (s.uri == "/api/install/file") {
             if (s.method != Method.POST) return text(404, "not found")
-            val file = Part(s.inputStream, s.headers["content-length"]?.toLongOrNull() ?: 0)
+            val file = Part(s.inputStream, s.headers["content-length"]?.toLongOrNull() ?: 0, tell)
             val r = api.installFile(token, file, file.left, s.parameters["lang"]?.firstOrNull())
             // refused before its end, the file is still taken in: a phone busy sending does not hear the answer
             val b = ByteArray(1 shl 16)
@@ -42,17 +46,17 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
         }
         // without a key nothing of it is kept, but it is read to its end: a phone busy sending does not hear the answer
         val known = s.uri in Api.OPEN || api.knows(token)
-        val body = if (s.method == Method.POST) readBody(s, known) ?: return text(413, "too large").apply { addHeader("Connection", "close") } else ByteArray(0)
+        val body = if (s.method == Method.POST) readBody(s, known, tell) ?: return text(413, "too large").apply { addHeader("Connection", "close") } else ByteArray(0)
         // the link says it of a phone in another city, whose requests come from this box itself
-        val query = s.parameters.mapValues { it.value.firstOrNull() ?: "" } + if ("x-far" in s.headers) mapOf(Api.OUTSIDE to "1") else emptyMap()
+        val query = s.parameters.mapValues { it.value.firstOrNull() ?: "" } + if (FAR in s.headers) mapOf(Api.OUTSIDE to "1") else emptyMap()
         return reply(api.handle(s.method.name, s.uri, query, token, body))
     }
 
-    /** The next [left] bytes of a stream that goes on after them. */
-    private class Part(from: InputStream, var left: Long) : FilterInputStream(from) {
-        override fun read(): Int = if (left <= 0) -1 else super.read().also { if (it >= 0) left-- }
+    /** The next [left] bytes of a stream that goes on after them. [tell]: of each part of it as it goes, for a large one takes its time. */
+    private class Part(from: InputStream, var left: Long, private val tell: (Long) -> Unit) : FilterInputStream(from) {
+        override fun read(): Int = if (left <= 0) -1 else super.read().also { if (it >= 0) { left--; tell(1) } }
         override fun read(b: ByteArray, off: Int, len: Int): Int =
-            if (left <= 0) -1 else super.read(b, off, minOf(len.toLong(), left).toInt()).also { if (it > 0) left -= it }
+            if (left <= 0) -1 else super.read(b, off, minOf(len.toLong(), left).toInt()).also { if (it > 0) { left -= it; tell(it.toLong()) } }
     }
 
     private fun reply(r: Api.Reply): Response {
@@ -61,14 +65,15 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
     }
 
     /** Read here rather than by parseBody, which takes a JSON body without a charset for ASCII and loses Persian. */
-    private fun readBody(s: IHTTPSession, keep: Boolean): ByteArray? {
+    private fun readBody(s: IHTTPSession, keep: Boolean, tell: (Long) -> Unit): ByteArray? {
         val size = s.headers["content-length"]?.toIntOrNull() ?: 0
         if (size < 0 || size > when (s.uri) { "/api/photo" -> MAX_PHOTO; "/api/films/piece", "/api/files/piece", "/api/backup/piece", "/api/voice/piece" -> Films.MAX_PIECE; else -> MAX_BODY }) return null
-        if (!keep) { val rest = Part(s.inputStream, size.toLong()); val b = ByteArray(8192); while (rest.read(b) > 0) { }; return ByteArray(0) }
+        val from = Part(s.inputStream, size.toLong(), tell)
+        if (!keep) { val b = ByteArray(8192); while (from.read(b) > 0) { }; return ByteArray(0) }
         val b = ByteArray(size)
         var at = 0
         while (at < size) {
-            val n = s.inputStream.read(b, at, size - at)
+            val n = from.read(b, at, size - at)
             if (n < 0) break
             at += n
         }
@@ -104,6 +109,8 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
     }
 
     companion object {
+        /** The link has it on what comes from a phone in another city. */
+        private const val FAR = "x-far"
         private const val MAX_BODY = 64 * 1024
         private const val MAX_PHOTO = 3 * 1024 * 1024
 

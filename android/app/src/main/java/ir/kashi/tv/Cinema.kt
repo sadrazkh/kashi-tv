@@ -23,7 +23,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     val places = Places(ctx, parts.shell)
     val films = Films(prefs.getString("films", null), { prefs.edit().putString("films", it).apply() }, parts.clock::ms, BuildConfig.BUILT_AT,
         bin = { places.find(it)?.let(parts.box.cabinet::binned) == true }) { places.find(it)?.films?.also { d -> d.mkdirs() } }
-    private val fetch = Fetch(films) {
+    private val fetch = Fetch(films, { bytes, vpn -> parts.usage.sums.took(Usage.FILMS, bytes, vpn) }) {
         if (VpnState.state.value != ConnState.CONNECTED) null
         else Kashi.onMain { Store.get(ctx).settings.socksPort }.takeIf { it > 0 }?.let { Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", it)) }
     }

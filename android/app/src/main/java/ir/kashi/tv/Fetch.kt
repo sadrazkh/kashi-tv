@@ -11,9 +11,9 @@ import java.net.URLDecoder
 
 /**
  * Films from links. One at a time, on from where it was left after a lost line or a power cut.
- * [proxy]: the way out by the VPN, while it is up: Kashi itself is outside of it, and a site may open only there.
+ * [proxy]: the way out by the VPN, while it is up: Kashi itself is outside of it, and a site may open only there. [took]: told of all that comes.
  */
-class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
+class Fetch(private val films: Films, private val took: (bytes: Long, vpn: Boolean) -> Unit = { _, _ -> }, private val proxy: () -> Proxy?) {
     /** What an address leads to: a film, or a page with films on it. */
     class Found(val name: String, val size: Long, val links: List<Pair<String, String>>)
 
@@ -124,6 +124,7 @@ class Fetch(private val films: Films, private val proxy: () -> Proxy?) {
                 while (true) {
                     var n = 0
                     while (n < b.size) { val k = from.read(b, n, b.size - n); if (k < 0) break; n += k }
+                    if (n > 0) took(n.toLong(), way !== Proxy.NO_PROXY)
                     if (n > 0) films.piece(f, f.got, b, n)?.let { throw Refused(it) }
                     if (films.find(f.id) == null) return                    // taken away meanwhile
                     if (f.arrived > 0) return

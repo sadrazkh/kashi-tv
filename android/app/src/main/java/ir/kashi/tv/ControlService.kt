@@ -42,7 +42,7 @@ class ControlService : Service() {
     private val ends = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             val then = goAsync()
-            thread(name = "care") { try { Kashi.of(ctx).run { if (intent.action != Intent.ACTION_SHUTDOWN) daily.screen(intent.action == Intent.ACTION_SCREEN_ON); care.heard(intent.action) } } catch (e: Exception) { Log.w(TAG, "care: ${e.javaClass.simpleName}") } finally { then.finish() } }
+            thread(name = "care") { try { Kashi.of(ctx).run { if (intent.action == Intent.ACTION_SHUTDOWN) usage.sums.keep() else daily.screen(intent.action == Intent.ACTION_SCREEN_ON); care.heard(intent.action) } } catch (e: Exception) { Log.w(TAG, "care: ${e.javaClass.simpleName}") } finally { then.finish() } }
         }
     }
 
@@ -74,6 +74,7 @@ class ControlService : Service() {
         scope.launch(Dispatchers.IO) { keepFetching() }
         scope.launch(Dispatchers.IO) { keepWifi() }
         scope.launch(Dispatchers.IO) { keepLiveWay() }
+        scope.launch(Dispatchers.IO) { keepUsage() }
         scope.launch(Dispatchers.IO) { keepCare { look() } }
         scope.launch(Dispatchers.IO) { keepCare { reach() } }
     }
@@ -92,7 +93,7 @@ class ControlService : Service() {
     private suspend fun serve() {
         val parts = Kashi.of(this)
         while (web == null) {
-            val w = WebServer(Kashi.PORT, parts.api) { name -> runCatching { assets.open("remote/$name") }.getOrNull() }
+            val w = WebServer(Kashi.PORT, parts.api, { parts.usage.sums.home(it) }) { name -> runCatching { assets.open("remote/$name") }.getOrNull() }
             try { w.start(30_000, false); web = w } catch (e: Exception) {
                 Log.w(TAG, "port ${Kashi.PORT}: ${e.message}")
                 delay(5_000)
@@ -227,6 +228,16 @@ class ControlService : Service() {
         while (true) {
             runCatching { runInterruptible { link.run() } }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "link", it) }
             delay(3_000)
+        }
+    }
+
+    /** How much internet the box uses. What went before the first look is in it as well. */
+    private suspend fun keepUsage() {
+        val parts = Kashi.of(this)
+        pictureFirst()
+        while (true) {
+            runCatching { parts.usage.look() }.onFailure { Log.w(TAG, "usage", it) }
+            delay(10_000)
         }
     }
 

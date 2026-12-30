@@ -56,6 +56,9 @@ object LiveWay {
         next.renameTo(f)
     }
 
+    /** The live TV was last told to go by the VPN. */
+    fun told(ctx: Context): Boolean = file(ctx).exists()
+
     private fun now(ctx: Context): String? {
         val state = VpnState.state.value
         if (state == ConnState.DISCONNECTED) return null

@@ -65,6 +65,8 @@ interface Box {
     fun clock(): Pair<Long, Int>
     /** Puts that clock right by a phone's; null: this part stays as it is. False: not a time, or not a zone. */
     fun setClock(now: Long?, zone: String?): Boolean
+    /** How much internet it has used ([Usage]); null: this box does not tell what its lines carry. */
+    fun usage(): JSONObject?
     /** The Wi-Fi of the box and those around it, looked for up to 15 seconds. */
     fun wifi(): JSONObject
     /** Up to 40 seconds. An empty [pass]: it is open, or known to the box. */
@@ -409,6 +411,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/update" -> unless(box.update())
             "POST /api/update/later" -> { box.updateLater(); ok() }
             "GET /api/about" -> json(box.about())
+            "GET /api/usage" -> box.usage()?.let(::json) ?: error(409, tx("این باکس نمی‌گوید چقدر اینترنت مصرف کرده", "This box doesn’t tell how much internet it has used"))
             "POST /api/update/auto" -> { box.autoUpdate(o.optBoolean("on")); ok() }
             "GET /api/films" -> json(box.films.all())
             "POST /api/films/link" -> {

@@ -231,11 +231,14 @@ class FetchTest {
         fun at(path: String) = "http://127.0.0.1:$listeningPort$path"
     }
 
+    /** What came past the VPN, as it is told for the box's use of the internet. */
+    private var taken = 0L
+
     private fun with(use: (Site, Films, Fetch) -> Unit) {
         val site = Site().apply { start(1_000, true) }
         try {
             val films = Films(null, {}, { 2_000_000L }, 1L, { 10_000_000_000L }) { File(tmp.root, it).also { d -> d.mkdirs() } }
-            use(site, films, Fetch(films) { null })
+            use(site, films, Fetch(films, { n, vpn -> if (!vpn) taken += n }) { null })
         } finally { site.stop() }
     }
 
@@ -244,7 +247,7 @@ class FetchTest {
         val id = fetch.begin(site.at("/get"), Films.SEEN, "box").getString("id"); val f = films.find(id)!!
         assertEquals("The.Film.2020.mkv", f.name); assertEquals(film.size.toLong(), f.size)
         assertEquals(0L, fetch.work()); assertEquals(Films.READY, f.state); assertArrayEquals(film, films.file(f)!!.readBytes())
-        assertNull(fetch.work())
+        assertNull(fetch.work()); assertEquals(film.size.toLong(), taken)
     }
 
     @Test fun goesOnWhereTheLineBroke() = with { site, films, fetch ->
