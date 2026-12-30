@@ -203,7 +203,7 @@ function drawTube(behavior) {
   shelved = c ? read?.videos || fresh.filter((v) => v.channel === c.id) : nook === 'kept' ? t.kept : nook === 'seen' ? t.seen : fresh;
   const waits = !tubeWrong && !shelved.length && (!t || busy);
   sayIn($('tubeShelfName'), c?.name || (shelved.length ? tr`${number(shelved.length)} ویدیو` : '')); sayIn($('tubeBusy'), busy && shelved.length ? tr`تازه می‌شود…` : '');      // beside the heading: nothing moves under the finger
-  $('tubeDrop').hidden = !c || !may; $('tubeShelfHead').hidden = !$('tubeShelfName').textContent;
+  $('tubeDrop').hidden = !c || !may; $('tubeDaily').hidden = !c || !mayDaily(); $('tubeShelfHead').hidden = !$('tubeShelfName').textContent;
   sayIn($('tubeSaid'), tubeWrong || (!t ? tr`دارد از تلویزیون می‌پرسد…` : c ? (busy ? (shelved.length ? '' : tr`دارد ویدیوهایش را می‌گیرد…`) : read.wrong || (shelved.length ? '' : tr`این کانال ویدیویی ندارد.`))
     : !old ? '' : !some ? (may ? NO_CHANNELS : tr`بالا بنویس چه می‌خواهی ببینی.`)
     : t.busy ? (t.fresh.length ? '' : tr`دارد تازه‌ها را می‌گیرد…`) : t.failed ? (t.fresh.length ? tr`تلویزیون به یوتیوب نرسید؛ این‌ها مال قبل است.` : tr`تلویزیون به یوتیوب نرسید. اینترنت و فیلترشکنش را نگاه کن.`) : t.fresh.length ? '' : tr`کانال‌هایت چیز تازه‌ای نگذاشته‌اند.`));
@@ -347,7 +347,7 @@ function drawChannel() {
 function drawChannelHead() {
   const c = opened, head = $('channelHead'), is = c.id + c.name;
   if (head.dataset.is !== is) { head.dataset.is = is; $('channelFace').replaceChildren(logo(c, null)); $('channelName').replaceChildren(named('bdi', c.name)); }
-  const mine = isMine(c.id), b = $('channelHold'); b.hidden = !settings() || !tube; b.classList.toggle('add', !mine); sayIn(b, mine ? tr`از کانال‌های من بردار` : tr`به کانال‌های من اضافه کن`);
+  const mine = isMine(c.id), b = $('channelHold'); b.hidden = !settings() || !tube; b.classList.toggle('add', !mine); $('channelDaily').hidden = !mayDaily(); sayIn(b, mine ? tr`از کانال‌های من بردار` : tr`به کانال‌های من اضافه کن`);
 }
 $('channelAgain').onclick = () => openChannel(opened);
 

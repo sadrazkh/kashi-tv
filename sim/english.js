@@ -147,6 +147,9 @@ const SAID = {
   '{} پیام هنوز دیده نشده. صبر کن تا دیده شوند، یا یکی را پاک کن.': '{} messages have not been seen yet. Wait until they are, or delete one.',
   'این پیام خیلی بزرگ است ({} مگابایت). تا {} مگابایت می‌شود؛ کوتاه‌ترش کن.': 'This message is too large ({} MB). It can be up to {} MB; make it shorter.',
   'این پیام عوض شده. دوباره بفرست.': 'This message has changed. Send it again.',
+  // ---- what comes on by itself
+  'هر برنامه ساعت و اسم و چیزی برای پخش می‌خواهد، حداکثر 12 تا': 'Each one needs a time, a name and something to play, and there can be at most 12',
+  'این برنامه دیگر نیست': 'This one is no longer there',
   'این پیام هنوز کامل نرسیده': 'This message has not arrived completely yet',
   'تلویزیون خاموش است. روشن که شد خودش می‌آید.': 'The TV is off. It comes by itself once the TV is on.',
   'هنوز راهی به روی تلویزیون ندارد. در «بیشتر»، «دسترسی‌ها» را ببین. تا آن وقت، هر بار که تلویزیون به خانه برود می‌آید.': 'It has no way onto the TV yet. Look at “More”, “Permissions”. Until then it comes whenever the TV goes Home.'
