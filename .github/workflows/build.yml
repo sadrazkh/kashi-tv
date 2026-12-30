@@ -255,6 +255,16 @@ jobs:
     uses: ./.github/workflows/relay.yml
     with: { tried: '${{ needs.relay-2.outputs.tried }}', last: true }
 
+  # Kashi for Samsung and LG TVs (docs/smart.md).
+  smart:
+    needs: parts
+    uses: ./.github/workflows/smart.yml
+    secrets:
+      TIZEN_AUTHOR_P12_BASE64: ${{ secrets.TIZEN_AUTHOR_P12_BASE64 }}
+      TIZEN_AUTHOR_PASSWORD: ${{ secrets.TIZEN_AUTHOR_PASSWORD }}
+      TIZEN_DIST_P12_BASE64: ${{ secrets.TIZEN_DIST_P12_BASE64 }}
+      TIZEN_DIST_PASSWORD: ${{ secrets.TIZEN_DIST_PASSWORD }}
+
   # The phones' app and its straight line to the box, in Chrome; and the app's page as it goes out.
   app:
     needs: parts
@@ -353,9 +363,9 @@ jobs:
     # said out loud, as a job that was left out would leave this one out too
     if: >-
       !cancelled() && startsWith(github.ref, 'refs/tags/v')
-      && needs.parts.result == 'success' && needs.android.result == 'success' && needs.page.result == 'success' && needs.pages.result == 'success' && needs.app.result == 'success' && needs.relay.result == 'success'
+      && needs.parts.result == 'success' && needs.android.result == 'success' && needs.page.result == 'success' && needs.pages.result == 'success' && needs.app.result == 'success' && needs.relay.result == 'success' && needs.smart.result == 'success'
       && (needs.device.result == 'success' || (needs.device.result == 'skipped' && needs.parts.outputs.tested == 'true'))
-    needs: [parts, android, device, page, pages, app, relay]
+    needs: [parts, android, device, page, pages, app, relay, smart]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -371,7 +381,7 @@ jobs:
           SIGNED: ${{ needs.android.outputs.signed }}
         run: |
           set -euo pipefail
-          (cd out && sha256sum kashi-relay.zip >> SHA256SUMS.txt)
+          (cd out && sha256sum kashi-relay.zip kashi-tv-samsung.wgt kashi-tv-lg.ipk >> SHA256SUMS.txt)
           # made by hand on GitHub's page: its text and its pre-release tick are the owner's
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/* --clobber
@@ -379,6 +389,8 @@ jobs:
           fi
           {
             echo "**کدام فایل؟** بیشتر باکس‌ها \`kashi-tv-arm64-v8a.apk\`. اگر نصب نشد، باکس ۳۲ بیتی است: \`kashi-tv-armeabi-v7a.apk\`."
+            echo
+            echo "**تلویزیون سامسونگ یا ال‌جی، بدون باکس:** \`kashi-tv-samsung.wgt\` و \`kashi-tv-lg.ipk\` (آزمایشی). نصبشان فرق دارد: [راهنما](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/smart.md)."
             echo
             echo "[راهنمای نصب](https://github.com/$GITHUB_REPOSITORY#readme)"
             if [ "$SIGNED" != true ]; then

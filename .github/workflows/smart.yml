@@ -1,0 +1,133 @@
+name: smart
+
+# Kashi for Samsung and LG TVs: its tests, and the file each of the two is given. Called by build.yml (docs/smart.md).
+on:
+  workflow_call:
+    secrets:
+      TIZEN_AUTHOR_P12_BASE64: { required: false }
+      TIZEN_AUTHOR_PASSWORD: { required: false }
+      TIZEN_DIST_P12_BASE64: { required: false }
+      TIZEN_DIST_PASSWORD: { required: false }
+
+permissions:
+  contents: read
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      # the channels are in it; the VPN's repository is not needed here
+      - run: git submodule update --init --depth 1 live
+      # its own SQLite reads the channels
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      # reads the scripts as TVs of 2018 do
+      - name: Fetch acorn
+        run: |
+          curl -fsSLo acorn.tgz https://registry.npmjs.org/acorn/-/acorn-8.14.0.tgz
+          echo "$(printf %s 'cl669nCJTZBsL97OF4kUQm5g5hC2uihk0NxY3WENAC0TYdILVkAyHymAntgxGkl7K+t0cXIrH5siy5S4XkFycA==' | base64 -d | xxd -p -c 200)  acorn.tgz" | sha512sum -c
+          mkdir -p "$RUNNER_TEMP/acorn" && tar -xzf acorn.tgz -C "$RUNNER_TEMP/acorn" --strip-components=1 && rm acorn.tgz
+      # one that fails does not keep the others from telling
+      - name: Tests
+        run: |
+          failed=""
+          for t in tests/smart-*.js; do
+            echo "::group::$t"; ACORN="$RUNNER_TEMP/acorn/dist/acorn.js" node "$t" || failed="$failed $t"; echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error title=Smart TVs::failed:$failed"; exit 1; }
+      - name: Make both
+        run: node tools/smart.js out
+      - uses: actions/upload-artifact@v4
+        with: { name: smart-tree, path: out, if-no-files-found: error, retention-days: 3 }
+
+  # LG's own packer, and what it brings along, on a machine that holds no key.
+  lg:
+    needs: make
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - uses: actions/download-artifact@v4
+        with: { name: smart-tree, path: tree }
+      # --before: what it needs in turn is as old as this line, too
+      - name: Fetch LG's packer
+        run: |
+          mkdir ares && cd ares && npm init -y > /dev/null
+          for wait in 20 60 0; do npm install --ignore-scripts --no-audit --no-fund --before=2026-12-30 @webos-tools/cli@3.2.6 && break; sleep "$wait"; done
+          node -e "if (require('./package-lock.json').packages['node_modules/@webos-tools/cli'].integrity !== process.argv[1]) throw new Error('another @webos-tools/cli')" 'sha512-VkCV8oBycgd0UTT3n8xOCUKjzIFaJM5MzJWr9BqmHfplUemtMsTBx+1GNOyxio6Ky1mj/iyqAUx4VcUy2nQu3Q=='
+      - name: The .ipk
+        run: |
+          set -euo pipefail
+          node ares/node_modules/@webos-tools/cli/bin/ares-package.js --no-minify tree/webos/app tree/webos/service -o made
+          mkdir out && mv made/*.ipk out/kashi-tv-lg.ipk
+          ar p out/kashi-tv-lg.ipk data.tar.gz | tar -tz > list
+          for f in applications/ir.kashi.tv/index.html applications/ir.kashi.tv/channels.js services/ir.kashi.tv.service/door.js services/ir.kashi.tv.service/web/index.html; do
+            grep -q "$f\$" list || { echo "::error title=LG::the .ipk has no $f"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: kashi-smart-lg, path: out, if-no-files-found: error }
+
+  # Tizen Studio's own packer, always the same way: with the owner's certificate on a tag, and else with one made for this once.
+  samsung:
+    needs: make
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TIZEN_SDK: ${{ github.workspace }}/tizen
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - uses: actions/download-artifact@v4
+        with: { name: smart-tree, path: tree }
+      # 270 MB that never change, of which a third is needed; what is published is fetched anew
+      - uses: actions/cache@v4
+        id: studio
+        if: github.ref_type == 'branch'
+        with: { path: tizen, key: tizen-studio-6.1-1 }
+      - name: Fetch Tizen Studio's packer
+        if: steps.studio.outputs.cache-hit != 'true'
+        # the installer is a script with an archive behind its 170th line, and in that the tools as they are
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 4 --retry-all-errors -o studio.bin https://download.tizen.org/sdk/Installer/tizen-studio_6.1/web-cli_Tizen_Studio_6.1_ubuntu-64.bin
+          echo '7f33fe09eda4eb5d50463cf997e8f676d455060720470070ae1932994413aaf4  studio.bin' | sha256sum -c
+          mkdir studio && tail -n +171 studio.bin | tar -xzm -C studio
+          unzip -q studio/tizen-sdk.zip 'tools/ide/*' 'tools/certificate-generator/*' 'library/*' -d "$TIZEN_SDK"
+          rm -r studio studio.bin
+      - name: The certificate
+        id: key
+        if: github.ref_type == 'tag'
+        env:
+          AUTHOR: ${{ secrets.TIZEN_AUTHOR_P12_BASE64 }}
+          AUTHOR_PASS: ${{ secrets.TIZEN_AUTHOR_PASSWORD }}
+          DIST: ${{ secrets.TIZEN_DIST_P12_BASE64 }}
+          DIST_PASS: ${{ secrets.TIZEN_DIST_PASSWORD }}
+        run: |
+          if [ -z "$AUTHOR$AUTHOR_PASS$DIST$DIST_PASS" ]; then
+            echo "::warning title=Samsung::no certificate in the repository's secrets: a real TV takes this .wgt only after it is signed anew (docs/smart.md)"
+            exit 0
+          fi
+          for v in AUTHOR AUTHOR_PASS DIST DIST_PASS; do
+            [ -n "${!v}" ] || { echo "::error title=Samsung::the certificate needs all four TIZEN_… secrets, and one is empty"; exit 1; }
+          done
+          printf '%s' "$AUTHOR" | base64 -di > "$RUNNER_TEMP/author.p12"
+          printf '%s' "$DIST" | base64 -di > "$RUNNER_TEMP/dist.p12"
+          echo "there=true" >> "$GITHUB_OUTPUT"
+      - name: The .wgt
+        env:
+          AUTHOR_P12: ${{ steps.key.outputs.there && format('{0}/author.p12', runner.temp) }}
+          AUTHOR_PASSWORD: ${{ steps.key.outputs.there && secrets.TIZEN_AUTHOR_PASSWORD }}
+          DIST_P12: ${{ steps.key.outputs.there && format('{0}/dist.p12', runner.temp) }}
+          DIST_PASSWORD: ${{ steps.key.outputs.there && secrets.TIZEN_DIST_PASSWORD }}
+        run: node tools/smart-wgt.js tree/tizen out/kashi-tv-samsung.wgt
+      - uses: actions/upload-artifact@v4
+        with: { name: kashi-smart-samsung, path: out, if-no-files-found: error }

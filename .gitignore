@@ -11,3 +11,7 @@ node_modules/
 ANDROID_*.txt
 android/app/src/main/jniLibs/
 android/sound/src/
+*.wgt
+*.ipk
+/out/
+/tizen/
