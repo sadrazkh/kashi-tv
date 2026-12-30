@@ -478,7 +478,7 @@ async function fetchFor(what, draw) {
   try { const r = await ask(what); if (asked === token) draw(r); } catch (e) { toast(why(e)); }
 }
 const loadPhones = () => fetchFor('devices', (d) => $('devices').replaceChildren(...d.devices.map((p) => el('li', {}, el('span', { textContent: p.me ? tr`${p.name} (همین گوشی)` : p.owner && !newer() ? tr`${p.name} (مدیر)` : p.name }),
-  ...(p.me ? [] : [el('button', { className: 'small', textContent: tr`قطع کن`, onclick: async () => { if (await tell('devices/remove', { id: p.id })) loadPhones(); } })])))));
+  ...(p.me ? [] : [el('button', { className: 'small', textContent: tr`قطع کن`, onclick: async () => { if (confirm(tr`${quoted(p.name)} دیگر به این تلویزیون راه نداشته باشد؟ دعوت‌هایی که هنوز کسی بازشان نکرده هم از کار می‌افتند. لینک‌های یک‌ضربه‌ای می‌مانند.`) && await tell('devices/remove', { id: p.id })) loadPhones(); } })])))));
 
 function drawApps() {
   $('apps').replaceChildren(...apps.map((a) => {
@@ -734,7 +734,7 @@ function drawGiven() {
 $('wifiLater').onclick = () => { $('wifiLater').hidden = true; const row = el('li', {}, joinForm(null, true, true)); $('given').append(row); row.querySelector('input').focus(); };
 function network(n) {
   const b = el('button', { className: 'net' }), here = n.ssid === wifi.ssid;
-  b.innerHTML = `<svg viewBox="0 0 24 24" role="img" aria-label="${tr`آنتن ${digits(n.level)} از ۴`}">${WAVES.map((d, i) => `<path d="${d}"${i < n.level ? '' : ' opacity=".25"'}/>`).join('')}</svg>`;
+  b.innerHTML = `<svg viewBox="0 0 24 24" role="img" aria-label="${tr`آنتن ${digits(Number(n.level) || 0)} از ۴`}">${WAVES.map((d, i) => `<path d="${d}"${i < n.level ? '' : ' opacity=".25"'}/>`).join('')}</svg>`;
   b.append(el('span', { textContent: n.ssid, dir: 'auto' }), el('small', { textContent: here ? tr`وصل است` : n.known ? tr`رمزش را دارد` : n.lock ? '' : tr`بی‌رمز` }));
   if (n.lock && !n.known) b.insertAdjacentHTML('beforeend', LOCK);
   const row = el('li', {}, b);

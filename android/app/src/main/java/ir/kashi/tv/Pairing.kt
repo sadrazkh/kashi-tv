@@ -25,6 +25,8 @@ class Pairing(
     private val list = ArrayList<Device>()
     private val invitations = ArrayList<Invitation>()
     private var misses = 0
+    /** Since the TV opened that screen. */
+    private var guesses = 0
 
     private val _code = MutableStateFlow<String?>(null)
     /** What the TV shows now; null: the pairing screen is closed and only an invitation pairs. */
@@ -40,7 +42,7 @@ class Pairing(
         }
     }
 
-    @Synchronized fun open() { misses = 0; _code.value = newCode() }
+    @Synchronized fun open() { misses = 0; guesses = 0; _code.value = newCode() }
     @Synchronized fun close() { _code.value = null }
 
     /** A code for one new phone. */
@@ -55,7 +57,7 @@ class Pairing(
 
     /**
      * The new phone's token, or null. Five wrong guesses change the TV's code, so guessing never closes
-     * in on it; an invitation is too long to guess, and a wrong one is no guess at the TV's.
+     * in on it, and after [MAX_GUESSES] that screen closes: nobody types that badly. An invitation is too long to guess, and a wrong one is no guess at the TV's.
      */
     @Synchronized fun pair(given: String, name: String): String? {
         if (isInvitation(given)) {
@@ -64,7 +66,7 @@ class Pairing(
         } else {
             val wanted = _code.value ?: return null
             if (!same(given, wanted)) {
-                if (++misses >= MAX_MISSES) { misses = 0; _code.value = newCode() }
+                if (++guesses >= MAX_GUESSES) _code.value = null else if (++misses >= MAX_MISSES) { misses = 0; _code.value = newCode() }
                 return null
             }
             _code.value = null
@@ -86,8 +88,8 @@ class Pairing(
     /** One that is paired already, on another box or in its backup, is in here too (BackupBox). */
     @Synchronized fun keep(d: Device) { if (list.none { it.hash == d.hash }) { list.add(d); write() } }
 
-    /** Nobody removes the phone in their own hand. */
-    @Synchronized fun remove(id: String, by: Device): Boolean = list.removeAll { it.id == id && it.id != by.id }.also { if (it) write() }
+    /** Nobody removes the phone in their own hand. The invitations go with it: it may have made one, to come back by. */
+    @Synchronized fun remove(id: String, by: Device): Boolean = list.removeAll { it.id == id && it.id != by.id }.also { if (it) { invitations.clear(); write() } }
 
     private fun newCode() = (random.nextInt(900_000) + 100_000).toString()
 
@@ -98,6 +100,7 @@ class Pairing(
 
     companion object {
         const val MAX_MISSES = 5
+        const val MAX_GUESSES = 20
         const val MAX_INVITATIONS = 5
         private const val DAY = 86_400_000L
 

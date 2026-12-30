@@ -102,6 +102,7 @@ const SAID = {
   'این وای‌فای پیدا نشد': 'This Wi-Fi was not found',
   'رمز درست نیست': 'The password is not right',
   'این نشانی فایل نیست': 'This address is not a file',
+  'برنامه فقط از نشانی‌ای نصب می‌شود که با https شروع شود': 'An app is only installed from an address that starts with https',
   'فایل کامل نرسید': 'The file didn\'t fully arrive',
   'روی تلویزیون «نصب» را بزن': 'Press “Install” on the TV',
   'تازه‌ترین نسخه را داری': 'You have the newest version',

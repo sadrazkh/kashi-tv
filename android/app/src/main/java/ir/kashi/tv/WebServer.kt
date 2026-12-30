@@ -24,6 +24,8 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
             if (s.uri.startsWith("/api/")) serveApi(s) else serveFile(s.uri)
         } catch (e: Exception) {
             text(500, "error")
+        } catch (e: OutOfMemoryError) {
+            text(500, "error")                             // for one request too many the TV's own screen is not to go
         }
     }
 
@@ -38,7 +40,9 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
             while (file.read(b) > 0) { }
             return reply(r)
         }
-        val body = if (s.method == Method.POST) readBody(s) ?: return text(413, "too large").apply { addHeader("Connection", "close") } else ByteArray(0)
+        // without a key nothing of it is kept, but it is read to its end: a phone busy sending does not hear the answer
+        val known = s.uri in Api.OPEN || api.knows(token)
+        val body = if (s.method == Method.POST) readBody(s, known) ?: return text(413, "too large").apply { addHeader("Connection", "close") } else ByteArray(0)
         // the link says it of a phone in another city, whose requests come from this box itself
         val query = s.parameters.mapValues { it.value.firstOrNull() ?: "" } + if ("x-far" in s.headers) mapOf(Api.OUTSIDE to "1") else emptyMap()
         return reply(api.handle(s.method.name, s.uri, query, token, body))
@@ -57,9 +61,10 @@ class WebServer(port: Int, private val api: Api, private val asset: (String) -> 
     }
 
     /** Read here rather than by parseBody, which takes a JSON body without a charset for ASCII and loses Persian. */
-    private fun readBody(s: IHTTPSession): ByteArray? {
+    private fun readBody(s: IHTTPSession, keep: Boolean): ByteArray? {
         val size = s.headers["content-length"]?.toIntOrNull() ?: 0
         if (size < 0 || size > when (s.uri) { "/api/photo" -> MAX_PHOTO; "/api/films/piece", "/api/files/piece", "/api/backup/piece", "/api/voice/piece" -> Films.MAX_PIECE; else -> MAX_BODY }) return null
+        if (!keep) { val rest = Part(s.inputStream, size.toLong()); val b = ByteArray(8192); while (rest.read(b) > 0) { }; return ByteArray(0) }
         val b = ByteArray(size)
         var at = 0
         while (at < size) {

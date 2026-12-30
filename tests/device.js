@@ -709,6 +709,9 @@ const socks = (port) => net.createServer((c) => {
   const outside = (await state()).away.url.replace(/\/$/, '').replace('10.0.2.2', home);
   check('a paired phone reaches the box from outside', (await ask('state', null, outside)).owner === true);
   check('a stranger does not', (await ask('state', null, outside, 'x')).status === 401);
+  // from somebody without a key, by both ways: thousands of brackets, which Android's reader follows until it falls
+  const runs = () => sh(`pidof ${PKG}`).trim(), pid = runs(), deep = await Promise.all([BOX, outside].flatMap((at) => ['pair', 'state'].map((p) => fetch(`${at}/api/${p}`, { method: 'POST', body: '['.repeat(60000), signal: AbortSignal.timeout(20000) }).then((r) => r.status, String))));
+  check('a request made to bring Kashi down does not', deep.join() === '400,401,400,400' && runs() === pid && (await ask('state')).status === 200, JSON.stringify([deep, pid, runs()]));
   const six = await ask('pair', { code: '123456' }, outside); check('six digits pair nobody from outside', six.status === 403 && /فقط در خانه/.test(six.error), JSON.stringify(six));
   const far = await lookRaw(0, 0, outside); check('the TV\'s picture gets there as it is', far.raw && far.jpeg.length > 100 && jpegSize(far.jpeg), JSON.stringify({ ...far, jpeg: far.jpeg.length }));
   if (!phone) await openPhone();
@@ -1145,6 +1148,14 @@ db.commit()`, file, ...mine3]);
     await ask('daily', { programs: [{ time: await hour(), kind: 'sleep', label: 'خاموش شدن' }] }); check('it asks before it goes off', await says('تلویزیون را خاموش کنم؟', 30)); shot('daily-sleep');
     check('and goes off', await until(async () => (await state()).awake === false, 80) && await until(async () => (await went('خاموش شدن')).how === 'played', 10), JSON.stringify([(await state()).awake, await went('خاموش شدن')])); await ask('power', { on: true }); await until(async () => (await state()).awake !== false, 10);
     await sleep(12000); check('turned on again it stays on', (await state()).awake !== false && await says('کنترل با گوشی', 10), JSON.stringify(await ask('daily')));
+  }
+  // very large letters, on every kind of home screen and on what is asked: the pictures are looked at
+  if (sdk === 30) {
+    const was = await state(); check('the TV is told to write very large', (await ask('letters', { size: 2 })).status === 200 && (await state()).letters === 2 && was.letters === 0 && (await ask('letters', { size: 3 })).status === 400);
+    await ask('key', { key: 'home' }); await says('کنترل با گوشی', 10); for (let t = 1; t <= 9; t++) { await ask('theme', { theme: t }); await sleep(900); shot(`letters-${t}`); }
+    await ask('theme', { theme: was.theme }); await ask('message', { text: 'سلام مامان جون، ساعت دو برای ناهار می‌آییم. نان نخر، خودمان می‌آوریم.' }); check('a message in them', await says('ساعت دو برای ناهار', 10)); await sleep(500); shot('letters-message'); await ask('key', { key: 'ok' });
+    await ask('daily', { programs: [{ time: await hour(), kind: 'app', value: app.pkg, label: 'وقت برنامه' }] }); check('and a question', await says('وقت برنامه', 40)); await sleep(500); shot('letters-asks'); await tap(/^نه$/); check('that can be answered', await says('کنترل با گوشی', 10), top());
+    await ask('letters', { size: 0 });
   }
   await ask('daily', { programs: [] });
   // the photos with a large clock, once nobody has touched anything for a while

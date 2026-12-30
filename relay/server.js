@@ -21,7 +21,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', ttf: 'font/ttf', png: 'image/png', webp: 'image/webp' };
-const HOLD = 25000, GONE = 15000, ANSWER = 60000, WAITING = 30, PHONE_BODY = 3 << 20, BOX_BODY = 12 << 20;
+const HOLD = 25000, GONE = 15000, ANSWER = 60000, WAITING = 30, PHONE_BODY = 3 << 20, HELD = 12 << 20, HANDED = 4 << 20, BOX_BODY = 12 << 20;
 const GUESSES = 100, SPAN = 10 * 60000;     // a box left with an old key asks some twenty times in this while, and must not shut its own home out
 /** The relay's own sentences are few. A phone is answered in the language it asks in, by the box and here: lang=en, or none for Persian. */
 const inTongue = (url) => (fa, en) => (url.searchParams.get('lang') === 'en' ? en : fa);
@@ -159,16 +159,25 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     res.end(body);
   };
   const json = (res, status, o) => send(res, status, 'application/json; charset=utf-8', JSON.stringify(o));
-  const read = (req, most) => new Promise((ok, no) => {
-    let parts = [], n = 0;
+  const read = (req, most, take = () => true) => new Promise((ok, no) => {
+    let parts = [], n = 0, over = false;
     // what is too large is refused at once and read to its end all the same: a line cut in the middle would hide the refusal
-    const large = () => { parts = []; no(Object.assign(new Error('large'), { status: 413 })); };
-    if (req.headers['content-length'] > most) large();
-    req.on('data', (c) => { n += c.length; if (n > most) large(); else parts.push(c); });
+    const refuse = (status) => { over = true; parts = []; no(Object.assign(new Error('large'), { status })); };
+    if (req.headers['content-length'] > most) refuse(413);
+    req.on('data', (c) => { n += c.length; if (over) return; if (n > most) refuse(413); else if (!take(c.length)) refuse(503); else parts.push(c); });
     req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no); req.on('close', () => no(new Error('cut')));
   });
 
-  const boxOf = (id) => { if (!boxes.has(id)) boxes.set(id, { asks: [], poll: null, seen: 0, watch: null }); return boxes.get(id); };
+  const boxOf = (id) => { if (!boxes.has(id)) boxes.set(id, { asks: [], poll: null, seen: 0, watch: null, held: new Map() }); return boxes.get(id); };
+  /** One request's part of what was sent for a box and it has not fetched yet. That takes no key: so it has an end, and nobody gets more than half of it. */
+  function holds(b, from) {
+    let mine = 0;
+    const of = () => b.held.get(from) || 0, add = (n) => { mine += n; if (of() + n > 0) b.held.set(from, of() + n); else b.held.delete(from); };
+    return {
+      take(n) { if (of() + n > HELD / 2 || [...b.held.values()].reduce((a, x) => a + x, n) > HELD) return false; add(n); return true; },
+      free() { if (mine) add(-mine); }
+    };
+  }
 
   // Silence counts only while this server was there to hear: after a sleep or a standstill of its own it begins anew
   let there = Date.now(), last = there;
@@ -196,7 +205,8 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
   function hand(b) {
     if (!b.poll || !b.asks.length) return;
     const res = b.poll; b.poll = null; b.seen = Date.now();
-    json(res, 200, { asks: b.asks.splice(0) });
+    let n = 1, size = b.asks[0].body.length; while (n < b.asks.length && size + b.asks[n].body.length <= HANDED) size += b.asks[n++].body.length;
+    const asks = b.asks.splice(0, n); json(res, 200, { asks: asks.map(({ free, ...a }) => a) }); for (const a of asks) a.free();
   }
 
   async function fromBox(req, res, what) {
@@ -247,8 +257,12 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     if (guess && tired(guess)) return json(res, 429, { error: tx('این کد چند بار اشتباه بود. ده دقیقه صبر کن.', 'The code was wrong a few times. Wait ten minutes.') });
     const b = boxes.get(id);
     if (!b || (!b.poll && Date.now() - b.seen > gone)) return send(res, 503, 'application/json', off());
-    if (b.asks.length >= WAITING) return json(res, 503, { error: tx('تلویزیون سرش شلوغ است، کمی صبر کن', 'The TV is busy, wait a moment') });
-    const body = await read(req, PHONE_BODY), query = Object.fromEntries(url.searchParams);
+    const busy = () => { if (b.asks.length >= WAITING) throw Object.assign(new Error('busy'), { status: 503 }); };
+    busy();
+    const load = holds(b, who(req)); res.on('close', load.free);
+    const body = await read(req, PHONE_BODY, load.take);
+    busy();                                               // many may have begun at once
+    const query = Object.fromEntries(url.searchParams);
     if (name === 'api/line') {
       // open to whoever knows the box's address here, and each makes the box write to where it is told
       const from = who(req), calls = from && 'line ' + id + from;
@@ -271,7 +285,7 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     } };
     open.set(ask, w);
     res.on('close', forget);
-    b.asks.push({ id: ask, method: req.method, path: '/' + name, query, token: String(req.headers.authorization || '').replace(/^Bearer /, ''), body: body.toString('base64') });
+    b.asks.push({ id: ask, method: req.method, path: '/' + name, query, token: String(req.headers.authorization || '').replace(/^Bearer /, ''), body: body.toString('base64'), free: load.free });
     hand(b);
   }
 
@@ -282,7 +296,7 @@ function createRelay({ key, web, version = '', hold = HOLD, gone = GONE, answer 
     const work = box && req.method === 'POST' ? fromBox(req, res, box[1])
       : phone ? fromPhone(req, res, phone[1], phone[2], url)
       : Promise.resolve(send(res, url.pathname === '/' ? 200 : 404, 'text/plain; charset=utf-8', url.pathname === '/' ? 'Kashi relay' : 'not found'));
-    work.catch((e) => { if (!res.headersSent) json(res, e.status || 400, { error: e.status ? inTongue(url)('این فایل برای فرستادن از راه دور بزرگ است', 'This file is too large to send from afar') : inTongue(url)('درخواست خوانا نبود', 'The request could not be read') }); });
+    work.catch((e) => { if (!res.headersSent) json(res, e.status || 400, { error: e.status === 503 ? inTongue(url)('تلویزیون سرش شلوغ است، کمی صبر کن', 'The TV is busy, wait a moment') : e.status ? inTongue(url)('این فایل برای فرستادن از راه دور بزرگ است', 'This file is too large to send from afar') : inTongue(url)('درخواست خوانا نبود', 'The request could not be read') }); });
   });
   server.on('close', () => clearInterval(watching));
   // longer than Caddy keeps an idle line (two minutes), or now and then a key press goes into one just closed

@@ -45,6 +45,30 @@ class PairingTest {
         assertFalse(p.code.value == code && p.pair(code, "x") != null)
     }
 
+    @Test fun afterTwentyWrongGuessesTheTvShowsNoCodeAnyMore() {
+        val p = pairing(); p.open()
+        repeat(Pairing.MAX_GUESSES - 1) { assertNull(p.pair("000000", "x")); assertNotNull(p.code.value) }
+        assertNull(p.pair("000000", "x")); assertNull(p.code.value); assertNull(p.pair("000000", "x"))
+        p.open(); assertNull(p.pair("000000", "x")); assertNotNull(p.pair(p.code.value!!, "مامان"))
+    }
+
+    @Test fun aRemovedPhoneHasNoInvitationToComeBackBy() {
+        val p = pairing(); fun phone(name: String): Pairing.Device { p.open(); return p.device(p.pair(p.code.value!!, name))!! }
+        val a = phone("a"); val b = phone("b"); val code = p.invite(); assertFalse(p.remove("nobody", b)); assertNotNull(p.pair(code, "c"))
+        val kept = p.invite(); assertTrue(p.remove(a.id, b)); assertNull(p.pair(kept, "a")); assertNull(pairing(saved).pair(kept, "a")); assertNotNull(p.pair(p.invite(), "d"))
+    }
+
+    @Test fun anAppComesLockedOrFromHome() {
+        for (good in listOf("https://a.ir/a.apk", "HTTPS://a.ir/a.apk?x=1", "http://192.168.1.5/a.apk", "http://10.0.2.2:8795/a.apk", "http://172.16.0.9", "http://127.0.0.1:8/a")) assertTrue(good, Links.safe(good))
+        for (bad in listOf("http://a.ir/a.apk", "http://8.8.8.8/a.apk", "http://192.168.1.5.evil.ir/a.apk", "http://192.168.1.5@evil.ir/a.apk", "http://300.1.1.1/a.apk", "ftp://a.ir/a.apk", "file:///a.apk", "")) assertFalse(bad, Links.safe(bad))
+        assertEquals(400, post("/api/install", phone("صدرا"), "url" to "http://a.ir/a.apk")); assertEquals(200, post("/api/install", phone("صدرا"), "url" to "https://a.ir/a.apk"))
+    }
+
+    @Test fun aHundredThousandBracketsAreNoRequest() {
+        for (path in listOf("/api/pair", "/api/go", "/api/state")) assertEquals(400, api.handle("POST", path, emptyMap(), null, ByteArray(60_000) { '['.code.toByte() }).status)
+        assertTrue(api.knows(phone("صدرا"))); assertFalse(api.knows("x")); assertFalse(api.knows(null))
+    }
+
     @Test fun aPhoneIsRemovedByAnyOtherButNotByItself() {
         val p = pairing()
         fun phone(name: String): Pairing.Device { p.open(); return p.device(p.pair(p.code.value!!, name))!! }

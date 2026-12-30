@@ -314,6 +314,7 @@
 
     // leaving
     'صفحه‌ی خود باکس آمد': 'The box’s own screen is up',
+    '{} دیگر به این تلویزیون راه نداشته باشد؟ دعوت‌هایی که هنوز کسی بازشان نکرده هم از کار می‌افتند. لینک‌های یک‌ضربه‌ای می‌مانند.': 'Disconnect {} from this TV? Invitations nobody has opened yet stop working too. One-tap links stay.',
     'کاشی از باکس حذف شود؟ کانفیگ فیلترشکن، کاشی‌ها، عکس‌ها و گوشی‌های وصل‌شده هم پاک می‌شوند.': 'Remove Kashi from the box? The VPN config, the tiles, the photos and the connected phones are deleted too.',
 
     // the page of a one-tap link

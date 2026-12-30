@@ -265,12 +265,17 @@ interface Programs {
 class Api(private val box: Box, private val pairing: Pairing, private val reminders: Reminders, private val links: QuickLinks) {
     class Reply(val status: Int, val type: String, val body: ByteArray)
 
+    /** A phone of this box: only what it sends is worth keeping. */
+    fun knows(token: String?): Boolean = pairing.device(token) != null
+
     fun handle(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply =
         Tongue.speaking(asked(query["lang"])) { answer(method, path, query, token, body) }
 
     private fun answer(method: String, path: String, query: Map<String, String>, token: String?, body: ByteArray): Reply {
         val o = if (method == "POST" && path !in RAW) {
-            try { JSONObject(String(body, Charsets.UTF_8).ifBlank { "{}" }) } catch (e: Exception) { return error(400, tx("درخواست خوانا نبود", "The request could not be read")) }
+            val unread = { error(400, tx("درخواست خوانا نبود", "The request could not be read")) }
+            // Android's reader calls itself for each bracket: with thousands of them that is no exception, and nobody above here would stop it
+            try { JSONObject(String(body, Charsets.UTF_8).ifBlank { "{}" }) } catch (e: Exception) { return unread() } catch (e: StackOverflowError) { return unread() }
         } else JSONObject()
         val what = "$method $path"
 
@@ -386,7 +391,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             }
             "POST /api/install" -> {
                 val url = o.optString("url").trim()
-                if (!Links.allowed(url)) error(400, tx("این نشانی فایل نیست", "This address is not a file")) else unless(box.install(url))
+                if (!Links.allowed(url)) error(400, tx("این نشانی فایل نیست", "This address is not a file"))
+                else if (!Links.safe(url)) error(400, tx("برنامه فقط از نشانی‌ای نصب می‌شود که با https شروع شود", "An app is only installed from an address that starts with https")) else unless(box.install(url))
             }
             "POST /api/update" -> unless(box.update())
             "POST /api/update/later" -> { box.updateLater(); ok() }
@@ -547,6 +553,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         /** The name of an app, with nothing in it that a shell could take for more. */
         val APP = Regex("[A-Za-z][A-Za-z0-9_]{0,99}(\\.[A-Za-z][A-Za-z0-9_]{0,99}){1,9}")
         /** What these bring is not JSON. */
+        /** Without a key: there a code of their own is what counts. */
+        val OPEN = setOf("/api/pair", "/api/go")
         val RAW = setOf("/api/photo", "/api/films/piece", "/api/files/piece", "/api/backup/piece", "/api/voice/piece")
         /** The most a phone gets of a file at once. */
         const val PIECE = 1 shl 20

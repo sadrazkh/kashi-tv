@@ -43,6 +43,23 @@ test('the phones\' app may ask from its own site', async (t) => {
   assert.equal((await fetch(`${url}/box/hello`, { method: 'OPTIONS' })).headers.get('access-control-allow-origin'), null);
 });
 
+test('a stranger cannot fill the relay or the box', async (t) => {
+  const url = await relay(t, { hold: 300, gone: 5000, answer: 5000 }), poll = async () => { const text = await (await box(url, 'poll')).text(); return { asks: JSON.parse(text).asks, size: text.length }; };
+  await poll();
+  // forty of 3 MB without a key, begun at once and ended together
+  const big = 'x'.repeat(3 << 20), said = []; let through;
+  const all = Array.from({ length: 40 }, () => new Promise((ok) => { const r = http.request(`${url}/b/${ID}/api/state`, { method: 'POST', headers: { 'Content-Length': big.length } }, (a) => { a.resume(); said.push(a.statusCode); if (said.length >= 38) through(); ok(); }); r.on('error', ok); r.write(big.slice(0, 1000)); setTimeout(() => r.end(big.slice(1000)), 200); }));
+  await new Promise((ok) => { through = ok; });
+  assert.ok(said.every((s) => s === 503), said.join());
+  const got = []; for (let i = 0; i < 3; i++) { const { asks, size } = await poll(); assert.ok(size < 5 << 20, `${size} at once`); got.push(...asks); }
+  assert.ok(got.length === 40 - said.length && got.every((a) => !('free' in a)), `${got.length} of them`);
+  for (const a of got) await raw(url, a.id, 401, 'application/json', '{}');
+  await Promise.all(all);
+  // and the way is free again
+  const phone = fetch(`${url}/b/${ID}/api/voice/piece`, { method: 'POST', body: big }), { asks } = await poll();
+  assert.equal(asks.length, 1); await raw(url, asks[0].id, 200, 'application/json', '{}'); assert.equal((await phone).status, 200);
+});
+
 test('a request that comes between two waits is kept for the next', async (t) => {
   const url = await relay(t);
   await (await box(url, 'poll')).json();                       // held, then empty
