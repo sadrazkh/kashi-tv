@@ -1085,7 +1085,8 @@ db.commit()`, file, ...mine3]);
   check('it is played to its end', await says(AGAIN, 25), JSON.stringify(await voiceOf(v2))); await ask('key', { key: 'ok' }); check('the video follows at once', await becomes(v3, 'there', 6) && top().startsWith(PKG) && (await voiceOf(v2)).state === 'seen', top() + JSON.stringify(await ask('voice')));
   const seen3 = await heard('MOVIE'); shot('voice-video'); check('and plays', seen3, quiet(() => sh('dumpsys audio | grep -A12 PlaybackActivityMonitor'))); check('to its end', await says(AGAIN, 20), JSON.stringify(await voiceOf(v3)));
   await ask('key', { key: 'ok' }); check('after the last one the app is there again', await until(() => top().startsWith(app.pkg)) && (await voiceOf(v3)).state === 'seen', top());
-  await ask('key', { key: 'home' }); const v4 = await speak('voice-video.webm', 'video', 5); check('an Android phone\'s video plays, too', await becomes(v4, 'there') && await says(AGAIN, 25), JSON.stringify(await voiceOf(v4)));
+  await ask('key', { key: 'home' }); await says('کنترل با گوشی', 10);           // one that comes before the TV is there goes back to the app it came over
+  const v4 = await speak('voice-video.webm', 'video', 5); check('an Android phone\'s video plays, too', await becomes(v4, 'there') && await says(AGAIN, 25), JSON.stringify(await voiceOf(v4)));
   check('one that is there may be taken back', (await ask('voice/remove', { id: v4 })).status === 200 && await says('کنترل با گوشی', 10) && !(await voiceOf(v4)).id, JSON.stringify(await ask('voice')));
   check('what is no message is refused', (await ask('voice/again', { id: v4 })).status === 409 && (await ask('voice', null, BOX, 'x')).status === 401 && (await ask('voice/new', { kind: 'film', size: 5 })).status === 400);
 

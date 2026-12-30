@@ -98,7 +98,12 @@ internal fun sentAt(at: Long, now: Long, zone: ZoneId): String {
             }
         }
         // another app is on the TV now, or it was put to sleep: it is not talked to an empty room, and waits for somebody
-        val gone = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP && turn != Turn.BROKEN) { exo.stop(); turn = Turn.ASKS } }
+        // (not that this screen was only just leaving, after the message before, when this one came: it is on its way back then, and nobody has heard a thing)
+        var came = false
+        val gone = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) came = true
+            else if (e == Lifecycle.Event.ON_STOP && came && turn != Turn.BROKEN) { exo.stop(); turn = Turn.ASKS }
+        }
         exo.addListener(heard); owner.lifecycle.addObserver(gone); view.keepScreenOn = true
         onDispose { view.keepScreenOn = false; owner.lifecycle.removeObserver(gone); exo.release() }
     }
