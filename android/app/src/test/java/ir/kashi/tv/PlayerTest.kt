@@ -24,4 +24,13 @@ class PlayerTest {
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)) assertNull(b.after(c, 0))
         assertEquals(1_000L, b.after(failed, 0))
     }
+
+    @Test fun aLineThatIsAwayIsWaitedFor() {
+        val gone = PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+        assertNull("a file, or one that never ran", Breaks().after(gone, 0))
+        val b = Breaks { true }; var now = 0L
+        repeat(30) { assertEquals(5_000L, b.after(gone, now)); now += 20_000 }
+        assertNull("ten minutes are enough", b.after(gone, now)); assertEquals("it was back, and went again", 5_000L, b.after(gone, now + 61_000))
+        assertNull(b.after(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 0)); assertEquals("and its decoder has its own", 1_000L, b.after(failed, 0))
+    }
 }

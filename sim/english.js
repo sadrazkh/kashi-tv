@@ -47,6 +47,11 @@ const SAID = {
   'اول چیزی را پاک کن.': 'Delete something first.',
   'جا نیست. اول چیزی را پاک کن.': 'No room. Delete something first.',
   'این دیگر در سطل نیست': 'This is no longer in the bin',
+  // ---- one's own archive
+  'این نشانی فهرست فیلم نیست. باید JSON باشد.': 'This address is no list of films. It has to be JSON.',
+  'به آرشیو نرسیدم. نشانی یا اینترنت باکس را نگاه کن.': 'I couldn’t reach the archive. Check the address or the box’s internet.',
+  'این دیگر در آرشیو نیست': 'This is no longer in the archive',
+  'آرشیو هنوز نشانی ندارد': 'The archive has no address yet',
   // ---- the live TV
   'در حال اتصال…': 'Connecting…',
   'پخش نشد. منبع دیگری را امتحان کنید.': 'It didn\'t play. Try another source.',
@@ -161,19 +166,21 @@ const SAID = {
 
 /** What the box itself named, by the field it stands in. All else there was named by somebody, or by the channel, and stays. */
 const server = [/^(سرور|اشتراک) (\d+)$/, (_, what, n) => (what === 'سرور' ? 'Server ' : 'Subscription ') + n];
-const title = [/(^|· )فصل ([۰-۹]+) قسمت ([۰-۹]+)$/, (_, before, s, e) => `${before}Season ${latin(s)} Episode ${latin(e)}`];
+const title = [/(^|· )(?:فصل ([۰-۹]+)(?: قسمت ([۰-۹]+))?|قسمت ([۰-۹]+))(?= ·|$)/g, (_, before, s, e, only) => before + [s && 'Season ' + latin(s), (e || only) && 'Episode ' + latin(e || only)].filter(Boolean).join(' ')];
 const tongue = [/^(فارسی)( \(دوبله\))?$/, (_, fa, dubbed) => 'Persian' + (dubbed ? ' (dubbed)' : '')];
 const NAMED = {
   'groups.label': { 'همهٔ شبکه‌ها': 'All channels', 'علاقه‌مندی‌ها': 'Favorites', 'فهرست من': 'My list', 'تازه دیده‌اید': 'Recently watched', 'فارسی': 'Persian', 'انگلیسی': 'English', 'ترکی': 'Turkish', 'آذری': 'Azerbaijani', 'مستند': 'Documentary', 'فوتبال': 'Football', 'فیلم ایرانی': 'Iranian films', 'سریال ایرانی': 'Iranian series',
     'عربی': 'Arabic', 'خبری': 'News', 'ورزشی': 'Sports', 'فیلم': 'Movies', 'سریال': 'Series', 'موسیقی': 'Music', 'کودک': 'Kids', 'آموزشی': 'Education', 'شبکه‌های جم': 'GEM TV', 'پرشیانا': 'Persiana' },
   'places.name': [/^(حافظه‌ی باکس|فلش)/, (x) => (x === 'فلش' ? 'USB drive' : 'Box storage')],
   'now.app': { 'فیلم‌ها': 'Films', 'کاشی لایو': 'Kashi Live' },
+  // the seasons and parts that have no name in one's archive, and an archive that has none itself
+  'seasons.name': title, 'parts.title': title, 'next.part': [/^.*$/, (all) => all.split('، ').map((x) => x.replace(...title)).join(', ')], 'archive.name': { 'آرشیو من': 'My archive' }, '.name': { 'آرشیو من': 'My archive' },
   'films.title': title, 'playing.title': title, 'now.title': title, 'entries.title': title, 'playing.subs': tongue, 'playing.sounds': tongue,
   'seen.title': { 'یک ویدیو': 'A video' }, 'kept.title': { 'یک ویدیو': 'A video' },
   'servers.name': server, 'subs.name': server, 'chosen.name': server, 'trying.name': server, 'last.name': server, 'vpn.label': server
 };
 /** The tiles that Kashi named, as long as they are called that (Tile.kt): by what they open. */
-const TILES = { films: ['فیلم‌ها', 'Films'], photos: ['عکس‌های خانواده', 'Family photos'], 'ir.kashi.live': ['کاشی لایو', 'Kashi Live'] };
+const TILES = { films: ['فیلم‌ها', 'Films'], archive: ['آرشیو من', 'My archive'], photos: ['عکس‌های خانواده', 'Family photos'], 'ir.kashi.live': ['کاشی لایو', 'Kashi Live'] };
 const isTile = (t, i) => Object.hasOwn(TILES, t?.target) && TILES[t.target][i] === t.label;
 
 const PATTERNS = Object.keys(SAID).filter((k) => k.includes('{}')).map((k) => [new RegExp('^' + k.split('{}').map((x) => x.replace(/[.*+?^$()[\]|\\]/g, '\\$&')).join('([\\s\\S]*?)') + '$'), SAID[k]]);

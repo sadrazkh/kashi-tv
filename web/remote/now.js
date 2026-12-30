@@ -55,7 +55,7 @@ function drawNow() {
 
 /* ---------- the page of what is open on the TV: a tab of its own, and on it the TV's own Back and arrows ---------- */
 ICONS.aerial = '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M8 3l4 5 4-5"/>';
-const HERE = { channels: ['aerial', tr`زنده`], youtube: ['video', tr`یوتیوب`], films: ['reel', tr`فیلم`] };
+const HERE = { channels: ['aerial', tr`زنده`], youtube: ['video', tr`یوتیوب`], films: ['reel', tr`فیلم`], archive: ['reel', tr`فیلم`] };
 ICONS.reel = '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 9.500h5M3 14.500h5M16 9.500h5M16 14.500h5"/>';
 /** The one of them that was here last: where nothing plays, or the box does not say what is in front, the way back to it stays. */
 let lately = null;

@@ -236,7 +236,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         return start(view)?.toString()
     }
 
-    fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); Tile.FILMS -> parts.cinema.showFilms(); Tile.CALL -> null.also { Kashi.calling.value = Calling("", "") }; else -> openApp(t.target) }
+    fun open(t: Tile): String? = when (t.kind) { Tile.LINK -> openLink(t.target); Tile.PHOTOS -> showPhotos(); Tile.FILMS -> if (t.target == Archive.PLACE) parts.cinema.showArchive() else parts.cinema.showFilms(); Tile.CALL -> null.also { Kashi.calling.value = Calling("", "") }; else -> openApp(t.target) }
 
     /** Where the Home key and every start lead to; Android itself while it would ask which one. */
     private fun home(): String? = pm.resolveActivity(HOME, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName

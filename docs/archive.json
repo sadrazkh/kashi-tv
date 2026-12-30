@@ -1,0 +1,40 @@
+{
+  "name": "آرشیو خانه",
+  "items": [
+    {
+      "id": "baran",
+      "title": "باران",
+      "year": 2001,
+      "group": "فیلم",
+      "about": "کارگری ایرانی در یک ساختمان نیمه‌کاره راز یکی از کارگرها را می‌فهمد.",
+      "poster": "posters/baran.jpg",
+      "url": "films/baran.mp4",
+      "subs": [{ "url": "subs/baran.fa.srt", "name": "فارسی" }]
+    },
+    {
+      "id": "khane",
+      "title": "خانه‌ی سبز",
+      "year": 1996,
+      "group": "سریال",
+      "poster": "posters/khane.jpg",
+      "seasons": [
+        {
+          "name": "فصل ۱",
+          "episodes": [
+            { "id": "khane-1-1", "title": "مهمان", "url": "khane/s1e1.mp4" },
+            { "id": "khane-1-2", "title": "سفر", "url": "khane/s1e2.mp4" }
+          ]
+        },
+        {
+          "episodes": [{ "url": "khane/s2e1.mp4" }, { "url": "khane/s2e2.mp4" }]
+        }
+      ]
+    },
+    {
+      "id": "madreseh",
+      "title": "مدرسه‌ی موش‌ها",
+      "group": "کودک",
+      "episodes": [{ "url": "https://media.example.com/mouse/1/master.m3u8" }, { "url": "https://media.example.com/mouse/2", "type": "hls" }]
+    }
+  ]
+}

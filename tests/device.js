@@ -101,10 +101,16 @@ const forward = () => { adb('forward', 'tcp:18765', 'tcp:8765'); quiet(() => adb
 
 /** A film site on this machine: a film, a page with a link to it, and one that comes slowly until [site.fast]. */
 const FILM = fs.readFileSync(path.join(__dirname, 'film.mkv')), BIG = Buffer.alloc(24 << 20), SITE = 8795, site = { fast: false, asked: [] };
+const ARCHIVE = { name: 'آرشیو آزمایش', items: [
+  { id: 'rain', title: 'فیلم بارانی', year: 2001, group: 'فیلم', about: 'یک فیلم کوتاه.', poster: 'photo.jpg', url: 'rain.mkv' },
+  { id: 'house', title: 'سریال خانه', group: 'سریال', poster: 'photo.jpg', seasons: [{ episodes: [{ url: 'h1.mkv' }, { url: 'h2.mkv' }] }, { episodes: [{ url: 'h3.mkv' }] }] },
+  { title: 'بی نشانی' }, ...Array.from({ length: 70 }, (_, i) => ({ title: `فیلم شماره ${i + 1}`, group: 'فیلم', url: `n${i + 1}.mkv` }))] };
 http.createServer((q, res) => {
   site.asked.push(`${q.url} ${q.headers.range || ''}`);
   if (q.url === '/page.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<a href="/The.Link.2021.1080p.mkv">1080p</a> <a href="/about">x</a>'); }
   if (q.url.startsWith('/sub?')) { res.writeHead(200, { 'Subscription-Userinfo': 'upload=1; download=2; total=1000; expire=1900000000' }); return res.end('socks://10.0.2.2:11081#از اشتراک\nsocks://10.0.2.2:11083'); }
+  if (q.url === '/my/archive.json?key=hidden-one') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(ARCHIVE)); }
+  if (q.url === '/my/photo.jpg') { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(fs.readFileSync(path.join(__dirname, 'photo.jpg'))); }
   if (q.url.startsWith('/big')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length, Connection: 'close' }); return res.end(BIG); }      // to be counted
   if (!q.url.endsWith('.mkv')) { res.writeHead(404); return res.end(); }
   const from = Number((q.headers.range || '').match(/bytes=(\d+)-/)?.[1] || 0), body = FILM.subarray(from);
@@ -707,6 +713,28 @@ const socks = (port) => net.createServer((c) => {
   await ask('tiles', { tiles: [...(await state()).tiles, { kind: 'films', label: 'فیلم‌ها', target: 'films', color: 1 }] });
   await ask('key', { key: 'home' }); await sleep(1500); shot('films-tile'); await tap(/^فیلم‌ها$/); await sleep(2500); shot('films'); const mineOn = (await screen()).text; check('the films have their place on the home screen', mineOn.includes('The Link (2021)') && mineOn.includes('فیلم‌های من'), mineOn);
   check('a film can be deleted', (await ask('films/remove', { id: brought.id })).status === 200 && !(await film(brought.id)).id);
+
+  // ---- the user's own archive: one address, and it is a shelf of films with posters
+  {
+    const wrong = await ask('archive', { url: `http://10.0.2.2:${SITE}/nothing.json?key=hidden-one` }); check('a wrong address of an archive is said so', wrong.status === 409 && wrong.error.includes('۴۰۴') && !(await state()).films.archive, JSON.stringify(wrong));
+    const given = await ask('archive', { url: `http://10.0.2.2:${SITE}/my/archive.json?key=hidden-one` }, BOX, token, 40); check('the archive is read', given.status === 200 && given.name === ARCHIVE.name && given.items === 72 && given.skipped === 1, JSON.stringify(given));
+    const books = await ask('archive?from=0'), [rain, house] = books.items || [], houseOf = () => ask('archive/item?id=' + encodeURIComponent(house.id));
+    check('the phone gets it in pages', books.total === 72 && books.items.length === 60 && (await ask('archive?from=60')).items.length === 12 && (await ask('archive?q=' + encodeURIComponent('باراني'))).items[0].id === rain.id, JSON.stringify(books).slice(0, 400));
+    check('and never its key', !JSON.stringify([books, await houseOf(), await state()]).includes('hidden-one'));
+    const poster = await fetch(`${BOX}/api/archive/picture?id=${encodeURIComponent(rain.id)}`, { headers: { Authorization: 'Bearer ' + token } }); check('with a poster', poster.status === 200 && poster.headers.get('content-type') === 'image/jpeg' && (await poster.arrayBuffer()).byteLength > 500, String(poster.status));
+    await ask('tiles', { tiles: [...(await state()).tiles, { kind: 'films', label: 'آرشیو من', target: 'archive', color: 1 }] });
+    await ask('key', { key: 'home' }); await sleep(1500); await tap(/^آرشیو من$/); const stands = await until(async () => { const t = (await screen()).text; return t.includes('سریال خانه') && t; }, 20); await sleep(1500); shot('archive');
+    check('and its own tile, that opens it on the TV', stands && stands.includes(ARCHIVE.name) && stands.includes('فیلم بارانی'), stands || (await screen()).text);
+    await ask('key', { key: 'ok' }); const near = await until(async () => { const t = (await screen()).text; return t.includes('یک فیلم کوتاه') && t; }, 15); await sleep(800); shot('archive-film'); check('OK shows the first film from near', !!near, near || (await screen()).text);
+    await ask('key', { key: 'ok' }); const ran = await until(async () => { const p = await playing(); return p && p.at > 500 && p; }, 20); check('and OK again plays it', ran?.title === 'فیلم بارانی' && ran.id === rain.id, JSON.stringify(ran));
+    await ask('films/play', { id: house.id }); check('a phone puts on a series, and it is its first part', !!await until(async () => (await playing())?.title === 'سریال خانه · فصل ۱ · قسمت ۱', 20), JSON.stringify(await playing()));
+    await until(async () => (await playing())?.at > 500, 15); await ask('player', { do: 'seek', to: 89000 }); await sleep(3500); shot('archive-next'); await ask('key', { key: 'ok' }); check('after it comes the second', !!await until(async () => (await playing())?.title === 'سریال خانه · فصل ۱ · قسمت ۲', 20), JSON.stringify(await playing()));
+    await until(async () => (await playing())?.at > 500, 15); await ask('player', { do: 'seek', to: 70000 }); await sleep(2500); await ask('player', { do: 'stop' }); const later = await houseOf(), [one, two] = later.seasons?.[0]?.parts || [];
+    check('it knows how far each was seen', one?.seen === true && two?.at >= 60000 && !two.seen && later.next === two.id, JSON.stringify(later));
+    await ask('key', { key: 'home' }); await sleep(1000); await tap(/^آرشیو من$/); const offers = await until(async () => { const t = (await screen()).text; return t.includes('ادامه بده') && t; }, 20); await sleep(1200); shot('archive-on'); check('and the TV offers to go on with it', offers && offers.includes('قسمت ۲'), offers || (await screen()).text);
+    await ask('key', { key: 'ok' }); const went = await until(async () => { const p = await playing(); return p && p.at > 60000 && p; }, 20); check('from where it was left', went?.id === two?.id, JSON.stringify(went)); await ask('player', { do: 'stop' });
+    check('taken away it is gone from the box', (await ask('archive', { url: '' })).status === 200 && (await state()).films.archive === null && !(await ask('archive')).set); await ask('tiles', { tiles: (await state()).tiles.filter((t) => t.target !== 'archive') });
+  }
   await ask('key', { key: 'home' });
   const slow = await ask('films/link', { url: `http://10.0.2.2:${SITE}/slow.mkv`, keep: '7d' }, BOX, token, 40);
   check('a slow one is on its way', await until(async () => { const f = await film(slow.id); return f.state === 'coming' && f.got > 0; }, 20), JSON.stringify([slow, await film(slow.id)]));

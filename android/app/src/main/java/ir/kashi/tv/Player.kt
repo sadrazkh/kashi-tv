@@ -28,8 +28,8 @@ import java.util.Locale
 /** The film on the screen. Made and used on the main thread; what a phone asks about it is kept ready in [json]. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class Player(private val ctx: Context) {
-    /** [id]: one of Films. [called]: its title, in each language. [file]: null for one that comes straight from the net. [reached]: told how far it is, and whether it still plays. */
-    class Show(val id: String, private val called: Words, val file: File?, val url: String, val subs: List<File>, val reached: (at: Long, length: Long, on: Boolean) -> Unit) {
+    /** [id]: one of Films. [called]: its title, in each language. [file]: null for one that comes straight from the net. [type]: Catalogue.HLS where its address does not tell. [reached]: told how far it is, and whether it still plays. */
+    class Show(val id: String, private val called: Words, val file: File?, val url: String, val subs: List<File>, val type: String = "", val reached: (at: Long, length: Long, on: Boolean) -> Unit) {
         val title: String get() = called.toString()
     }
 
@@ -56,7 +56,9 @@ class Player(private val ctx: Context) {
         close()
         val p = made(ctx, C.AUDIO_CONTENT_TYPE_MOVIE)
         exo = p
-        val breaks = Breaks()
+        var ran = false
+        // the net goes for a moment now and then, and that is not the end of a film that ran
+        val breaks = Breaks { s.file == null && ran }
         now.value = Now(at = from)
         p.addListener(object : Listener {
             override fun onPlayerError(e: PlaybackException) {
@@ -66,6 +68,7 @@ class Player(private val ctx: Context) {
                 // where it stood, with a decoder of its own again
                 else main.postDelayed({ if (exo === p) p.prepare() }, wait)
             }
+            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_READY) ran = true }
             override fun onTracksChanged(t: Tracks) = tracks(t)
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) = tell()
         })
@@ -73,6 +76,7 @@ class Player(private val ctx: Context) {
             MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f)).setLabel(Names.stem(f.name)).setId("own")
                 .setMimeType(when (Names.ending(f.name)) { "vtt" -> MimeTypes.TEXT_VTT; "ass", "ssa" -> MimeTypes.TEXT_SSA; else -> MimeTypes.APPLICATION_SUBRIP }).build()
         })
+        if (s.type == Catalogue.HLS) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         p.setMediaItem(item.build(), maxOf(0, from))
         // Persian first, and one that lies beside the film was put there to be read
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredTextLanguages("fa", "per", "fas").setSelectUndeterminedTextLanguage(s.subs.isNotEmpty()).build()
@@ -169,14 +173,21 @@ class Player(private val ctx: Context) {
 /**
  * Whether a film that broke off goes on by itself. The box's decoder fails now and then with nothing wrong with the film: Android
  * took it for another app, or it was started anew. Three times within a minute is no chance any more, and what this box does not
- * know at all stays so.
+ * know at all stays so. [net]: it comes from the net and ran before: a line that is away is waited for, for some minutes.
  */
-internal class Breaks {
+internal class Breaks(private val net: () -> Boolean = { false }) {
     private var times = 0
     private var last: Long? = null
+    private var away = 0
+    private var left: Long? = null
 
     /** The ms to wait before it goes on, null: it is over. [code]: a PlaybackException's. */
     fun after(code: Int, now: Long): Long? {
+        if (code in AWAY && net()) {
+            if (left.let { it == null || now - it > 60_000 }) away = 0
+            left = now
+            return if (away++ < 30) 5_000L else null
+        }
         if (code !in AGAIN) return null
         if (last.let { it == null || now - it > 60_000 }) times = 0
         last = now
@@ -185,5 +196,6 @@ internal class Breaks {
 
     private companion object {
         val AGAIN = setOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED)
+        val AWAY = setOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
     }
 }

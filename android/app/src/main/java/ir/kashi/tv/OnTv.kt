@@ -187,7 +187,7 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
             listOfNotNull("toggle".takeIf { !n.broken }, "seek".takeIf { n.length > 0 }, "next".takeIf { next })) { what, ms ->
             when (what) {
                 "toggle" -> { Kashi.onMain { p.toggle() }; null }
-                "next" -> cinema.next().let { if (it == null) tx("بعد از این فیلم دیگری نیست", "There is no film after this one") else cinema.playFile(it) }
+                "next" -> cinema.next().let { if (it == null) tx("بعد از این فیلم دیگری نیست", "There is no film after this one") else it.play() }
                 "prev" -> tx("قبل از این فیلم دیگری نیست", "There is no film before this one")
                 else -> cinema.player(what, ms)
             }

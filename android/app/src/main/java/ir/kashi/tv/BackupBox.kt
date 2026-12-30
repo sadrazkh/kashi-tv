@@ -241,6 +241,7 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
             for (name in files) File(from, name).let { if (it.exists() && !it.renameTo(home(ctx, name).also { to -> to.parentFile?.mkdirs() })) throw IOException() }
             if (BackupWhat.PLAYLIST !in files) home(ctx, BackupWhat.PLAYLIST).delete()
             File(ctx.filesDir, "youtube.json").delete()         // what this box's own channels said last
+            File(ctx.filesDir, "archive.json").delete()         // and its archive: read anew from the address that came back
         }
 
         @Suppress("UNCHECKED_CAST")

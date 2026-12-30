@@ -117,7 +117,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         if (!again || Kashi.used || t > 15 * 60_000) return last.done()
         val ready = when (what.kind) {
             Last.FILE -> File(what.value).isFile                                                // a flash takes its time
-            Daily.FILM -> parts.cinema.films.run { find(what.value)?.let(::file) }?.isFile == true
+            Daily.FILM -> if (Archive.has(what.value)) AndroidBox.hasNetwork(ctx) && parts.cinema.archive.part(what.value) != null else parts.cinema.films.run { find(what.value)?.let(::file) }?.isFile == true
             else -> AndroidBox.hasNetwork(ctx) && (!parts.vpnWanted || parts.box.vpnUp(0) || t > 3 * 60_000)
         }
         val free = Kashi.message.value == null && Kashi.calling.value == null && parts.pairing.code.value == null && !parts.wifi.hotspot.open.value && !Kashi.slides.value &&

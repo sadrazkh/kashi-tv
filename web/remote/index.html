@@ -249,6 +249,11 @@
       <p class="need">تا تمام شدنش این صفحه را باز نگه دار و گوشی را قفل نکن.</p>
       <button id="sendStop" class="small" data-en="Stop">نگه‌دار</button>
     </section>
+    <section id="archiveHere" hidden>
+      <h2>آرشیو من</h2>
+      <div id="archiveNext" class="reel" role="group" aria-label="ادامه‌ی آنچه نیمه‌کاره مانده"></div>
+      <button id="archiveAll"><span class="words"><b>همه‌ی آرشیو</b><small id="archiveAllCount"></small></span></button>
+    </section>
     <section>
       <h2>فیلم تازه</h2>
       <div id="newWays">
@@ -285,6 +290,7 @@
       <h2>فیلم‌های تلویزیون</h2>
       <p id="noFilms" class="hint" hidden>هنوز فیلمی نیست. از گوشی بفرست یا لینکش را بده.</p>
       <ul id="filmList"></ul>
+      <button id="archiveAdd" class="quiet" hidden>آرشیو خودت را وصل کن</button>
     </section>
     <section>
       <h2>فایل‌ها</h2>
@@ -298,6 +304,53 @@
       <button id="toFiles" class="quiet" hidden>مرتب کردن فایل‌ها</button>
       <button id="filmsTile" class="small">«فیلم‌ها» روی صفحه‌ی تلویزیون</button>
     </section>
+  </main>
+
+  <main id="archive" tabindex="-1" class="screen page" hidden>
+    <div id="archiveMain">
+      <div id="archiveHead"><span class="words"><h2 id="archiveName" tabindex="-1"></h2><small id="archiveCount"></small></span><button id="archiveGear" aria-label="تنظیمات آرشیو"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></div>
+      <form id="archiveFind" role="search">
+        <input id="archiveWords" aria-label="جست‌وجو در آرشیو" placeholder="اسم فیلم یا سال" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100">
+        <button id="archiveWipe" type="button" aria-label="پیدا کن"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="look" d="M17 17l5 5M18.500 10.500a8 8 0 1 0-16 0 8 8 0 0 0 16 0"/><path class="wipe" d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </form>
+      <div id="archiveGroups" class="chips" role="group" aria-label="دسته‌های آرشیو" hidden></div>
+      <div id="archiveOn" hidden><b id="archiveOnName">ادامه بده</b><div id="archiveReel" class="reel" role="group" aria-labelledby="archiveOnName"></div></div>
+      <p id="archiveSaid" class="hint" role="status"></p>
+      <button id="archiveAgain" class="small" hidden>دوباره</button>
+      <button id="archiveWide" class="small" hidden>در همه‌ی آرشیو بگرد</button>
+      <ul id="archiveGrid" aria-label="فیلم‌ها و سریال‌های آرشیو"></ul>
+      <button id="archiveMore" class="small" hidden>بقیه‌ی آرشیو</button>
+      <button id="archiveEnd" class="quiet">تنظیمات آرشیو</button>
+    </div>
+    <div id="archiveItem" hidden>
+      <div id="archiveTop"><span id="archiveCover"></span><div class="words"><h2 id="archiveTitle" tabindex="-1"></h2><small id="archiveFacts"></small><small id="archiveFar"></small></div></div>
+      <p id="archiveWhy" class="need" role="status"></p>
+      <button id="archiveRetry" class="small" hidden>دوباره</button>
+      <div id="archiveDo"><button id="archivePlay" class="main"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg><span id="archivePlayWord"></span></button><button id="archiveAnew" class="small" hidden>از اول</button></div>
+      <p id="archiveAbout"></p>
+      <div id="archiveSeasons" class="chips" role="group" aria-label="فصل‌ها" hidden></div>
+      <ul id="archiveParts" aria-label="قسمت‌ها"></ul>
+    </div>
+    <div id="archiveSet" hidden>
+      <h2 id="archiveSetName" tabindex="-1"></h2>
+      <div id="archiveKnown" hidden>
+        <dl id="archiveIs"></dl>
+        <p id="archiveSkipped" class="hint" hidden></p>
+        <p id="archiveBad" class="need" role="status" hidden></p>
+        <div class="does"><button id="archiveLook" class="small">دوباره بخوان</button><button id="archiveChange" class="small">عوض کردن نشانی</button></div>
+        <p id="archiveLookSaid" class="hint" role="status"></p>
+      </div>
+      <p id="archiveHow">فیلم‌ها و سریال‌های آرشیو خودت این‌جا با پوستر می‌آیند و روی تلویزیون پخش می‌شوند. آرشیوت باید یک نشانی داشته باشد که فهرستش را می‌دهد؛ شکل فهرست در راهنمای کاشی، بخش «آرشیو من» است. نشانی پوشه‌ای که لینک فیلم‌ها در آن است هم می‌شود.</p>
+      <form id="archiveForm" novalidate hidden>
+        <label for="archiveUrl">نشانی فهرست آرشیو</label>
+        <input id="archiveUrl" type="url" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://…/archive.json">
+        <p id="archiveUrlSaid" class="hint" role="status"></p>
+        <button id="archiveGo" class="main">وصل کن</button>
+        <p class="hint">نشانی فقط روی باکس می‌ماند. هیچ گوشی‌ای دوباره آن را نمی‌بیند، حتی همین گوشی.</p>
+      </form>
+      <button id="archiveTile" class="small" hidden>«آرشیو من» روی صفحه‌ی تلویزیون</button>
+      <button id="archiveOff" class="quiet" hidden>برداشتن آرشیو از تلویزیون</button>
+    </div>
   </main>
 
   <main id="more" class="screen page" hidden>
@@ -934,6 +987,7 @@
 <script src="voice.js"></script>
 <script src="calls.js"></script>
 <script src="daily.js"></script>
+<script src="archive.js"></script>
 <script src="usage.js"></script>
 </body>
 </html>
