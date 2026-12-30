@@ -447,8 +447,8 @@ internal val LocalLook = compositionLocalOf { looks.getValue(Api.DEFAULT_THEME) 
     val first = remember { FocusRequester() }
     val info = trouble ?: statusLine(parts)
     val compact = id == 6 || id == 9
-    // Keep the same 16:9 art and safe margins in 720p, 1080p and 4K. What is beside it Home has painted already.
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    // Keep the same 16:9 art and safe margins in 720p, 1080p and 4K.
+    BoxWithConstraints(Modifier.fillMaxSize().background(look.base), contentAlignment = Alignment.Center) {
         val scale = minOf(maxWidth.value / 960f, maxHeight.value / 540f)
         val density = LocalDensity.current
         // in here and a frame later: what is inside BoxWithConstraints is made after the effects outside it have run
