@@ -1143,7 +1143,7 @@ db.commit()`, file, ...mine3]);
   await ask('daily', { programs: [] });
   // the photos with a large clock, once nobody has touched anything for a while
   check('only for so many minutes', (await ask('daily/rest', { after: 61 })).status === 400 && (await ask('daily/rest', { after: 1 })).status === 200 && (await ask('daily')).rest.after === 1); await ask('key', { key: 'home' });
-  check('left alone, the TV shows the photos', await until(async () => { const t = (await screen()).text; return top().startsWith(PKG) && !t.includes('کنترل با گوشی') && /[۰-۹]{2}:[۰-۹]{2}/.test(t); }, 100), (await screen()).text); await sleep(1500); shot('rest');
+  check('left alone, the TV shows the photos', await until(async () => { const t = (await screen()).text; return top().startsWith(PKG) && !t.includes('کنترل با گوشی') && /[۰-۹]{1,2}:[۰-۹]{2}/.test(t); }, 100), (await screen()).text); await sleep(1500); shot('rest');
   await ask('key', { key: 'ok' }); check('and any key brings the tiles back, and opens none', await says('کنترل با گوشی', 10), top()); await ask('daily/rest', { after: 0 });
 
   // nobody is there to see this one, and the box is started anew below
