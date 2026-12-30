@@ -199,6 +199,7 @@ class ControlService : Service() {
         var turn = 0
         while (true) {
             runCatching { parts.box.remind() }.onFailure { Log.w(TAG, "remind", it) }
+            runCatching { parts.box.speak() }.onFailure { Log.w(TAG, "speak", it) }
             if (turn++ % 4 == 0) {
                 if (!RemoteKeys.REAL_KEYS && parts.shell.known && !parts.shell.up) parts.shell.connect(setUp = false)
                 runCatching { parts.access.keep() }.onFailure { Log.w(TAG, "access", it) }

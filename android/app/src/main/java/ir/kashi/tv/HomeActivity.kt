@@ -325,7 +325,7 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
     fun seen() {
         val m = Kashi.message.value ?: return
         parts.box.seen(m)
-        if (m.over && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
+        if (m.over && Kashi.message.value == null && !Kashi.slides.value) screen.moveTaskToBack(true)         // back to the film
     }
 
     val theme by parts.theme.collectAsState()
@@ -337,7 +337,7 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
             // under a message it stays where it is, and goes on after it
             if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null) }
             when {
-                m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { MessageScreen(m, ::seen) }
+                m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { if (m.mail != null) key(m) { VoiceScreen(parts, m, m.mail, ::seen) } else MessageScreen(m, ::seen) }
                 f != null -> {}
                 wifi -> WifiScreen(parts)
                 leaving -> LeaveScreen(parts.box)

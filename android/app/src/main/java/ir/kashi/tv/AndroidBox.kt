@@ -21,6 +21,7 @@ import android.os.Process
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.KeyEvent
 import androidx.core.graphics.drawable.toBitmap
 import com.irnetfree.vpn.core.DeepLink
@@ -449,6 +450,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     /** Over whatever is on the TV, this moment. What cannot come there is not left lying, to appear hours later unasked. */
     @Synchronized private fun say(m: Kashi.Message): String? {
         val before = Kashi.message.value
+        val looked = HomeActivity.live != null
         m.over = !stays() || before?.over == true
         Kashi.message.value = m
         if (!goHome(sure = true)) {
@@ -458,6 +460,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         }
         if (before?.reminder != null && before.reminder != m.reminder) waiting = before
         else if (waiting?.reminder == m.reminder) waiting = null
+        // one left there unseen stays for when the TV has nothing else on; taken from somebody's eyes, it is the next again
+        if (looked && before?.mail != null && before.mail.id != m.mail?.id) parts.mail.wait(before.mail.id)
         return null
     }
 
@@ -480,8 +484,52 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         waiting = null
     }
 
+    // ---- voices and videos of the family
+
+    override val voice: Voice get() = parts.mail
+    init { parts.mail.changed = { thread(name = "voice") { runCatching { speak(now = true) }.onFailure { Log.w("Kashi", "speak", it) } } } }
+    private var spoke = 0L
+    /** The last one found no way onto the TV. */
+    @Volatile private var speechless = false
+
+    /** What keeps the next one from the TV at this moment, or nothing. */
+    fun noVoice(): String = if (!power.isInteractive) tx("تلویزیون خاموش است. روشن که شد خودش می‌آید.", "The TV is off. It comes by itself once the TV is on.")
+        else if (speechless) tx("هنوز راهی به روی تلویزیون ندارد. در «بیشتر»، «دسترسی‌ها» را ببین. تا آن وقت، هر بار که تلویزیون به خانه برود می‌آید.", "It has no way onto the TV yet. Look at “More”, “Permissions”. Until then it comes whenever the TV goes Home.")
+        else ""
+
+    /** Called every few seconds, and [now], when something has become of one: the next that waits comes on the TV. One at a time, and after the reminders. */
+    @Synchronized fun speak(now: Boolean = false) {
+        parts.mail.sweep()
+        Kashi.message.value?.let { m -> if (m.mail != null && parts.mail.find(m.mail.id) == null) hide(m) }           // its sender took it back
+        val on = Kashi.message.value
+        val live = HomeActivity.live != null
+        // asked for once more while it is there: from its beginning
+        if (live && on?.mail != null && parts.mail.find(on.mail.id)?.state == VoiceMail.State.WAITING) {
+            if (Kashi.message.compareAndSet(on, Kashi.Message(on.from, "", ring = false, mail = on.mail).also { it.over = on.over })) parts.mail.shown(on.mail.id)
+            return
+        }
+        if (waiting != null || on != null && live) return
+        val next = parts.mail.next(idle = live && on == null && !Kashi.slides.value && parts.cinema.player.show.value == null) ?: return
+        val t = SystemClock.elapsedRealtime()
+        if (!power.isInteractive || !live && !now && t - spoke < 20_000) return
+        spoke = t
+        speechless = say(Kashi.Message(next.from, "", ring = false, mail = next)) != null
+        if (!speechless) parts.mail.shown(next.id)
+    }
+
+    /** It is on the TV no more, and what it came over is there again. */
+    private fun hide(m: Kashi.Message) {
+        if (Kashi.message.compareAndSet(m, null) && m.over) Kashi.onMain { if (Kashi.message.value == null && !Kashi.slides.value) HomeActivity.live?.moveTaskToBack(true) }
+    }
+
     /** «دیدم» was pressed. */
     fun seen(m: Kashi.Message) {
+        if (m.mail != null) {
+            parts.mail.seen(m.mail.id)
+            // the next one follows at once, before the TV goes back to its film
+            val next = if (waiting == null) parts.mail.next(idle = true) else null
+            if (next != null && Kashi.message.compareAndSet(m, Kashi.Message(next.from, "", ring = false, mail = next).also { it.over = m.over })) return parts.mail.shown(next.id)
+        }
         if (m.reminder != null) {
             if (waiting === m) { shown(m, Int.MAX_VALUE); waiting = null }
             parts.reminders.seen(m.reminder, clock().first, parts.clock.ms())

@@ -25,8 +25,8 @@ import kotlin.concurrent.thread
 object Kashi {
     const val PORT = 8765
 
-    /** [from]: the phone; empty with a [reminder], which is the one it is of. [ring]: with a sound, until it is seen. [at]: when it was made, by Kashi's clock. */
-    class Message(val from: String, val text: String, val ring: Boolean, val reminder: String? = null, val at: Long = 0) {
+    /** [from]: the phone; empty with a [reminder], which is the one it is of. [ring]: with a sound, until it is seen. [at]: when it was made, by Kashi's clock. [mail]: what is to be heard or watched instead of a [text]. */
+    class Message(val from: String, val text: String, val ring: Boolean, val reminder: String? = null, val at: Long = 0, val mail: VoiceMail.Mail? = null) {
         /** It came over another app, which is gone back to after it. */
         @Volatile var over = false
     }
@@ -176,6 +176,8 @@ object Kashi {
         private val links = QuickLinks(prefs.getString("links", null), { prefs.edit().putString("links", it).apply() }, clock::ms)
         val photos = Photos(File(ctx.filesDir, "photos"))
         val shell = ShellKeys(ctx.filesDir, ctx.applicationInfo.sourceDir, ctx.packageName)
+        val mail = VoiceMail(File(ctx.filesDir, "voice"), clock::ms, BuildConfig.BUILT_AT, SystemClock::elapsedRealtime, why = ::noVoice)
+        private fun noVoice() = box.noVoice()
         val systemTime = SystemTime(shell)
         val wifi = Wifi(ctx, shell)
         val screen = Screen(ctx, shell)

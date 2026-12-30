@@ -1067,6 +1067,30 @@ db.commit()`, file, ...mine3]);
   }
 
   if (PART !== '1') {
+  // ---- the family's own voices and pictures, as phones record them: they play by themselves, and stay until «دیدم»
+  const voiceOf = async (id) => ((await ask('voice')).messages || []).find((v) => v.id === id) || {};
+  const speak = async (file, kind, seconds) => {
+    const body = fs.readFileSync(path.join(__dirname, file)), v = await ask('voice/new', { kind, size: body.length, seconds }); let at = v.got;
+    while (v.id && at < body.length) { const r = await ask(`voice/piece?id=${v.id}&at=${at}`, body.subarray(at, at + 30000)); if (!(r.got > at)) return JSON.stringify(r); at = r.got; }
+    return v.id || JSON.stringify(v);
+  };
+  const heard = (what) => within(() => new RegExp(`state:started[^\\n]*CONTENT_TYPE_${what}`).test(sh('dumpsys audio')), 15), becomes = (id, what, seconds = 15) => within(async () => (await voiceOf(id)).state === what, seconds), AGAIN = 'دوباره پخش کن';
+  check('a phone is told of the messages', Number.isInteger((await state()).voice)); await cover(app.pkg);
+  const v1 = await speak('voice.webm', 'sound', 6); check('a voice from a phone comes over another app', await becomes(v1, 'there') && await until(() => top().startsWith(PKG), 5), v1 + top() + JSON.stringify(await voiceOf(v1)));
+  check('and is heard by itself', await heard('SPEECH'), quiet(() => sh('dumpsys audio | grep -A12 PlaybackActivityMonitor'))); shot('voice');
+  check('after it one may hear it again', await says(AGAIN, 20)); shot('voice-after'); const s1 = await voiceOf(v1); check('its phone sees that it is there and not seen yet', s1.state === 'there' && s1.shown > 0 && s1.seen === 0, JSON.stringify(s1));
+  await ask('key', { key: 'ok' }); check('OK goes back to that app', await until(() => top().startsWith(app.pkg)), top()); const s2 = await voiceOf(v1); check('and its phone sees when it was seen', s2.state === 'seen' && s2.seen >= s2.shown, JSON.stringify(s2));
+  // an iPhone's voice, and a video behind it
+  const v2 = await speak('voice.mp4', 'sound', 6), v3 = await speak('voice-video.mp4', 'video', 5); check('of two the first comes, and the other waits', await becomes(v2, 'there') && (await voiceOf(v3)).state === 'waiting', JSON.stringify(await ask('voice')));
+  check('it is played to its end', await says(AGAIN, 25), JSON.stringify(await voiceOf(v2))); await ask('key', { key: 'ok' }); check('the video follows at once', await becomes(v3, 'there', 6) && top().startsWith(PKG) && (await voiceOf(v2)).state === 'seen', top() + JSON.stringify(await ask('voice')));
+  const seen3 = await heard('MOVIE'); shot('voice-video'); check('and plays', seen3, quiet(() => sh('dumpsys audio | grep -A12 PlaybackActivityMonitor'))); check('to its end', await says(AGAIN, 20), JSON.stringify(await voiceOf(v3)));
+  await ask('key', { key: 'ok' }); check('after the last one the app is there again', await until(() => top().startsWith(app.pkg)) && (await voiceOf(v3)).state === 'seen', top());
+  await ask('key', { key: 'home' }); const v4 = await speak('voice-video.webm', 'video', 5); check('an Android phone\'s video plays, too', await becomes(v4, 'there') && await says(AGAIN, 25), JSON.stringify(await voiceOf(v4)));
+  check('one that is there may be taken back', (await ask('voice/remove', { id: v4 })).status === 200 && await says('کنترل با گوشی', 10) && !(await voiceOf(v4)).id, JSON.stringify(await ask('voice')));
+  check('what is no message is refused', (await ask('voice/again', { id: v4 })).status === 409 && (await ask('voice', null, BOX, 'x')).status === 401 && (await ask('voice/new', { kind: 'film', size: 5 })).status === 400);
+  // nobody is there to see this one, and the box is started anew below
+  const v6 = await speak('voice.webm', 'sound', 6); check('one is left unseen', await becomes(v6, 'there'));
+
   // ---- a restart that takes the box's own ADB away, and one of the permissions with it
   if (hears) { await sleep(22000); sh(`cmd notification disallow_listener ${PKG}/${PKG}.NowListener`); }       // seen by Kashi as given, and then gone
   await ask('language', { lang: 'en' }); await itsOwnHome();
@@ -1076,6 +1100,8 @@ db.commit()`, file, ...mine3]);
   check('set up and started again, the box answers and its keys work', await until(async () => (await state()).keys, 120) && await until(() => top().startsWith(PKG), 60), top());
   check('and it still speaks what it was told to', await until(async () => (await state()).lang === 'en', 10)); await ask('language', { lang: 'fa' });
   const why = await happened(afar ? 'restart' : 'dark'); check('and it knows who had it restarted', why && why.by === (afar ? 'صدرا' : '') && why.ms > 0 && (await care()).news.filter((x) => ENDED.test(x.what)).length === 1, JSON.stringify((await care()).news));
+  check('the voice nobody had seen is there again', await within(async () => /پیام صوتی از|Voice message from/.test((await screen()).text), 90), (await screen()).text + JSON.stringify(await voiceOf(v6)));
+  check('until it is', await within(async () => { await ask('key', { key: 'ok' }); await sleep(2500); return (await voiceOf(v6)).state === 'seen'; }, 60), JSON.stringify(await voiceOf(v6)));
 
   // ---- its Wi-Fi: set by a phone, gone back to by itself, and the first one of a box that is on nothing
   // Android 9 and 11 are on a Wi-Fi here and on no cable; Android 14 is on a cable that nobody can pull out, so what comes without one is not seen there
