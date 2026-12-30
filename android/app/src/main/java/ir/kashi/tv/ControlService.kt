@@ -93,7 +93,7 @@ class ControlService : Service() {
     private suspend fun serve() {
         val parts = Kashi.of(this)
         while (web == null) {
-            val w = WebServer(Kashi.PORT, parts.api, { parts.usage.sums.home(it) }) { name -> runCatching { assets.open("remote/$name") }.getOrNull() }
+            val w = WebServer(Kashi.PORT, parts.api, { parts.usage.sums.home(it) }, runCatching { packageManager.getPackageInfo(packageName, 0).lastUpdateTime.toString(36) }.getOrDefault("")) { name -> runCatching { assets.open("remote/$name") }.getOrNull() }
             try { w.start(30_000, false); web = w } catch (e: Exception) {
                 Log.w(TAG, "port ${Kashi.PORT}: ${e.message}")
                 delay(5_000)
