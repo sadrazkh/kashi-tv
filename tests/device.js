@@ -111,7 +111,8 @@ http.createServer((q, res) => {
   if (q.url.startsWith('/sub?')) { res.writeHead(200, { 'Subscription-Userinfo': 'upload=1; download=2; total=1000; expire=1900000000' }); return res.end('socks://10.0.2.2:11081#از اشتراک\nsocks://10.0.2.2:11083'); }
   if (q.url === '/my/archive.json?key=hidden-one') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(ARCHIVE)); }
   if (q.url === '/my/photo.jpg') { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(fs.readFileSync(path.join(__dirname, 'photo.jpg'))); }
-  if (q.url.startsWith('/big')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length, Connection: 'close' }); return res.end(BIG); }      // to be counted
+  // to be counted. toybox of Android 9 leaves unread what it still has when the other end hangs up, up to 800 KB: that end waits until all of it was read
+  if (q.url.startsWith('/big')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length, Connection: 'close' }); return res.write(BIG, () => setTimeout(() => res.end(), 2000)); }
   if (!q.url.endsWith('.mkv')) { res.writeHead(404); return res.end(); }
   const from = Number((q.headers.range || '').match(/bytes=(\d+)-/)?.[1] || 0), body = FILM.subarray(from);
   res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Content-Range': `bytes ${from}-${FILM.length - 1}/${FILM.length}`, ETag: '"film"' });
@@ -169,8 +170,6 @@ async function costs(bring) {
   await until(async () => { now = await spent(); return sum(now) - sum(before) > BIG.length / 1048576 * .97; }, 24);
   return Object.fromEntries(Object.entries(now).map(([k, v]) => [k, v.map((n, i) => Math.round((n - (before[k]?.[i] || 0)) * 10) / 10)]).filter(([, v]) => v[0] || v[1]));
 }
-// toybox of Android 9 now and then lets go of the line with its last few KB unread: what is asked of it is that the 24 MB went by
-const wentBy = (n) => Number(n) > BIG.length - 65536;
 const bigBy = (host, port) => shLater(`printf 'GET /big HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 8 ${host} ${port} | wc -c`), about24 = (n) => n > 23.5 && n < 28.5;
 
 /** The width and height a JPEG says it has; null: it is none. */
@@ -983,7 +982,7 @@ db.commit()`, file, ...mine3]);
   {
     const how = (await ask('about')).usage; if (!check('it counts what it uses', how && (await state()).usage?.today > 0, JSON.stringify([how, (await state()).usage]))) note(quiet(() => sh('logcat -d -s Kashi | grep usage')).slice(-600));
     await cover(app.pkg); let got = ''; const its = await costs(async () => { got = await bigBy('10.0.2.2', SITE); }); shot('usage-app');
-    check('what an app in front brings is that app\'s, past the VPN', wentBy(got) && about24(its[app.pkg]?.[0]) && !(its[app.pkg][1] > 0), JSON.stringify([got, app.pkg, top(), its]));
+    check('what an app in front brings is that app\'s, past the VPN', Number(got) > BIG.length && about24(its[app.pkg]?.[0]) && !(its[app.pkg][1] > 0), JSON.stringify([got, app.pkg, top(), its]));
     let id = ''; const film24 = await costs(async () => { id = (await ask('films/link', { url: `http://10.0.2.2:${SITE}/big.mkv`, keep: '2d' }, BOX, token, 40)).id; await until(async () => (await film(id)).state === 'ready', 30); });
     check('a film it brings itself is the films\', whatever is in front', about24(film24.films?.[0]) && !(film24[app.pkg]?.[0] > 3), JSON.stringify([id, film24])); if (id) await ask('films/remove', { id });
     let sent = 0; const home = await costs(async () => { while (sent < 24 << 20) sent += (await Promise.all(Array.from({ length: 6 }, () => fetch(LAN + '/previews.webp').then((r) => r.arrayBuffer())))).reduce((a, b) => a + b.byteLength, 0); });
@@ -1000,7 +999,7 @@ db.commit()`, file, ...mine3]);
     const got = () => shLater(`printf 'GET / HTTP/1.0\\r\\nHost: kashi.test\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`);
     check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from kashi.test'), 15), reached.slice(-5).join());
     let big = ''; await cover(app.pkg); const byIt = await costs(async () => { big = await bigBy('198.51.100.7', 80); });
-    check('and is counted as that, once', wentBy(big) && about24(byIt[app.pkg]?.[1]) && Object.values(byIt).reduce((a, [d, v]) => a + d + v, 0) < 31, JSON.stringify([big, byIt])); note(`24 MB by the VPN: ${JSON.stringify(byIt)}`);
+    check('and is counted as that, once', Number(big) > BIG.length && about24(byIt[app.pkg]?.[1]) && Object.values(byIt).reduce((a, [d, v]) => a + d + v, 0) < 31, JSON.stringify([big, byIt])); note(`24 MB by the VPN: ${JSON.stringify(byIt)}`);
     await ask('key', { key: 'home' }); await until(atHome, 15);
     // Kashi's own traffic stays outside of the tunnel, and the live TV is a part of Kashi: it goes in by the VPN's own door
     const catalog = execFileSync('unzip', ['-p', apk, 'assets/catalog.db'], { maxBuffer: 64e6 }).toString('latin1'), ofLive = () => reached.filter((h) => /[a-z]/i.test(h) && catalog.includes(`://${h}`));
