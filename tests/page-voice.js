@@ -115,6 +115,15 @@ async function recorded() {
     check(`${name}: one plain sentence for each, with what to do`, a && await says(P, 'tapeSaid', video) && await P.js(`!$('tapeGo').disabled && !$('tapeGallery').hidden && !$('tapePhone').hidden && $('tapeSaid').getAttribute('role') === 'alert'`) && !await live(), await text(P, 'tape')); if (name === 'NotAllowedError') await P.shot('voice-no.png', SHOTS);
     await P.js(`say = null`); await P.press('#tapeGo'); check('allowed after all, the next tap records', await step(P, 'on')); await clear(); check('and it is let go of', !await live());
   }
+  await P.close();
+
+  // ---- an iPhone writes mp4, which its own chips do; here Chrome writes it in its place, where it can
+  const I = await chrome.page(390, 844, 2, true, `${A.box}/#k=${token}`, `localStorage.setItem('token', '${token}'); Object.defineProperty(navigator, 'standalone', { value: true }); ${EARS}`); await I.sees('state'); await toPage(I); await A.voice({ put: [] });
+  for (const kind of ['sound', 'video']) {
+    await I.press(kind === 'sound' ? '#voiceSound' : '#voiceVideo'); await step(I, 'ready'); await I.press('#tapeGo'); await step(I, 'on'); await sleep(2400); await I.press('#tapeGo'); await step(I, 'done'); await play(I); const heard = await I.sees(`shown.p.currentTime > .3 && !shown.p.error`), can = await I.js(`MediaRecorder.isTypeSupported('${kind === 'sound' ? 'audio' : 'video'}/mp4')`); await send(I);
+    const m = await until(async () => { const x = (await A.all())[0]; return x?.kind === kind && x.got === x.size && x; }); check(`${kind}: on an iPhone it is mp4, and plays there`, heard && m?.size > 5000 && (can ? m.head.slice(4, 8) === 'ftyp' : m.head.startsWith(WEBM)), `${can} ${m?.size} ${JSON.stringify(m?.head)}`);
+  }
+  await I.close();
 }
 
 /** The browser's own no, not one of this test: from a Chrome that is not told to say yes to everything. */
