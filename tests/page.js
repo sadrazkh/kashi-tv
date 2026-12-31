@@ -736,4 +736,4 @@ const lent = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-lent-'));          // 
   await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}#${lend.key}`, awayKey: '' }); await I.press('#awayForm button'); check('a line that is over is not taken, and no key is asked for', await toast('اشتراک این رله تمام شده') && await I.js(`$('awayKeyRow').hidden && !state.away.url`));
   }
 })().catch((e) => check('the run finished', false, e.stack))
-  .finally(() => done('Page' + (PART ? ` ${PART}` : ''), () => { kids.forEach((k) => k.kill()); chrome?.close(); relay?.closeAllConnections(); relay?.close(); for (const d of [picked, lent]) fs.rmSync(d, { recursive: true, force: true }); }));
+  .finally(() => done('Page' + (PART ? ` ${PART}` : ''), () => { kids.forEach((k) => k.kill()); chrome?.close(); fs.rmSync(picked, { recursive: true, force: true }); relay?.closeAllConnections(); relay?.close(() => fs.rmSync(lent, { recursive: true, force: true })); }));

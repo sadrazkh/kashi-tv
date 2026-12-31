@@ -107,7 +107,7 @@ function createCustomers(dir, { now = Date.now, gone = () => {} } = {}) {
     /** One TV's place is free again. It comes back by itself where it still has the line, as long as there is a place. */
     free(id, box) { const c = byId(id); if (!c?.boxes.includes(box)) return 'bad'; keep(() => drop(c, box)); gone(box); return c; },
     remove(id) { const c = byId(id); if (!c) return 'bad'; const had = [...c.boxes]; keep(() => list.splice(list.indexOf(c), 1)); for (const b of had) delete use.seen[b]; delete use.days[id]; fresh = true; had.forEach(gone); return c; },
-    save, end() { clearInterval(timer); save(); }
+    save, end() { clearInterval(timer); try { save(); } catch (e) { console.error('used.json: ' + e.message); } }
   };
   return it;
 }
