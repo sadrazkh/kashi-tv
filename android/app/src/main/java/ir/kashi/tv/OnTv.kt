@@ -101,7 +101,9 @@ class Kept<T>(private val clock: () -> Long, private val look: () -> T) {
 
     fun get(): T? {
         val l = last; val now = clock()
-        if ((l == null || now - l.first >= FRESH_MS) && busy.compareAndSet(false, true))
+        fun due() = last.let { it == null || now - it.first >= FRESH_MS }
+        // asked once more by the one who may look: another look may have ended in between
+        if (due() && busy.compareAndSet(false, true)) if (!due()) busy.set(false) else
             thread(name = "look") { try { fresh() } catch (e: Exception) { Log.w("Kashi", "look", e) } finally { busy.set(false) } }
         return if (l != null && now - l.first < OLD_MS) l.second else null
     }
