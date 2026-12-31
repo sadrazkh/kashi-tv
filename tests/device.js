@@ -1007,7 +1007,7 @@ db.commit()`, file, ...mine3]);
 
   // ---- how much internet it uses: what passed its own line, given to what was on. The box's own store brings its updates (50 MB and more) when it likes,
   // which is internet too and would be counted here with the rest: it is off while this is measured
-  const store = (on) => quiet(() => sh(`pm ${on ? 'enable' : 'disable-user'} --user 0 com.android.vending`)).trim(); note(`the store is off: ${store(false)}`);
+  const googles = (on) => quiet(() => sh(`pm ${on ? 'enable' : 'disable-user'} --user 0 com.android.vending`)).trim(); note(`the store is off: ${googles(false)}`);
   {
     const how = (await ask('about')).usage; if (!check('it counts what it uses', how && (await state()).usage?.today > 0, JSON.stringify([how, (await state()).usage]))) note(quiet(() => sh('logcat -d -s Kashi | grep usage')).slice(-600));
     await cover(app.pkg); let got = ''; const its = await costs(async () => { got = await bigBy('10.0.2.2', SITE); }); shot('usage-app');
@@ -1028,7 +1028,7 @@ db.commit()`, file, ...mine3]);
     const got = () => shLater(`printf 'GET / HTTP/1.0\\r\\nHost: kashi.test\\r\\n\\r\\n' | toybox nc -w 5 203.0.113.9 80`);
     check("another app's traffic goes through it", await until(async () => (await got()).includes('hello from kashi.test'), 15), reached.slice(-5).join());
     let big = ''; await cover(app.pkg); const byIt = await costs(async () => { big = await bigBy('198.51.100.7', 80); }, true);
-    check('and is counted as that, once', Number(big) > BIG.length && about24(byIt[app.pkg]?.[1]) && Object.values(byIt).reduce((a, [d, v]) => a + d + v, 0) < 31, JSON.stringify([big, byIt])); note(`24 MB by the VPN: ${JSON.stringify(byIt)}`); store(true);
+    check('and is counted as that, once', Number(big) > BIG.length && about24(byIt[app.pkg]?.[1]) && Object.values(byIt).reduce((a, [d, v]) => a + d + v, 0) < 31, JSON.stringify([big, byIt])); note(`24 MB by the VPN: ${JSON.stringify(byIt)}`); googles(true);
     await ask('key', { key: 'home' }); await until(atHome, 15);
     // Kashi's own traffic stays outside of the tunnel, and the live TV is a part of Kashi: it goes in by the VPN's own door
     const catalog = execFileSync('unzip', ['-p', apk, 'assets/catalog.db'], { maxBuffer: 64e6 }).toString('latin1'), ofLive = () => reached.filter((h) => /[a-z]/i.test(h) && catalog.includes(`://${h}`));
