@@ -4,8 +4,8 @@
 window.Seal = class {
   /** What a key, an invitation or a one-tap link's code begins with that was made by a box which takes nothing else by this way: no relay can say otherwise. */
   static MARK = '5ea1';
-  /** What a relay may say for itself of a TV that takes it locked: no such key, too much, not now, and no way to it. */
-  static OWN = [401, 413, 429, 502, 503, 504];
+  /** What a relay may say for itself of a TV that takes it locked: no such key, its time there is over, too much, not now, and no way to it. */
+  static OWN = [401, 402, 413, 429, 502, 503, 504];
   /** secret → { name, key } */
   #keys = new Map();
   /** name → { e, off }: the TV's own count of time, which begins anew each time Kashi starts. */
@@ -56,7 +56,7 @@ window.Seal = class {
       const r = await fetch(relay + 'api/sealed', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await this.#lock(key, head, sent), signal }), b = new Uint8Array(await r.arrayBuffer());
       if (!r.ok || b[0] !== 1) {
         const own = new Response(b, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
-        if (must ? Seal.OWN.includes(r.status) : r.status > 404) return { r: own, sealed: false, must };
+        if (must ? Seal.OWN.includes(r.status) : r.status === 402 || r.status > 404) return { r: own, sealed: false, must };
         if (must) throw new Error('not locked');
         const old = await plain(); if (old.r.ok) this.#plain.set(relay, Date.now() + 600000); return old;
       }

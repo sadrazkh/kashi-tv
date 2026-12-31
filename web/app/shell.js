@@ -192,6 +192,11 @@ way.lost = (lost) => {
 };
 /** The box puts a new version on: it says so by a code, and one that does not yet by its words for it, in either language. */
 const installs = () => state?.installing ?? /^(دارد نصب می‌شود|Installing)/.test(state?.install || '');
+/** A relay that is lent, and its time is over or its owner closed it (relay/customers.js). At home nothing changes. */
+const LENT_OVER = {
+  over: () => tr`اشتراک رله‌ی این تلویزیون تمام شده، پس از راه دور وصل نمی‌شود. از کسی که رله را ازش گرفته‌ای بخواه تمدیدش کند. در خانه مثل قبل کار می‌کند.`,
+  off: () => tr`صاحب رله آن را برای این تلویزیون بسته است، پس از راه دور وصل نمی‌شود. در خانه مثل قبل کار می‌کند.`
+};
 /** What may be in the way, as far as a phone can tell. */
 function whyLost() {
   if (turning) return tr`تلویزیون دارد با پشتیبان از نو بالا می‌آید. یکی دو دقیقه صبر کن.`;
@@ -199,6 +204,7 @@ function whyLost() {
   if (installs()) return tr`تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.`;
   if (!navigator.onLine) return tr`این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.`;
   if (way.away && way.unknown) return tr`رله می‌گوید تلویزیون این گوشی را نمی‌شناسد. اگر کسی آن را از «گوشی‌ها» برداشته، یک دعوت تازه بخواه. در خانه خودش معلوم می‌شود.`;
+  if (way.away && way.over) return LENT_OVER[way.over]();
   if (way.off) return tr`باکس خاموش است یا اینترنت ندارد.` + sinceGone();
   if (way.box?.away) return tr`نه در خانه پیدایش کردم، نه از راه دور. اینترنت این گوشی را نگاه کن.`;
   if (navigator.connection?.type === 'cellular') return tr`این گوشی الان به وای‌فای وصل نیست. به وای‌فای خانه‌ی تلویزیون وصلش کن.`;

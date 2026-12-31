@@ -146,10 +146,11 @@ async function byTheApp() {
   const A = new Tv(PORT + 10, 'ab'.repeat(32)), B = new Tv(PORT + 20, 'cd'.repeat(32)), HOST = `http://care.localhost:${PORT}`, APP = HOST + '/kashi-tv/'; await Promise.all([A.start(APP), B.start(APP)]); kids.push(A.sim, B.sim);
   dir = fs.mkdtempSync(path.join(os.tmpdir(), `kashi-page-${process.pid}-`)); fs.writeFileSync(path.join(dir, 'jsqr-of-none.js'), ''); const out = path.join(dir, 'site'); site(out, path.join(dir, 'jsqr-of-none.js'), '0.15.0');
   fs.writeFileSync(path.join(out, 'line.js'), LINE);
-  const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/manifest+json', png: 'image/png', webp: 'image/webp', ttf: 'font/ttf', txt: 'text/plain' }, heard = []; let since = 3 * HOUR;
+  const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/manifest+json', png: 'image/png', webp: 'image/webp', ttf: 'font/ttf', txt: 'text/plain' }, heard = []; let since = 3 * HOUR, over = '';
   web = http.createServer(async (q, r) => {
     const { pathname } = new URL(q.url, HOST), [, what, print, rest] = /^\/(box|relay)\/(\w+)(\/.*)$/.exec(pathname) || []; heard.push(q.url);
     const body = []; for await (const c of q) body.push(c);
+    if (what === 'relay' && over) { r.writeHead(402, { 'Content-Type': 'application/json' }); return r.end(JSON.stringify({ error: 'x', why: over })); }
     if (what === 'relay' && since !== null) { r.writeHead(503, { 'Content-Type': 'application/json' }); return r.end(JSON.stringify({ error: 'x', since })); }
     if (what) {
       const a = await fetch((print === A.print ? A : B).box + rest + new URL(q.url, HOST).search, { method: q.method, headers: { Authorization: q.headers.authorization || '' }, body: q.method === 'POST' ? Buffer.concat(body) : undefined }).catch(() => null);
@@ -249,7 +250,10 @@ async function byTheApp() {
   const gone = (name) => kept(name, { tvs: [{ ...kept().tvs[0], away: `http://${name}.localhost:${PORT}/relay/x/`, bell: 'something' }] }), shut = `fake.set('shut', ['${A.print}']); fake.set('permission', 'granted');`;
   const L = await phone('gone', { before: shut, tvs: gone('gone') }); check('the lost screen says since when, and that a news comes', await says('lostWhy', 'خبری ازش نیست', L, 15) && await L.js(`$('lostWhy').textContent.includes(clockOf(Date.now() - ${3 * HOUR}).slice(0, 3)) && $('lostWhy').textContent.includes('به این گوشی خبر می‌دهد')`), await text('lostWhy', L)); await L.shot('care-lost.png', SHOTS);
   await L.js(`location.hash = '#care=abababab'`); check('a news of a TV out of reach leads to that screen', await L.sees(`!location.hash && !$('lost').hidden && $('app').hidden`)); since = 5 * MINUTE; check('in the first ten minutes no news is promised', await L.sees(`$('lostWhy').textContent.includes('خبری ازش نیست') && !$('lostWhy').textContent.includes('خبر می‌دهد')`, 12), await text('lostWhy', L));
-  since = 0; check('a relay that does not say it leaves it out', await L.sees(`$('lostWhy').textContent === 'باکس خاموش است یا اینترنت ندارد.'`, 12), await text('lostWhy', L)); since = 2 * DAY + 3 * HOUR; await L.close();
+  since = 0; check('a relay that does not say it leaves it out', await L.sees(`$('lostWhy').textContent === 'باکس خاموش است یا اینترنت ندارد.'`, 12), await text('lostWhy', L));
+  over = 'over'; check('a relay whose time is over says so, and that home goes on', await L.sees(`$('lostWhy').textContent.startsWith('اشتراک رله‌ی این تلویزیون تمام شده') && $('lostWhy').textContent.includes('در خانه مثل قبل')`, 12), await text('lostWhy', L)); await L.shot('care-over.png', SHOTS);
+  over = 'off'; check('or that its owner closed it', await L.sees(`$('lostWhy').textContent.startsWith('صاحب رله آن را')`, 12), await text('lostWhy', L)); over = ''; check('and nothing of that when it is renewed', await L.sees(`$('lostWhy').textContent.startsWith('باکس خاموش است')`, 12), await text('lostWhy', L));
+  since = 2 * DAY + 3 * HOUR; await L.close();
   const G = await phone('gone-en', { before: shut, lang: 'en', w: 320, h: 568, tvs: gone('gone-en') }); check('in English, and days ago', await says('lostWhy', 'Nothing heard from it since', G, 15) && await says('lostWhy', 'this phone is told', G) && !/[\u0600-\u06ff]/.test(await text('lostWhy', G)), await text('lostWhy', G)); check('and it fits a small phone', await G.js(`$('lost').scrollWidth <= innerWidth`)); await G.shot('care-lost-en.png', SHOTS);
   }
 }

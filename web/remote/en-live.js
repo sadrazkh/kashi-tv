@@ -202,6 +202,8 @@
     'تلویزیون دارد با پشتیبان از نو بالا می‌آید. یکی دو دقیقه صبر کن.': 'The TV is starting again from the backup. Wait a minute or two.',
     'تلویزیون دارد نسخه‌ی تازه را نصب می‌کند. یک دقیقه صبر کن.': 'The TV is installing the new version. Wait a minute.',
     'این گوشی به هیچ شبکه‌ای وصل نیست. وای‌فای گوشی را روشن کن.': 'This phone isn’t on any network. Turn on its Wi-Fi.',
+    'اشتراک رله‌ی این تلویزیون تمام شده، پس از راه دور وصل نمی‌شود. از کسی که رله را ازش گرفته‌ای بخواه تمدیدش کند. در خانه مثل قبل کار می‌کند.': 'This TV’s relay subscription has ended, so it can’t be reached from afar. Ask whoever gave you the relay to renew it. At home it works as before.',
+    'صاحب رله آن را برای این تلویزیون بسته است، پس از راه دور وصل نمی‌شود. در خانه مثل قبل کار می‌کند.': 'The relay’s owner has closed it for this TV, so it can’t be reached from afar. At home it works as before.',
     'باکس خاموش است یا اینترنت ندارد.': 'The box is off or has no internet.',
     'باکس دارد از نو روشن می‌شود. یکی دو دقیقه صبر کن.': 'The box is restarting. Wait a minute or two.',
     'از ساعت {} خبری ازش نیست.': 'Nothing heard from it since {}.',

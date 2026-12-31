@@ -74,7 +74,8 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("clock", parts.clock.json())
             .put("wifi", JSONObject().put("wired", parts.wifi.wired()))
             .put("install", installer.said.value?.toString() ?: "").put("installing", installer.said.value === Installer.NOW)
-            .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up).put("version", if (parts.place != null && parts.away.up) parts.away.version else "").put("udp", parts.away.bridge).put("open", parts.away.open))
+            .put("away", JSONObject().put("url", parts.place?.let { parts.away.address(it) } ?: "").put("up", parts.away.up).put("version", if (parts.place != null && parts.away.up) parts.away.version else "").put("udp", parts.away.bridge).put("open", parts.away.open)
+                .put("no", if (parts.place == null) "" else parts.away.no).put("until", if (parts.place == null) 0 else parts.away.until))
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
             .put("start", wish.name.lowercase())                    // what is missing for Kashi to be there after a start
             .put("access", parts.access.missing(wish))

@@ -843,13 +843,22 @@ const FAR = {
   sealed: tr`این گوشی همین حالا از خود رله وصل است، چون راه مستقیم از این‌جا باز نشد. همه چیز قفل‌شده رد می‌شود و رله نمی‌تواند آن را بخواند.`,
   relay: tr`این گوشی همین حالا از خود رله وصل است. برای راه مستقیم و رمزشده، رله و باکس باید نسخه‌ی ۰.۶ یا تازه‌تر باشند و پورت UDP 443 سرور باز.`
 };
+/** Why the relay lets this TV in no more, and in how many words there is room for (Away.kt). */
+const NO_RELAY = {
+  over: [tr`اشتراک رله تمام شده`, tr`اشتراک این رله تمام شده. لازم نیست چیزی را عوض کنی: تمدید که شد، تلویزیون خودش دوباره وصل می‌شود.`],
+  off: [tr`رله بسته است`, tr`صاحب رله آن را برای این تلویزیون بسته است. باز که کرد، تلویزیون خودش دوباره وصل می‌شود.`],
+  many: [tr`رله جا ندارد`, tr`این خط رله روی تلویزیون دیگری است و جای تازه ندارد. از صاحب رله بخواه یکی را جدا کند.`],
+  key: [tr`رله خط تازه می‌خواهد`, tr`رله این خط را دیگر نمی‌شناسد. رله را قطع کن و خط تازه را بگذار.`]
+};
+/** Of a relay that is lent: until when. In its last week it is said outside, too. */
+const relayTill = (w) => (w.up && w.until ? tr`تا ${day(w.until)} اشتراک دارد.` : ''), relaySoon = (w) => w.up && w.until > 0 && w.until - nowThere() < 7 * 86400000;
 function drawAway() {
-  const w = state.away;
-  if (APP && w.up && way.away) way.how().then((how) => { if (FAR[how] && way.away) $('awayText').textContent = FAR[how]; }).catch(() => {});
+  const w = state.away, not = !w.up && NO_RELAY[w.no], till = relayTill(w) && ' ' + relayTill(w);
+  if (APP && w.up && way.away) way.how().then((how) => { if (FAR[how] && way.away) $('awayText').textContent = FAR[how] + till; }).catch(() => {});
   else $('awayText').textContent = !w.url ? $('awayShared').dataset.url ? tr`با یک رله، تلویزیون از هر شهری کنترل می‌شود. همین دکمه کافی است؛ یا اگر رله‌ی خودت را داری، خطش را پایین بگذار.` : tr`با یک رله، تلویزیون از هر شهری کنترل می‌شود. خطی را که نصب رله آخر کار می‌نویسد اینجا بگذار.`
-    : !w.up ? tr`رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.` : way.away ? tr`رله وصل است و این گوشی همین حالا از همان راه وصل است.` : tr`رله وصل است. از شهر دیگر هم کار می‌کند.`;
+    : not ? not[1] : !w.up ? tr`رله جواب نمی‌دهد. تلویزیون خودش دوباره امتحان می‌کند.` : (way.away ? tr`رله وصل است و این گوشی همین حالا از همان راه وصل است.` : tr`رله وصل است. از شهر دیگر هم کار می‌کند.`) + till;
   $('awayVersion').hidden = !('version' in w) || !w.up; $('awayVersion').textContent = tr`نسخه‌ی رله: ${relayIs()}`;
-  $('awayNow').textContent = w.url ? (w.up ? tr`رله وصل است` : tr`رله جواب نمی‌دهد`) : tr`دعوت گوشی دیگر، کنترل از شهر دیگر`;
+  $('awayNow').textContent = w.url ? (not ? not[0] : !w.up ? tr`رله جواب نمی‌دهد` : relaySoon(w) ? tr`رله تا ${day(w.until)}` : tr`رله وصل است`) : tr`دعوت گوشی دیگر، کنترل از شهر دیگر`;
   $('awayForm').hidden = !!w.url; $('awayOff').hidden = !w.url || way.away; $('linkMaker').hidden = !w.url || (w.open && !appAddress());
   $('awayShared').hidden = !!w.url || !$('awayShared').dataset.url; $('awayTry').hidden = !APP || !w.url || !state.owner; if ($('awayTry').hidden) $('awayTrial').replaceChildren();
   $('fromPhone').hidden = way.away && !way.line?.up;     // too large for the relay itself

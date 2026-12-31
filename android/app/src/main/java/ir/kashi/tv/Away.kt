@@ -41,6 +41,12 @@ class Away(private val api: Api, private val secret: String, private val line: (
     /** It is for everybody: only what is locked passes. */
     @Volatile var open = false
         private set
+    /** Why it lets this box in no more: "key", or what its owner says of a customer (relay/customers.js): "over", "off", "many". Empty: it does, or was not reached. */
+    @Volatile var no = ""
+        private set
+    /** Until when this box may use it, in ms; 0: it has no end, or the relay does not say. */
+    @Volatile var until = 0L
+        private set
     /** Which greeting this is. A relay that is greeted anew may have forgotten what was left with it. */
     @Volatile var greeted = 0
         private set
@@ -57,20 +63,24 @@ class Away(private val api: Api, private val secret: String, private val line: (
     /** Null when the relay is one and takes the key. */
     fun check(p: Place): String? = try {
         if (hello(p).optString("box") == idOf(secret)) null else tx("در این نشانی رله‌ی کاشی نیست", "There is no Kashi relay at this address")
-    } catch (e: Refused) { if (p.key.isEmpty()) tx("این رله کلید می‌خواهد", "This relay needs a key") else tx("کلید رله درست نیست", "The relay key is not right") } catch (e: Exception) { tx("به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.", "I couldn’t reach this address. The box needs internet.") }
+    } catch (e: Refused) { if (e.why != "key") refusal(e.why) else if (p.key.isEmpty()) tx("این رله کلید می‌خواهد", "This relay needs a key") else tx("کلید رله درست نیست", "The relay key is not right") } catch (e: Exception) { tx("به این نشانی نرسیدم. باکس باید اینترنت داشته باشد.", "I couldn’t reach this address. The box needs internet.") }
 
     /** Another relay is meant from now on, or none: the wait at this one is given up (it throws), and does not go on for its 25 seconds. */
-    fun leave() { left.incrementAndGet(); up = false; waits?.disconnect() }
+    fun leave() { left.incrementAndGet(); up = false; no = ""; until = 0; waits?.disconnect() }
 
     /** One wait for requests; throws when the relay is not reached. */
     fun wait(p: Place) {
         val turn = left.get()
         try {
             // a wait says nothing for 25 seconds
-            if (!up || met != p) hello(p).let { raw = it.optBoolean("raw"); version = it.optString("version").take(60); watches = it.optBoolean("watch"); bridge = it.optBoolean("udp", true); open = it.optBoolean("open"); greeted++; met = p; up = true }
-            val asks = post(p, "poll", NOTHING, 45_000) { waits = it; if (left.get() != turn) throw IOException("another one is meant") }.getJSONArray("asks")
+            if (!up || met != p) hello(p).let { raw = it.optBoolean("raw"); version = it.optString("version").take(60); watches = it.optBoolean("watch"); bridge = it.optBoolean("udp", true); open = it.optBoolean("open"); greeted++; met = p; no = ""; until = it.optLong("until"); up = true }
+            val asks = post(p, "poll", NOTHING, 45_000) { waits = it; if (left.get() != turn) throw IOException("another one is meant") }.let { until = it.optLong("until"); it.getJSONArray("asks") }
             for (i in 0 until asks.length()) asks.getJSONObject(i).let { a -> hands.execute { runCatching { answer(p, a) } } }
-        } catch (e: Exception) { up = false; throw e } finally { waits = null }
+        } catch (e: Exception) {
+            up = false
+            if (left.get() == turn) { no = (e as? Refused)?.why ?: ""; if (e is Refused && e.until > 0) until = e.until }
+            throw e
+        } finally { waits = null }
     }
 
     private fun hello(p: Place) = post(p, "hello", NOTHING, 10_000)
@@ -106,7 +116,7 @@ class Away(private val api: Api, private val secret: String, private val line: (
         return if (at == null) Api.error(409, tx("این راه آماده نیست", "This way is not ready")) else Api.json(JSONObject().put("at", JSONArray(at)))
     }
 
-    private class Refused : IOException()
+    private class Refused(val why: String, val until: Long = 0) : IOException(why)
 
     private fun post(p: Place, what: String, body: ByteArray, timeout: Int, about: Map<String, String> = JSON, open: (HttpURLConnection) -> Unit = {}): JSONObject {
         val c = URL("${p.url}/box/$what").openConnection() as HttpURLConnection
@@ -116,7 +126,9 @@ class Away(private val api: Api, private val secret: String, private val line: (
         for ((k, v) in about) c.setRequestProperty(k, v)
         c.setFixedLengthStreamingMode(body.size)
         c.outputStream.use { it.write(body) }
-        if (c.responseCode == 401) throw Refused()
+        if (c.responseCode == 401) throw Refused("key")
+        // a place before the relay may say 403 too: only the relay's own words are taken for them
+        if (c.responseCode == 403) runCatching { JSONObject(String(c.errorStream.use { it.readBytes() }, Charsets.UTF_8)) }.getOrNull()?.let { if (it.optString("error") in REFUSALS) throw Refused(it.getString("error"), it.optLong("until")) }
         if (c.responseCode != 200) throw IOException("${c.responseCode}")
         return JSONObject(String(c.inputStream.use { it.readBytes() }, Charsets.UTF_8))
     }
@@ -125,7 +137,15 @@ class Away(private val api: Api, private val secret: String, private val line: (
         private val LINE = Regex("kashi[0-9a-z]{27}")
         private val SEEN = Regex("(\\d{1,3}\\.){3}\\d{1,3}:\\d{1,5}")
         private val NOTHING = "{}".toByteArray()
+        private val REFUSALS = setOf("over", "off", "many")
         private val JSON = mapOf("Content-Type" to "application/json")
+
+        /** For who has just put the relay's line in. */
+        private fun refusal(why: String) = when (why) {
+            "over" -> tx("اشتراک این رله تمام شده. اول تمدیدش کن", "This relay subscription has ended. Renew it first")
+            "off" -> tx("صاحب رله این خط را بسته است", "The relay’s owner has closed this line")
+            else -> tx("این خط روی تلویزیون دیگری است و جای تازه ندارد", "This line is on another TV and has no room for one more")
+        }
 
         fun address(url: String, secret: String) = "$url/b/${idOf(secret)}/"
         fun idOf(secret: String) = MessageDigest.getInstance("SHA-256").digest(secret.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)

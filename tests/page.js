@@ -16,11 +16,12 @@ const get = (p, t) => fetch(BOX + p, { headers: { Authorization: 'Bearer ' + t }
 const tv = () => fetch(BOX + '/sim/tv').then((r) => r.json());
 
 const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')); let relay, chrome;
+const lent = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-lent-'));          // the relay's list of those it is lent to
 (async () => {
   kids.push(spawn(process.execPath, [path.join(root, 'sim/server.js')], { env: { ...process.env, PORT, HERE, SITE }, stdio: 'inherit' }));
   chrome = await browser(DEBUG, images);
   const { page, profile } = chrome;
-  relay = createRelay({ key: KEY, version: '0.8.1', web: path.join(root, 'web', 'remote') }).listen(RELAY);
+  relay = createRelay({ key: KEY, version: '0.8.1', data: lent, lasting: true, hold: 2000, web: path.join(root, 'web', 'remote') }).listen(RELAY);
   await until(tv);
 
   // ---- pairing
@@ -723,6 +724,16 @@ const kids = [], picked = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-picked-')
   await T.js(`send({ focus: 4 })`); const six = await until(async () => (await tv()).code);
   check('the TV\'s six figures do not pair from outside', (await fetch(at2 + 'api/pair', { method: 'POST', body: JSON.stringify({ code: six, name: 'x' }) })).status === 403); await post('/api/key', { key: 'back' }, token);
   await I.press('#awayOff'); check('the relay is left', await I.sees(`!state.away.url && !document.getElementById('awayForm').hidden`));
+
+  // ---- a relay that is lent, with an end
+  const lend = relay.customers.add({ name: 'x', until: Date.now() + 40 * 86400000 }), say = () => I.js(`$('awayText').textContent + ' | ' + $('awayNow').textContent`);
+  await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}#${lend.key}`, awayKey: '' }); await I.press('#awayForm button');
+  check('a line of one it is lent to is taken, and until when is said', await I.sees(`state.away.up && $('awayText').textContent.includes('اشتراک دارد') && $('awayNow').textContent === 'رله وصل است'`, 12), await say());
+  relay.customers.change(lend.id, { until: Date.now() + 3 * 86400000 }); check('in its last week it is said outside too', await I.sees(`$('awayNow').textContent.startsWith('رله تا ')`, 12), await say());
+  relay.customers.change(lend.id, { until: Date.now() - 1000 }); check('when it is over it says so, and that nothing is to be changed', await I.sees(`$('awayNow').textContent === 'اشتراک رله تمام شده' && $('awayText').textContent.includes('لازم نیست چیزی را عوض کنی')`, 12), await say()); await I.shot('phone-relay-over.png');
+  relay.customers.change(lend.id, { until: Date.now() + 40 * 86400000 }); check('and renewed it goes on by itself', await I.sees(`state.away.up && $('awayText').textContent.includes('اشتراک دارد')`, 12), await say());
+  relay.customers.change(lend.id, { until: 1 }); await I.sees(`!state.away.up`, 12); await I.press('#awayOff'); await I.sees(`!state.away.url`);
+  await I.fill({ awayUrl: `http://127.0.0.1:${RELAY}#${lend.key}`, awayKey: '' }); await I.press('#awayForm button'); check('a line that is over is not taken, and no key is asked for', await toast('اشتراک این رله تمام شده') && await I.js(`$('awayKeyRow').hidden && !state.away.url`));
   }
 })().catch((e) => check('the run finished', false, e.stack))
-  .finally(() => done('Page' + (PART ? ` ${PART}` : ''), () => { kids.forEach((k) => k.kill()); chrome?.close(); relay?.closeAllConnections(); relay?.close(); fs.rmSync(picked, { recursive: true, force: true }); }));
+  .finally(() => done('Page' + (PART ? ` ${PART}` : ''), () => { kids.forEach((k) => k.kill()); chrome?.close(); relay?.closeAllConnections(); relay?.close(); for (const d of [picked, lent]) fs.rmSync(d, { recursive: true, force: true }); }));

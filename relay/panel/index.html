@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f2a2b">
+<title>مشتری‌های رله</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<main id="door" hidden>
+  <h1>مشتری‌های رله</h1>
+  <p id="doorText"></p>
+  <form id="doorForm" novalidate>
+    <label id="lineRow" hidden>خط رله<input id="line" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://…#…"></label>
+    <label>رمز پنل<input id="password" type="password" dir="ltr" autocomplete="current-password"></label>
+    <button class="main" id="doorGo">ورود</button>
+    <p class="wrong" id="doorWrong" role="alert"></p>
+  </form>
+  <p class="hint" id="forgot" hidden>رمز را فراموش کردی؟ فایل <code dir="ltr">password.json</code> را از پوشه‌ی داده‌ی رله پاک کن و همین صفحه را از نو باز کن. مشتری‌ها می‌مانند.</p>
+</main>
+
+<main id="room" hidden>
+  <header>
+    <h1>مشتری‌های رله</h1>
+    <button class="main" id="add">مشتری تازه</button>
+  </header>
+  <p id="sum" role="status"></p>
+  <div class="tools">
+    <input id="find" type="search" placeholder="اسم مشتری" aria-label="جست‌وجوی اسم">
+    <fieldset id="which"><legend class="unseen">کدام‌ها</legend>
+      <label><input type="radio" name="which" value="all" checked><span>همه</span></label>
+      <label><input type="radio" name="which" value="soon"><span>رو به پایان</span></label>
+      <label><input type="radio" name="which" value="over"><span>تمام‌شده</span></label>
+    </fieldset>
+  </div>
+  <ul id="list"></ul>
+  <p id="none" class="hint" hidden></p>
+  <footer>
+    <button class="quiet" id="newPassword">عوض کردن رمز</button>
+    <button class="quiet" id="out">خروج</button>
+    <span class="hint" id="version"></span>
+  </footer>
+</main>
+
+<dialog id="edit" aria-labelledby="editName">
+  <form id="editForm" novalidate>
+    <h2 id="editName"></h2>
+    <label>اسم<input id="name" maxlength="60" autocomplete="off"></label>
+    <fieldset class="days"><legend id="daysName"></legend>
+      <label id="stay"><input type="radio" name="days" value="stay"><span>همان</span></label>
+      <label><input type="radio" name="days" value="30"><span>۳۰ روز</span></label>
+      <label><input type="radio" name="days" value="90"><span>۹۰ روز</span></label>
+      <label><input type="radio" name="days" value="180"><span>۱۸۰ روز</span></label>
+      <label><input type="radio" name="days" value="365"><span>یک سال</span></label>
+      <label><input type="radio" name="days" value="own"><span>روز دیگر</span></label>
+      <label><input type="radio" name="days" value="never"><span>بی‌پایان</span></label>
+    </fieldset>
+    <label id="ownRow" hidden>چند روز؟<input id="own" type="number" inputmode="numeric" min="1" max="3650" dir="ltr"></label>
+    <p class="hint" id="till" role="status"></p>
+    <div class="two">
+      <label>چند تلویزیون<input id="tvs" type="number" inputmode="numeric" min="1" max="50" dir="ltr"></label>
+      <label>گیگابایت در روز<input id="gb" type="number" inputmode="decimal" min="0.1" max="10000" step="any" dir="ltr"></label>
+    </div>
+    <p class="wrong" id="editWrong" role="alert"></p>
+    <div class="ends"><button class="main" id="save">ذخیره</button><button type="button" class="small" id="cancel">برگرد</button></div>
+  </form>
+</dialog>
+
+<dialog id="secret" aria-labelledby="secretName">
+  <form id="secretForm" novalidate>
+    <h2 id="secretName">رمز تازه‌ی پنل</h2>
+    <label>رمز الان<input id="old" type="password" dir="ltr" autocomplete="current-password"></label>
+    <label>رمز تازه، دست‌کم ۸ حرف<input id="fresh" type="password" dir="ltr" autocomplete="new-password"></label>
+    <p class="wrong" id="secretWrong" role="alert"></p>
+    <div class="ends"><button class="main">عوض کن</button><button type="button" class="small" id="secretCancel">برگرد</button></div>
+  </form>
+</dialog>
+<p id="toast" role="status" hidden></p>
+<script src="panel.js"></script>
+</body>
+</html>

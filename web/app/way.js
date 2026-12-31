@@ -165,7 +165,7 @@ window.way = new class {
   /* ---------- the way to the open one ---------- */
   #leave() { this.#here.abort(); this.#here = new AbortController(); this.again(); this.line = null; }
   /** Looks for it from the start, at home first. */
-  again() { this.line?.close(); this.away = this.off = this.unknown = false; this.#anew(); }
+  again() { this.line?.close(); this.away = this.off = this.unknown = false; this.over = ''; this.#anew(); }
   /** What is being tried belongs to another network, or another TV. */
   #anew() { this.#opening = this.#reaching = null; this.#tryAt = this.#reachAt = 0; this.#taken = false; }
   /** 'home'; from afar 'straight', 'bridge' or 'sealed' (all locked between phone and TV), and 'relay' where the TV is from before that. */
@@ -260,8 +260,10 @@ window.way = new class {
     this.away = true;
     for (const s of ends) s?.addEventListener('abort', stop);
     try {
-      if (tells) this.off = this.unknown = false;
+      if (tells) { this.off = this.unknown = false; this.over = ''; }
       const { r, sealed, must } = await this.#seal.fetch(relay, path, { ...opts, signal: ctl.signal }, this.box?.seals), body = await r.blob(); this.sealed = sealed;
+      // the relay does not carry for this TV any more, or not for now: 'over', or 'off' where its owner closed it
+      if (tells && !sealed && r.status === 402) { this.over = await body.text().then((t) => (JSON.parse(t).why === 'off' ? 'off' : 'over')).catch(() => 'over'); throw new Error('the relay does not carry for this TV'); }
       // the relay's own word, not the box's: there is no way to the TV
       if (tells && !sealed && r.status >= 502) {
         const { since } = await body.text().then((t) => JSON.parse(t) || {}).catch(() => ({}));
@@ -272,7 +274,7 @@ window.way = new class {
       if (!sealed && r.status === 401 && path.split('?')[0] === 'pair') return new Response(JSON.stringify({ error: tr`این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.` }), { status: 403, headers: { 'Content-Type': 'application/json' } });
       if (must && r.status === 401) { this.unknown = true; throw new Error('not known there, says the relay'); }
       // what it says beside is not the TV's word either, so it is not shown as such
-      if (must && !sealed) return new Response(JSON.stringify({ error: r.status === 413 ? tr`این برای راه رله زیاد است. در خانه یا با اینترنت دیگری بفرست.` : r.status === 429 ? (await body.text().then(JSON.parse).catch(() => ({}))).share ? tr`سهم امروز این تلویزیون از رله تمام شد. دکمه‌ها کار می‌کنند؛ عکس و فیلم فردا دوباره می‌رود.` : tr`رله می‌گوید کمی صبر کن.` : tr`تلویزیون جواب نمی‌دهد` }), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+      if (must && !sealed) return new Response(JSON.stringify({ error: r.status === 413 ? tr`این برای راه رله زیاد است. در خانه یا با اینترنت دیگری بفرست.` : r.status === 402 ? tr`اشتراک رله‌ی این تلویزیون تمام شده.` : r.status === 429 ? (await body.text().then(JSON.parse).catch(() => ({}))).share ? tr`سهم امروز این تلویزیون از رله تمام شد. دکمه‌ها کار می‌کنند؛ عکس و فیلم فردا دوباره می‌رود.` : tr`رله می‌گوید کمی صبر کن.` : tr`تلویزیون جواب نمی‌دهد` }), { status: r.status, headers: { 'Content-Type': 'application/json' } });
       return new Response(body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || '' } });
     } finally { for (const s of ends) s?.removeEventListener('abort', stop); }
   }

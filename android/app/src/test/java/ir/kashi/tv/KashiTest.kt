@@ -922,9 +922,13 @@ class AwayTest {
         /** A wait there ends when this does. */
         @Volatile var hold: CountDownLatch? = null
         val waited = CountDownLatch(1)
+        /** What it says to a box it does not let in, and until when the time of one is that it does. */
+        @Volatile var no: String? = null
+        @Volatile var until = 0L
         override fun serve(s: IHTTPSession): Response {
             val body = ByteArray(s.headers["content-length"]!!.toInt()).also { java.io.DataInputStream(s.inputStream).readFully(it) }
             if (s.headers["authorization"] != "Bearer key" && s.headers["x-box"] != "e".repeat(64)) return newFixedLengthResponse(Response.Status.UNAUTHORIZED, "text/plain", "")
+            no?.let { return newFixedLengthResponse(Response.Status.FORBIDDEN, "application/json", it) }
             val out = when (s.uri) {
                 "/box/hello" -> if (s.headers["x-box"] == "e".repeat(64)) JSONObject().put("box", Away.idOf("e".repeat(64))).put("udp", false).put("open", true) else JSONObject().put("box", Away.idOf(s.headers["x-box"]!!)).apply { if (raw) put("raw", true).put("version", "0.8.0"); if (watched != null) put("watch", true) }
                 "/box/poll" -> { waited.countDown(); hold?.await(20, TimeUnit.SECONDS); JSONObject().put("asks", JSONArray(listOfNotNull(asks.poll()))) }
@@ -939,8 +943,30 @@ class AwayTest {
                     JSONObject()
                 }
             }
+            if (until > 0 && (s.uri == "/box/hello" || s.uri == "/box/poll")) out.put("until", until)
             return newFixedLengthResponse(Response.Status.OK, "application/json", out.toString())
         }
+    }
+
+    @Test fun aRelayThatIsLentEndsAndGoesOn() {
+        val relay = Relay().apply { start(5_000, true); until = 1_900_000_000_000 }
+        try {
+            val away = Away(Api(ApiTest().box, Pairing(null, {}), Reminders(null) {}, QuickLinks(null, {})), "s".repeat(64)); val place = Away.Place("http://127.0.0.1:${relay.listeningPort}", "key")
+            fun refused() { assertTrue(runCatching { away.wait(place) }.isFailure); assertFalse(away.up) }
+            away.wait(place); assertTrue(away.up); assertEquals(1_900_000_000_000, away.until); assertEquals("", away.no)
+            // renewed while it is here: each wait says so
+            relay.until = 1_950_000_000_000; away.wait(place); assertEquals(1_950_000_000_000, away.until)
+            relay.no = "{\"error\":\"over\",\"until\":1700000000000}"; refused(); assertEquals("over", away.no); assertEquals(1_700_000_000_000, away.until)
+            for ((why, word) in listOf("over" to "تمام شده", "off" to "بسته", "many" to "جای تازه")) {
+                relay.no = "{\"error\":\"$why\"}"; refused(); assertEquals(why, away.no)
+                // who puts the line in hears it too; and no key is asked for (app.js)
+                away.check(place)!!.let { assertTrue(it, it.contains(word)); assertFalse(it, it.contains("کلید")) }
+            }
+            // of a place before the relay, or a relay that says what is not known here
+            for (other in listOf("{\"error\":\"x\"}", "<html>", "[]", "")) { relay.no = other; refused(); assertEquals(other, "", away.no); assertTrue(away.check(place)!!.contains("نرسیدم")) }
+            relay.no = "{\"error\":\"over\"}"; refused(); relay.no = null; relay.until = 0; away.wait(place); assertTrue(away.up); assertEquals("", away.no); assertEquals("one without an end", 0, away.until)
+            assertTrue(runCatching { away.wait(place.copy(key = "other")) }.isFailure); assertEquals("key", away.no); away.leave(); assertEquals("", away.no)
+        } finally { relay.stop() }
     }
 
     @Test fun answersThePhonesOfAnotherCity() {

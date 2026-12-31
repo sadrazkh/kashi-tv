@@ -1,0 +1,59 @@
+/* The relay's panel. Its colours and letters are the phone page's (web/remote/style.css). */
+@font-face { font-family: Vazir; font-weight: 500; src: url(vazirmatn_500.ttf); }
+@font-face { font-family: Vazir; font-weight: 800; src: url(vazirmatn_800.ttf); }
+:root { --night: #0f2a2b; --well: #0a1f20; --line: #2c5254; --cream: #fff4df; --soft: #b9cdc6; --ink: #15201f; --gold: #f0b23e; --red: #ff9c8f; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--night); color: var(--cream); font: 500 17px/1.7 Vazir, Tahoma, sans-serif; color-scheme: dark; }
+body { margin: 0; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+h1 { font-size: 1.6rem; font-weight: 800; line-height: 1.4; }
+h2 { font-size: 1.25rem; font-weight: 800; }
+h3 { font-size: 1.1rem; font-weight: 800; overflow-wrap: anywhere; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; border-radius: 12px; cursor: pointer; }
+button:active { filter: brightness(1.2); } button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--cream); outline-offset: 2px; }
+input:not([type=radio]) { display: block; width: 100%; min-height: 50px; margin-top: 4px; padding: 0 14px; border: 2px solid var(--line); border-radius: 12px; background: var(--well); color: var(--cream); }
+input::placeholder { color: #8fa8a1; }
+label { color: var(--soft); font-size: .95rem; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; } legend { padding: 0; color: var(--soft); font-size: .95rem; }
+code { font: .9em ui-monospace, Consolas, monospace; }
+.main { min-height: 50px; padding: 0 22px; background: var(--gold); color: var(--ink); font-weight: 800; }
+.small { min-height: 44px; padding: 0 16px; background: var(--line); font-weight: 800; font-size: .95rem; }
+.quiet { min-height: 44px; padding: 0 4px; background: none; color: var(--soft); text-decoration: underline; text-underline-offset: 6px; font-size: .9rem; }
+.hint { color: var(--soft); font-size: .92rem; } .wrong { color: var(--red); font-weight: 800; } .wrong:empty { display: none; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#door { max-width: 440px; margin: auto; padding: 12vh 20px 40px; display: grid; gap: 20px; }
+form { display: grid; gap: 16px; }
+#room { max-width: 1080px; margin: auto; padding: 24px 20px 40px; display: grid; gap: 18px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+#sum { color: var(--soft); }
+.tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; } .tools > input:not([type=radio]) { margin: 0; }
+/* one of a few, in a row of its own */
+#which, .days { display: flex; flex-wrap: wrap; gap: 8px; } .days legend { margin-bottom: 6px; }
+#which label, .days label { position: relative; }
+#which input, .days input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#which span, .days span { display: grid; place-items: center; min-height: 44px; padding: 0 14px; border-radius: 12px; background: var(--well); color: var(--cream); }
+#which :checked + span, .days :checked + span { background: var(--cream); color: var(--ink); font-weight: 800; }
+#which :focus-visible + span, .days :focus-visible + span { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+#list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 14px; align-items: start; }
+#list > li { display: grid; gap: 12px; padding: 18px; border-radius: 14px; background: var(--well); }
+.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.when { flex: none; font-weight: 800; } .soon { color: var(--gold); } .over { color: var(--red); }
+meter { display: block; width: 100%; height: 8px; margin-top: 6px; }
+meter::-webkit-meter-bar { height: 8px; border: 0; border-radius: 4px; background: var(--line); } meter::-webkit-meter-optimum-value { border-radius: 4px; background: var(--gold); } meter::-moz-meter-bar { background: var(--gold); }
+meter { border: 0; border-radius: 4px; background: var(--line); }
+.does { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .does .main { min-height: 44px; padding: 0 10px; font-size: .95rem; }
+details { border-top: 1px solid var(--line); } summary { min-height: 44px; padding-top: 10px; color: var(--soft); font-size: .92rem; cursor: pointer; }
+.more { display: grid; gap: 10px; } .more ul { display: grid; gap: 6px; list-style: none; } .more li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.more .does .small:last-child { background: none; color: var(--red); }
+footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; } footer .hint { margin-inline-start: auto; }
+
+dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 22px; border: 0; border-radius: 16px; background: var(--night); color: var(--cream); }
+dialog::backdrop { background: rgb(4 14 15 / .75); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; } .ends { display: flex; gap: 10px; } .ends .main { flex: 1; } .ends .small { min-height: 50px; }
+#toast { position: fixed; inset-inline: 0; bottom: 24px; z-index: 2; width: fit-content; max-width: calc(100vw - 32px); margin: auto; padding: 12px 20px; border-radius: 12px; background: var(--cream); color: var(--ink); font-weight: 800; }
+@media (max-width: 620px) { .tools { grid-template-columns: 1fr; } #which label { flex: 1; } header .main { flex: 1 1 100%; } }
