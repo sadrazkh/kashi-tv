@@ -246,7 +246,7 @@ jobs:
       - name: Pack the relay
         run: |
           mkdir -p pack/kashi-relay out
-          cp relay/server.js relay/docker-compose.yml relay/Caddyfile relay/start.sh pack/kashi-relay/
+          cp relay/server.js relay/docker-compose.yml relay/Caddyfile relay/start.sh relay/Dockerfile pack/kashi-relay/
           cp -r web/remote pack/kashi-relay/web
           node tools/version.js | tee pack/kashi-relay/version
           (cd pack && zip -qr ../out/kashi-relay.zip kashi-relay)
@@ -255,6 +255,9 @@ jobs:
           bash -n start.sh && DOMAIN=tv.example.com RELAY_KEY=x docker compose config -q
           RELAY_KEY=a-key-for-this-test PORT=8099 node server.js & sleep 2
           curl -fsS "http://127.0.0.1:8099/b/$(printf '0%.0s' {1..32})/" | grep -q pairForm
+          # and as a host that builds its Dockerfile does it
+          docker build -q -t kashi-relay . && docker run -d --name kr -e RELAY_KEY=a-key-for-this-test -p 8098:8080 kashi-relay
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors "http://127.0.0.1:8098/b/$(printf '0%.0s' {1..32})/" | grep -q pairForm; docker rm -f kr
       - uses: actions/upload-artifact@v4
         with: { name: kashi-relay, path: out, if-no-files-found: error }
 
