@@ -78,7 +78,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
             .put("home", isHome() || RemoteKeys.live != null)       // the key service leads there from any other launcher
             .put("start", wish.name.lowercase())                    // what is missing for Kashi to be there after a start
             .put("access", parts.access.missing(wish))
-            .put("now", onNow ?: JSONObject.NULL).put("front", onTv.front(quiet = onNow == null) ?: "")
+            .put("now", onNow ?: JSONObject.NULL).put("front", onTv.front(quiet = onNow == null || onNow.optString("state") == Heard.PAUSED) ?: "")
             .put("network", hasNetwork(ctx)).put("usage", parts.usage.told()?.let { JSONObject().put("today", it.sofar) } ?: JSONObject.NULL)
             .put("volume", JSONObject().put("level", audio.getStreamVolume(stream)).put("max", audio.getStreamMaxVolume(stream))
                 .put("muted", audio.isStreamMute(stream)).put("fixed", audio.isVolumeFixed))

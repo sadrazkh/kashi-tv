@@ -120,10 +120,13 @@ $('carePower').onclick = async () => {
   if (await tell('power', { on }, on ? tr`تلویزیون بیدار شد` : tr`تلویزیون خوابید`, 20)) { state.awake = on; drawCare(); }
   $('carePower').disabled = false;
 };
-/** The same at hand: over the bar of the pages one is on when an app hangs. Only for one that has a name here: the TV's own screens have none. */
+/**
+ * The same at hand: over the bar of the pages one is on when an app hangs. Only for one that has a name here: the TV's own screens have none.
+ * And only for what is in front: one that was held and left is still told of for half an hour, behind the home screen or behind another.
+ */
 const SHUTS = ['home', 'keys', 'youtube'];
 function drawOpenNow() {
-  const app = state?.care?.restart && SHUTS.includes(tab) && $('hand').hidden ? stuckApp() : null, known = !!app && apps.some((a) => a.pkg === app.pkg);
+  const app = state?.care?.restart && SHUTS.includes(tab) && $('hand').hidden && (state.front || state.now?.state !== 'paused') ? stuckApp() : null, known = !!app && apps.some((a) => a.pkg === app.pkg);
   $('openNow').hidden = !known; if (known) { sayIn($('openNowName'), tr`${quoted(app.name)} باز است`); $('openNowShut').setAttribute('aria-label', tr`${quoted(app.name)} را ببند`); }
 }
 $('careClose').onclick = $('openNowShut').onclick = async () => {

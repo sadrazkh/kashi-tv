@@ -125,9 +125,14 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
     // these two wait for another app's process, and every phone asks every few seconds
     private val liveIn = Tongue.ALL.associateWith { language -> Kept(SystemClock::elapsedRealtime) { Tongue.speaking(language) { live.now() } } }
     private val liveNow get() = liveIn.getValue(Tongue.now ?: Tongue.tv.value)
-    /** While an app hangs or is on its way, what is seen is nothing, or the empty screen that Android draws for it: then Android itself is asked. */
+    /**
+     * While an app hangs or is on its way, what is seen is nothing, the empty screen that Android draws for it, or still Kashi, which it
+     * was opened over: then Android itself is asked.
+     */
     private val front = Kept(SystemClock::elapsedRealtime) {
-        RemoteKeys.live?.shown()?.takeIf { it != "com.android.systemui" } ?: if (HomeActivity.live == null && parts.shell.known) parts.shell.output(Hung.FRONT, 4)?.let(Hung::front) else null
+        val seen = RemoteKeys.live?.shown()?.takeIf { it != "com.android.systemui" }
+        if (seen != null && seen != ctx.packageName || HomeActivity.live != null || !parts.shell.known) seen
+        else parts.shell.output(Hung.FRONT, 4)?.let(Hung::front) ?: seen
     }
 
     /** Null: nothing. Waits for nobody but Android itself. */
@@ -137,7 +142,7 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
 
     /**
      * The app in front, for the phones to offer its page: the live TV says it of itself, playing or not. Any other is looked for
-     * only while nothing plays ([quiet]), as that look is work for the app in front. Null: Kashi is, or it is not known.
+     * only while nothing plays or it is held ([quiet]), as that look is work for the app in front. Null: Kashi is, or it is not known.
      */
     fun front(quiet: Boolean): String? = when {
         HomeActivity.live != null -> null
