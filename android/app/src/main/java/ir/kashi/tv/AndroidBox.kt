@@ -399,11 +399,33 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     private fun start(i: Intent, by: Context? = null): Words? {
         val from = by ?: starter() ?: (if (byShell()) HomeActivity.live else null) ?: return NOT_ALLOWED
         return try {
-            RemoteKeys.opened = SystemClock.elapsedRealtime()
+            val at = SystemClock.elapsedRealtime()
+            RemoteKeys.opened = at
             from.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             if (i.component?.className != HomeActivity::class.java.name) Kashi.used = true
+            comesUp(i, at)
             null
         } catch (e: Exception) { Words("برنامه‌ای برای باز کردن این پیدا نشد", "No app was found that opens this") }
+    }
+
+    /**
+     * An app that hung while it was away shows nothing however often it is opened (Hung): it is ended and opened anew. That one has
+     * then only just started, so this happens once for each opening. Only over ADB can it be seen and done.
+     */
+    private fun comesUp(i: Intent, at: Long) {
+        val pkg = (i.`package` ?: i.component?.packageName)?.takeIf { it != ctx.packageName && Api.APP.matches(it) } ?: return
+        if (!parts.shell.known) return
+        thread(name = "hung", isDaemon = true) {
+            for (ms in Hung.LOOKS) {
+                Thread.sleep(ms)
+                if (RemoteKeys.opened != at || !power.isInteractive) return@thread           // something else was opened, or the TV sleeps
+                val said = parts.shell.output(Hung.ask(pkg), 5) ?: return@thread
+                if (!Hung.says(said, pkg, SystemClock.elapsedRealtime() - at)) return@thread
+            }
+            if (RemoteKeys.opened != at || pkg in launchers() || parts.shell.output("am force-stop $pkg", 8) == null) return@thread
+            Log.w("Kashi", "$pkg hung: opened anew")
+            start(Intent(i))
+        }
     }
 
     // ---- VPN (IRNetFree)

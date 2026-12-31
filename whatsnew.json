@@ -1,4 +1,8 @@
 {
+  "0.26.1": {
+    "fa": ["یوتیوب اگر گیر کند و سیاه بماند، خودش از نو باز می‌شود"],
+    "en": ["A YouTube that hangs and stays black opens anew by itself"]
+  },
   "0.26.0": {
     "fa": ["کاشی فیلم: فیلم‌ها و سریال‌های سرور خودت روی تلویزیون", "فیلمی که وسطش گیر می‌کند خودش دوباره راه می‌افتد", "مصرف اینترنت دقیق‌تر شمرده می‌شود"],
     "en": ["Kashi Film: films and series of your own server on the TV", "A film that hangs starts again by itself", "Internet use is counted more exactly"]

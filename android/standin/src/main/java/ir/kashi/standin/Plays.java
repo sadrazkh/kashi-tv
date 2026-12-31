@@ -8,7 +8,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.widget.TextView;
 
-/** A film, as far as others can tell: its session has a title, a length and a place, and does what it is told. The second one does not say what it takes, as many TV apps do not. */
+/** A film, as far as others can tell: its session has a title, a length and a place, and does what it is told. The second one does not say what it takes, as many TV apps do not. Asked for with "hangs", it hangs once it is left, as YouTube for TV does at times: its process stays, and nothing opened in it shows itself. */
 public class Plays extends Activity {
     private MediaSession session;
     private int film = 1;
@@ -41,6 +41,9 @@ public class Plays extends Activity {
             .setActions(film > 1 ? 0 : PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_SKIP_TO_NEXT).build());
     }
 
-    @Override protected void onStop() { tell(false, place()); super.onStop(); }
+    @Override protected void onStop() {
+        tell(false, place()); super.onStop();
+        if (getIntent().getBooleanExtra("hangs", false)) { finish(); while (true) SystemClock.sleep(60_000); }
+    }
     @Override protected void onDestroy() { session.release(); super.onDestroy(); }
 }

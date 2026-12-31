@@ -471,6 +471,17 @@ const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, 
     }
     sh(`appops set ${PKG} SYSTEM_ALERT_WINDOW allow`);
   }
+  // an app that hung while it was away shows nothing any more, however often it is opened: Kashi ends it and opens it anew. One that is well is left as it is
+  if (standin && quick.status === 200) {
+    const takesKeys = () => (quiet(() => sh('dumpsys window | grep mCurrentFocus=')).split('\n').pop() || '').includes(SELF + '/');
+    sh(`am force-stop ${SELF}`); await kashi(); sh(`am start -n ${SELF}/.Plays --ez hangs true`); await until(takesKeys, 15); await kashi(); await sleep(3000);
+    const hung = pidOf(SELF), t = Date.now(), sent = await ask('open', { pkg: SELF }); await sleep(1500); const nothing = !takesKeys() && pidOf(SELF) === hung;
+    const came = await until(() => takesKeys() && pidOf(SELF) !== hung, 25), ms = Date.now() - t; check('an app that hung while it was away is ended and opened anew', hung && sent.status === 200 && nothing && came, `${hung} ${pidOf(SELF)} ${nothing} ${JSON.stringify(sent)} ${top()} ${sh('dumpsys window | grep -E "mCurrentFocus=|mFocusedApp="')} ${quiet(() => sh('logcat -d | grep "opened anew"'))}`);
+    note(`an app that hung is there again after ${ms} ms`);
+    const well = pidOf(SELF); await kashi(); await sleep(3000); await ask('open', { pkg: SELF }); await until(takesKeys, 10); let stays = true; for (let i = 0; i < 9; i++) { await sleep(1000); stays = stays && top().startsWith(SELF); }
+    check('and one that is well stays in front, and is not begun anew', well && stays && pidOf(SELF) === well, `${well} ${pidOf(SELF)} ${top()}`);
+    sh(`am force-stop ${SELF}`); await kashi();
+  }
   check('the key service starts', await keyService(true));
   await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
   await goesDown('down moves the focus in another app', app.pkg);
