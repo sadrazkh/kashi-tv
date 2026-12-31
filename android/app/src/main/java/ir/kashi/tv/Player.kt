@@ -14,8 +14,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player.Listener
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -24,6 +27,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /** The film on the screen. Made and used on the main thread; what a phone asks about it is kept ready in [json]. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -44,6 +48,17 @@ class Player(private val ctx: Context) {
         private set
     private val main = Handler(Looper.getMainLooper())
     private var told = 0L
+    private val came = Came()
+    private var stuck = Stuck()
+
+    /** All that was ever read for a film, from the net or a drive. */
+    private class Came : TransferListener {
+        val bytes = AtomicLong()
+        override fun onTransferInitializing(source: DataSource, spec: DataSpec, isNetwork: Boolean) {}
+        override fun onTransferStart(source: DataSource, spec: DataSpec, isNetwork: Boolean) {}
+        override fun onBytesTransferred(source: DataSource, spec: DataSpec, isNetwork: Boolean, n: Int) { bytes.addAndGet(n.toLong()) }
+        override fun onTransferEnd(source: DataSource, spec: DataSpec, isNetwork: Boolean) {}
+    }
 
     val json: JSONObject? get() {
         val s = show.value ?: return null
@@ -54,7 +69,8 @@ class Player(private val ctx: Context) {
 
     fun open(s: Show, from: Long) {
         close()
-        val p = made(ctx, C.AUDIO_CONTENT_TYPE_MOVIE)
+        stuck = Stuck()
+        val p = made(ctx, C.AUDIO_CONTENT_TYPE_MOVIE, came)
         exo = p
         var ran = false
         // the net goes for a moment now and then, and that is not the end of a film that ran
@@ -68,7 +84,7 @@ class Player(private val ctx: Context) {
                 // where it stood, with a decoder of its own again
                 else main.postDelayed({ if (exo === p) p.prepare() }, wait)
             }
-            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_READY) ran = true }
+            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_READY) { ran = true; stuck.runs() } }
             override fun onTracksChanged(t: Tracks) = tracks(t)
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) = tell()
         })
@@ -91,6 +107,11 @@ class Player(private val ctx: Context) {
         override fun run() {
             tell()
             val n = now.value
+            exo?.let { p ->
+                if (!stuck.look(n.waiting, listOf(came.bytes.get(), p.bufferedPosition, p.currentPosition), SystemClock.elapsedRealtime())) return@let
+                Log.w("Player", "nothing comes any more at ${p.currentPosition}, of ${came.bytes.get()} bytes: begun anew")
+                p.stop(); p.prepare()                          // where it stood, with a line and a decoder of its own again
+            }
             // kept every ten seconds: after a power cut it goes on from there
             if (++told % 20 == 0L && !n.paused && !n.waiting && n.length > 0) show.value?.reached?.invoke(n.at, n.length, true)
             if (exo != null) main.postDelayed(this, 500)
@@ -152,12 +173,12 @@ class Player(private val ctx: Context) {
     }
 
     companion object {
-        /** One that plays [what], a C.AUDIO_CONTENT_TYPE; other apps are still while it does. */
-        fun made(ctx: Context, what: Int): ExoPlayer {
+        /** One that plays [what], a C.AUDIO_CONTENT_TYPE; other apps are still while it does. [came]: told of all that is read. */
+        fun made(ctx: Context, what: Int, came: TransferListener? = null): ExoPlayer {
             // what the box cannot decode itself, where the sound decoder came with this APK
             val renderers = DefaultRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true)
             val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000)
-            return ExoPlayer.Builder(ctx, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
+            return ExoPlayer.Builder(ctx, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http).setTransferListener(came)))
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(what).build(), true).build()
         }
     }
@@ -168,6 +189,30 @@ class Player(private val ctx: Context) {
         in 4000..5999 -> Words("این باکس این فیلم را نمی‌تواند پخش کند.", "This box can’t play this film.")
         else -> Words("پخش نشد.", "It didn’t play.")
     }
+}
+
+/**
+ * Whether a film that is waited for hangs: a line that carries nothing and does not say so, or a decoder that gives no picture. Neither is
+ * told as a fault, or only after half a minute. A slow line is another matter, for something comes by it. Twice as long each time, as a server
+ * may need its while for the first byte; after the third time it is left to what the player itself finds out.
+ */
+internal class Stuck {
+    private var last: Any? = null
+    private var since = 0L
+    private var times = 0
+
+    /** It plays. */
+    fun runs() { times = 0; last = null }
+
+    /** Asked twice a second: is it to be begun anew? [mark]: another one as soon as anything came or moved. */
+    fun look(waiting: Boolean, mark: Any, now: Long): Boolean {
+        if (!waiting || mark != last) { last = if (waiting) mark else null; since = now; return false }
+        if (times >= 3 || now - since < LONG shl times) return false
+        times++; last = null
+        return true
+    }
+
+    private companion object { const val LONG = 10_000L }
 }
 
 /**

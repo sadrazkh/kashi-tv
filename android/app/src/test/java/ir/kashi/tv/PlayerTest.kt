@@ -8,6 +8,18 @@ import org.junit.Test
 class PlayerTest {
     private val failed = PlaybackException.ERROR_CODE_DECODING_FAILED
 
+    /** A film that is waited for is looked at twice a second. */
+    @Test fun whatHangsIsBegunAnew() {
+        val s = Stuck(); var now = 5_000L; var bytes = 0L
+        /** The seconds until it is begun anew, null: not within [most]. */
+        fun wait(most: Int, waiting: Boolean = true, comes: () -> Unit = {}): Int? { for (n in 1..most * 2) { now += 500; comes(); if (s.look(waiting, listOf(bytes, 70_000L), now)) return n / 2 }; return null }
+        assertNull("a film that plays", wait(60, waiting = false))
+        assertEquals(10, wait(30)); assertEquals("a server may need its while", 20, wait(30)); assertEquals(40, wait(60)); assertNull("and then it is the player's own to find out", wait(600))
+        s.runs(); assertEquals("it did play in between", 10, wait(30))
+        s.runs(); assertNull("a slow line is none that hangs", wait(300) { if (now % 9_000 == 0L) bytes += 1_000 }); bytes++; assertEquals("but one that stops is", 10, wait(30))
+        s.runs(); wait(8); s.look(false, 0, now); assertEquals("counted from when it is waited for", 10, wait(30))
+    }
+
     @Test fun aDecoderThatFailsNowAndThenIsNoEndOfTheFilm() {
         val b = Breaks()
         assertEquals(1_000L, b.after(failed, 0))
