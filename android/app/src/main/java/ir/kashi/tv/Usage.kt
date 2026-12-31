@@ -9,7 +9,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TreeMap
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * How much internet the box has used, day by day (docs/api.md): by what was on the TV just then, and how much of it by the VPN. Counted is what
@@ -68,12 +67,35 @@ class Usage(private val dir: File, private val boot: String, private val built: 
 
     // ---- told by those who know it themselves, who wait for nobody here
 
-    private val athome = AtomicLong()
-    private val taken = ConcurrentHashMap<Pair<String, Boolean>, Long>()
+    /**
+     * Bytes told since the last look. The lines were read a little before it, and what is sent stands in the box's own buffers first: what was told
+     * just now and is on no line yet is on one at the next look, and was no news then. What was told earlier than that passed by another way.
+     */
+    private inner class Told {
+        private var sum = 0L
+        private var late = 0L
+        /** Of the moment that began [at], and of the one before it. */
+        private var just = 0L
+        private var before = 0L
+        private var at = 0L
+
+        @Synchronized fun add(bytes: Long) { turn(); just += bytes; sum += bytes }
+        private fun turn() { val e = elapsed(); if (e - at >= MOMENT) { before = if (e - at < 2 * MOMENT) just else 0; just = 0; at = e } }
+        /** How much of [left] was this. */
+        @Synchronized fun of(left: Long): Long {
+            turn()
+            val old = minOf(left, whole(late)); val new = minOf(left - old, whole(sum))
+            late = (sum - new).coerceIn(0, just + before); sum = 0; just = 0; before = 0
+            return old + new
+        }
+    }
+
+    private val athome = Told()
+    private val taken = ConcurrentHashMap<Pair<String, Boolean>, Told>()
     /** Between a phone and the box, in their own home: that is no internet. */
-    fun home(bytes: Long) { athome.addAndGet(bytes) }
+    fun home(bytes: Long) = athome.add(bytes)
     /** Kashi brought this itself, whatever is on the TV meanwhile. */
-    fun took(who: String, bytes: Long, vpn: Boolean) { taken.merge(who to vpn, bytes, Long::plus) }
+    fun took(who: String, bytes: Long, vpn: Boolean) = taken.getOrPut(who to vpn, ::Told).add(bytes)
 
     // ---- counted
 
@@ -94,8 +116,8 @@ class Usage(private val dir: File, private val boot: String, private val built: 
         val inside = if (tun == null) 0L else if (tun >= tunnel) tun - tunnel else tun
         if (tun != null) tunnel = tun
 
-        minOf(left, whole(athome.getAndSet(0))).let { left -= it; homely += it }
-        for (k in taken.keys.toList()) { val n = minOf(left, whole(taken.remove(k) ?: 0)); add(k.first, n, k.second); left -= n }
+        athome.of(left).let { left -= it; homely += it }
+        for ((k, told) in taken) { val n = told.of(left); add(k.first, n, k.second); left -= n }
 
         val by = minOf(left, inside + inside / 10)              // the VPN's own wrapping belongs to it
         val past = left - by
@@ -222,6 +244,7 @@ class Usage(private val dir: File, private val boot: String, private val built: 
         private const val HELD = 16L shl 20
         /** Longer than any two looks are apart: the box was asleep, or Kashi not there, and nobody knows what was on. */
         private const val SLEPT = 60_000L
+        private const val MOMENT = 2_000L
         /** For less than this in a few seconds nobody looks what is on. */
         const val LITTLE = 64 * 1024L
         private val NAME = Regex("[A-Za-z0-9_.]{1,120}")

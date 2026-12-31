@@ -79,6 +79,14 @@ class UsageTest {
         assertEquals("nothing came twice, or was lost", (26 + 26 + 155 + 10 + 9) * MB, all().getJSONObject("sums").getJSONArray("7").let { a -> List(a.length()) { a.getJSONObject(it) } }.sumOf { it.getLong("direct") + it.getLong("vpn") })
     }
 
+    @Test fun whatIsToldALittleTooEarly() {
+        fun soon(real: Int, tell: () -> Unit) { now += 9_000; elapsed += 9_000; tell(); lines.merge("eth0", real * MB, Long::plus); look(1) }
+        open(); look(); soon(3) { u.home(25 * MB) }; assertEquals(emptyList<String>(), sums()); uses(22); assertEquals("it was on its way to a phone at home", emptyList<String>(), sums())
+        uses(5); assertEquals("and hides nothing after that", listOf("tv.a 5+0"), sums())
+        soon(1) { u.took(Usage.FILMS, 10 * MB, false) }; uses(9); assertEquals(listOf("films 10+0", "tv.a 5+0"), sums())
+        soon(0) { u.home(25 * MB) }; look(); uses(7); assertEquals("nor two looks later", setOf("films 10+0", "tv.a 12+0"), sums().toSet())
+    }
+
     @Test fun whatIsKnownByItself() {
         open(); look()
         u.home(100 * MB); uses(104); assertEquals("a phone at home is no internet", emptyList<String>(), sums())
