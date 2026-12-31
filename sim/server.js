@@ -83,7 +83,7 @@ const remind = (r) => { if (!say('یادآور', r.text, r.id)) return false; r.
 let day = wall().slice(0, 10);
 setInterval(() => {
   const [today, time] = wall().split('T');
-  if (today !== day) { day = today; box.reminders = box.reminders.filter((x) => !(x.once && x.shown)); for (const x of box.reminders) x.shown = false; }
+  if (today > day) { day = today; box.reminders = box.reminders.filter((x) => !(x.once && x.shown)); for (const x of box.reminders) x.shown = false; }
   const r = box.reminders.find((x) => x.time === time && !x.shown);
   if (r && !box.message) remind(r);
 }, 250).unref();
