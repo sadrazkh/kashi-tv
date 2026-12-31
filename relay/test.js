@@ -1,6 +1,6 @@
 'use strict';
 // node --test relay/test.js — a pretend box, a phone and the real relay between them.
-const test = require('node:test'), assert = require('node:assert'), http = require('http'), path = require('path'), crypto = require('crypto');
+const test = require('node:test'), assert = require('node:assert'), http = require('http'), path = require('path'), crypto = require('crypto'), fs = require('fs'), zlib = require('zlib');
 const dgram = require('dgram');
 const { createRelay, createBridge, who, word } = require('./server');
 const KEY = 'a key of the relay', SECRET = crypto.randomBytes(32).toString('hex');
@@ -91,6 +91,19 @@ test('serves the page, and no page of a box', async (t) => {
   const { asks } = await (await wait).json();
   await box(url, 'answer', { id: asks[0].id, status: 200, type: 'text/html', body: Buffer.from('<script>1</script>').toString('base64') });
   assert.equal((await phone).headers.get('content-type'), 'text/plain');
+});
+
+test('sends the page once, packed, and by names that change with it', async (t) => {
+  const url = await relay(t), get = (f, more = {}) => new Promise((ok, no) => http.get(`${url}/b/${ID}/${f}`, { headers: more }, (r) => { const b = []; r.on('data', (x) => b.push(x)); r.on('end', () => ok({ status: r.statusCode, h: r.headers, body: Buffer.concat(b) })); }).on('error', no));
+  const own = (f) => fs.readFileSync(path.join(__dirname, '..', 'web', 'remote', f)), zip = { 'Accept-Encoding': 'gzip, deflate, br' };
+  const page = await get(''), names = [...page.body.toString().matchAll(/(?:src|href)="([a-z0-9_-]+\.(?:js|css))\?k=([0-9a-f]{12})"/g)];
+  assert.ok(names.length > 10); assert.equal(new Set(names.map((m) => m[2])).size, 1); assert.equal(page.h['cache-control'], 'no-cache'); assert.equal(page.h['content-encoding'], undefined);
+  assert.equal(page.body.toString().replaceAll('?k=' + names[0][2], ''), own('index.html').toString());
+  for (const [, f, k] of names) { const r = await get(`${f}?k=${k}`, zip); assert.equal(r.h['cache-control'], 'max-age=31536000, immutable', f); assert.equal(r.h['content-encoding'], 'gzip'); assert.ok(zlib.gunzipSync(r.body).equals(own(f)), f); }
+  // under an older name, or none, it is not kept as that
+  for (const f of ['app.js?k=000000000000', 'app.js', 'index.html?k=' + names[0][2]]) assert.equal((await get(f)).h['cache-control'], 'no-cache', f);
+  const same = await get('', { ...zip, 'If-None-Match': page.h.etag }); assert.equal(same.status, 304); assert.equal(same.body.length, 0); assert.equal(same.h.etag, page.h.etag);
+  const icon = await get('icon.png', zip); assert.equal(icon.h['content-encoding'], undefined); assert.ok(icon.body.equals(own('icon.png'))); assert.equal((await get('icon.png', { 'If-None-Match': page.h.etag })).status, 200);
 });
 
 test('outlives rude requests', async (t) => {

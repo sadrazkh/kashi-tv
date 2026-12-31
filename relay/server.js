@@ -21,7 +21,7 @@
 // The phones' app does better: it asks here only to be introduced (POST /b/<box>/api/line), and then the two
 // speak straight with each other, from one country to another, or over the bridge below where their modems let
 // no such line through. That line is locked between the two of them, so this server cannot read it.
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), dgram = require('dgram'), zlib = require('zlib');
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', ttf: 'font/ttf', png: 'image/png', webp: 'image/webp' };
 const HOLD = 25000, GONE = 15000, ANSWER = 60000, WAITING = 30, PHONE_BODY = 3 << 20, HELD = 12 << 20, HANDED = 4 << 20, BOX_BODY = 12 << 20, WORDLESS = 4096;
@@ -175,7 +175,7 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
   }
 
   const send = (res, status, type, body, more) => {
-    res.writeHead(status, { 'Content-Type': type, ...(status !== 204 && { 'Content-Length': Buffer.byteLength(body) }), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+    res.writeHead(status, { 'Content-Type': type, ...(status !== 204 && status !== 304 && { 'Content-Length': Buffer.byteLength(body) }), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-ancestors 'none'", ...more });
     res.end(body);
   };
@@ -294,6 +294,20 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
     hand(b);
   }
 
+  // The page's files are read once: with other files comes another server.js, too, and this one is started anew.
+  const files = new Map(), short = (...of) => crypto.createHash('sha256').update(Buffer.concat(of)).digest('hex').slice(0, 12);
+  let stamp = '';
+  /** One name for all scripts and styles as they are now. The page asks for each by it ("app.js?k=…"), and a phone that has them need not ask again. */
+  const ofAll = () => stamp ||= short(...fs.readdirSync(web).filter((f) => /\.(js|css)$/.test(f)).sort().map((f) => fs.readFileSync(path.join(web, f))));
+  function kept(file, ext) {
+    if (!files.has(file)) {
+      let body = fs.readFileSync(path.join(web, file));
+      if (ext === 'html') body = Buffer.from(body.toString().replace(/((?:src|href)="[a-z0-9_-]+\.(?:js|css))"/g, (_, a) => `${a}?k=${ofAll()}"`));
+      files.set(file, { body, mark: `W/"${short(body)}"`, small: /^(html|js|css|json)$/.test(ext) ? zlib.gzipSync(body) : null });
+    }
+    return files.get(file);
+  }
+
   async function fromPhone(req, res, id, name, url) {
     if (!name.startsWith('api/')) {
       // whoever serves the page could serve another one: from here everybody's phone would have to trust it
@@ -301,7 +315,10 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
       const file = name === '' ? 'index.html' : name === 'l' ? 'link.html' : name;
       if (!/^[a-z0-9_-]+(\.[a-z0-9]+)+$/.test(file) || !fs.existsSync(path.join(web, file))) return send(res, 404, 'text/plain', 'not found');
       const ext = file.split('.').pop();
-      return send(res, 200, TYPES[ext] || 'text/plain; charset=utf-8', fs.readFileSync(path.join(web, file)), ext === 'ttf' ? { 'Cache-Control': 'max-age=604800' } : {});
+      const { mark, body, small } = kept(file, ext), packs = small && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+      const more = { ETag: mark, 'Cache-Control': ext !== 'html' && url.searchParams.get('k') === ofAll() ? 'max-age=31536000, immutable' : ext === 'ttf' ? 'max-age=604800' : 'no-cache', ...(small && { Vary: 'Accept-Encoding' }) };
+      if ((req.headers['if-none-match'] || '').includes(mark)) return send(res, 304, TYPES[ext] || 'text/plain; charset=utf-8', '', more);
+      return send(res, 200, TYPES[ext] || 'text/plain; charset=utf-8', packs ? small : body, packs ? { ...more, 'Content-Encoding': 'gzip' } : more);
     }
     // the phones' app is a page of another site; who may ask is known by the key each request carries, and by nothing a browser adds
     res.setHeader('Access-Control-Allow-Origin', '*');

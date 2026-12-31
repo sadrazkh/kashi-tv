@@ -377,6 +377,21 @@ class ApiTest {
         } finally { web.stop() }
     }
 
+    @Test fun aPhoneNeedNotAskForWhatItHas() {
+        val page = "<link rel=\"icon\" href=\"icon.png\"><link rel=\"stylesheet\" href=\"style.css\"><a href=\"https://example.com/x.js\">x</a><script src=\"app.js\"></script>"
+        fun server(stamp: String) = WebServer(0, api, {}, stamp) { name -> if (name.endsWith(".html")) page.byteInputStream() else "let a".byteInputStream() }.apply { start(5_000, true) }
+        val web = server("k1"); val none = server("")
+        try {
+            fun ask(w: WebServer, path: String) = (java.net.URL("http://127.0.0.1:${w.listeningPort}$path").openConnection() as java.net.HttpURLConnection).run { getHeaderField("Cache-Control") to inputStream.use { String(it.readBytes()) } }
+            val (keep, html) = ask(web, "/"); assertEquals("the page itself is always asked for", "no-cache", keep); assertEquals("no-cache", ask(web, "/index.html?k=k1").first)
+            assertEquals(page.replace("style.css", "style.css?k=k1").replace("\"app.js", "\"app.js?k=k1"), html)
+            assertEquals("max-age=31536000, immutable" to "let a", ask(web, "/app.js?k=k1"))
+            // a page still open from the Kashi before gets the file, and does not keep it under the old name
+            assertEquals("no-cache", ask(web, "/app.js?k=k0").first); assertEquals("no-cache", ask(web, "/app.js").first)
+            assertEquals("no-cache" to page, ask(none, "/")); assertEquals("no-cache", ask(none, "/app.js?k=").first)
+        } finally { web.stop(); none.stop() }
+    }
+
     @Test fun whatComesByItself() {
         val me = phone("صدرا")
         fun get(path: String, token: String? = me) = api.handle("GET", path, emptyMap(), token, ByteArray(0))
