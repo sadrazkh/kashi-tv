@@ -100,7 +100,7 @@ async function goesDown(what, pkg) {
 const forward = () => { adb('forward', 'tcp:18765', 'tcp:8765'); quiet(() => adb('emu', 'redir', 'add', 'tcp:18766:8765')); quiet(() => adb('emu', 'redir', 'add', 'udp:18767:8766')); };
 
 /** A film site on this machine: a film, a page with a link to it, and one that comes slowly until [site.fast]. */
-const FILM = fs.readFileSync(path.join(__dirname, 'film.mkv')), FOUR = fs.readFileSync(path.join(__dirname, 'live.ts')), BIG = Buffer.alloc(24 << 20), SITE = 8795, site = { fast: false, asked: [], mute: false, gone: false };
+const FILM = fs.readFileSync(path.join(__dirname, 'film.mkv')), FOUR = fs.readFileSync(path.join(__dirname, 'live.ts')), BIG = Buffer.alloc(24 << 20), SITE = 8795, site = { fast: false, asked: [], mute: false, gone: false, half: false, open: new Set() }, HALF = 200000;
 const ARCHIVE = { name: 'آرشیو آزمایش', items: [
   { id: 'rain', title: 'فیلم بارانی', year: 2001, group: 'فیلم', about: 'یک فیلم کوتاه.', poster: 'photo.jpg', url: 'rain.mkv' },
   { id: 'house', title: 'سریال خانه', group: 'سریال', poster: 'photo.jpg', seasons: [{ episodes: [{ url: 'h1.mkv' }, { url: 'h2.mkv' }] }, { episodes: [{ url: 'h3.mkv' }] }] },
@@ -125,6 +125,8 @@ Object.assign(http.createServer((q, res) => {
   if (site.mute) { site.mute = false; return; }                // a line that carries nothing, and does not say so
   const from = Number((q.headers.range || '').match(/bytes=(\d+)-/)?.[1] || 0), body = FILM.subarray(from);
   res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Content-Range': `bytes ${from}-${FILM.length - 1}/${FILM.length}`, ETag: '"film"' });
+  // the film is so small that a player has all of it at once: here the rest is a while in coming, and the line goes before it came
+  if (site.half && from < HALF) { res.write(FILM.subarray(from, HALF)); site.open.add(res); return res.on('close', () => site.open.delete(res)); }
   if (!q.url.startsWith('/slow') || site.fast) return res.end(body);
   let at = 0; const t = setInterval(() => { res.write(body.subarray(at, at += 3000)); if (at >= body.length) { clearInterval(t); res.end(); } }, 100); res.on('close', () => clearInterval(t));
 }), { httpAllowHalfOpen: true }).listen(SITE);
@@ -785,8 +787,8 @@ const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, 
     site.mute = true; const hung = Date.now(); await ask('films/play', { id: house.id }); const freed = await until(async () => { const p = await playing(); return p && !p.waiting && p; }, 25), secs = Math.round((Date.now() - hung) / 1000); check('a line that hangs is let go of, and the film comes', freed && !site.mute, JSON.stringify([freed, await playing(), site.mute])); note(`the line hung, and the film came after ${secs} s; begun anew in all: ${quiet(() => sh('logcat -d -s Player')).split('begun anew').length - 1}`); await ask('player', { do: 'stop' });
 
     // the internet goes in the middle of a film, and comes back: nobody presses anything
-    await ask('films/play', { id: rain.id, start: true }); await until(async () => (await playing())?.at > 500, 20); site.gone = true; await ask('player', { do: 'seek', to: 80000 });
-    const awaySaid = await until(async () => { const t = (await screen()).text; return t.includes('خودش ادامه') && t; }, 25), awayNow = await playing(); shot('film-away'); check('with no internet a film waits, and says so', awaySaid && awayNow?.waiting === true, `${awaySaid || (await screen()).text} ${JSON.stringify(awayNow)}`);
+    site.half = true; await ask('films/play', { id: rain.id, start: true }); await until(async () => (await playing())?.at > 500, 20); site.gone = true; site.half = false; const cut = site.open.size; for (const x of [...site.open]) x.destroy(); await ask('player', { do: 'seek', to: 80000 });
+    const awaySaid = await until(async () => { const t = (await screen()).text; return t.includes('خودش ادامه') && t; }, 25), awayNow = await playing(); shot('film-away'); check('with no internet a film waits, and says so', cut > 0 && awaySaid && awayNow?.waiting === true, `${cut} ${awaySaid || (await screen()).text} ${JSON.stringify(awayNow)}`);
     site.gone = false; const awaySince = Date.now(), awayOn = await until(async () => { const p = await playing(); return p && !p.waiting && p.at > 80500 && p; }, 40); check('and goes on by itself where it was', !!awayOn, `${JSON.stringify(await playing())} ${quiet(() => sh('logcat -d -s Player')).slice(-900)}`); note(`it went on ${Date.now() - awaySince} ms after the internet was back`); await ask('player', { do: 'stop' });
 
     // ---- kept on the box, a film of it plays with nobody asked for it
