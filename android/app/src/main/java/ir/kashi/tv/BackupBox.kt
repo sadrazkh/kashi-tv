@@ -80,7 +80,7 @@ class BackupBox(private val ctx: Context, private val parts: Kashi.Parts) : Back
     /** What was put on this box by somebody, and what is on its home. */
     private fun apps(): List<Pair<String, String>> {
         val home = Kashi.tiles.value.filter { it.kind == Tile.APP }.map { it.target }
-        return (Kashi.apps.value ?: parts.box.launchable()).filter { (pkg, _) -> pkg != LiveWay.PKG && (pkg in home ||
+        return (Kashi.apps.value ?: parts.box.launchable()).filter { (pkg, _) -> pkg != LiveWay.PKG && !(pkg == FilmApp.PKG && parts.filmApp.given) && (pkg in home ||
             runCatching { ctx.packageManager.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM == 0 }.getOrDefault(false)) }
     }
 

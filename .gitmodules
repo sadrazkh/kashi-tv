@@ -4,3 +4,6 @@
 [submodule "live"]
 	path = live
 	url = https://github.com/sadrazkh/kashi-live.git
+[submodule "film"]
+	path = film
+	url = https://github.com/sadrazkh/kashi-vod.git

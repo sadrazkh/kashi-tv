@@ -139,6 +139,7 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
     fun front(quiet: Boolean): String? = when {
         HomeActivity.live != null -> null
         liveNow.get()?.optBoolean("open") == true -> LiveWay.PKG
+        parts.filmApp.front() -> FilmApp.PKG
         quiet -> front.get()?.takeIf { it != ctx.packageName }
         else -> null
     }
@@ -220,7 +221,7 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         val all = heard()
         // with one alone that plays it makes no difference, and what is in front is work for the very app that plays
         val shown = if (all.isEmpty() || all.singleOrNull()?.first?.state == Heard.PLAYING) null
-            else if (HomeActivity.live != null) ctx.packageName else if (wait) front.fresh() else front.get()
+            else if (HomeActivity.live != null) ctx.packageName else if (parts.filmApp.front()) FilmApp.PKG else if (wait) front.fresh() else front.get()
         val now = SystemClock.elapsedRealtime()
         val h = Heard.choose(all.map { it.first }, shown, ctx.packageName, now) ?: return null
         val c = all.first { it.first === h }.second
@@ -237,7 +238,9 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         val p = c.playbackState ?: return null
         val m = c.metadata
         fun text(vararg keys: String): String = keys.firstNotNullOfOrNull { k -> m?.getText(k)?.toString()?.trim()?.ifEmpty { null } }.orEmpty().take(200)
-        return Heard(c.packageName, p.state, p.position, p.lastPositionUpdateTime, p.playbackSpeed, p.actions,
+        // Kashi Film is an app of its own to whoever looks, and to Android it is Kashi. Before its tenth version Android does not tell the session's name.
+        val film = c.packageName == ctx.packageName && if (Build.VERSION.SDK_INT >= 29) c.tag.startsWith(FilmApp.SESSION) else parts.filmApp.front()
+        return Heard(if (film) FilmApp.PKG else c.packageName, p.state, p.position, p.lastPositionUpdateTime, p.playbackSpeed, p.actions,
             text(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_TITLE),
             text(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_AUTHOR),
             maxOf(0L, m?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L))

@@ -228,6 +228,7 @@ class ApiTest {
             override fun archiveAgain() = JSONObject().put("name", "x")
             override fun archiveKeep(id: String, season: Int) = (if (id == "a:x") JSONObject().put("added", 1) else JSONObject().put("error", "نیست")).also { asked += "archive keep $id $season" }
         }
+        override fun vodAt(url: String): String? = (if (url.endsWith("no")) "نرسید" else null).also { asked += "vod $url" }
         override val live = object : Live {
             override fun groups() = JSONObject().put("groups", JSONArray())
             override fun channels(scope: String, q: String, from: Int) = (if (scope == "no") JSONObject().put("error", "نه") else JSONObject().put("more", false)).also { asked += "channels $scope $q $from" }
@@ -504,6 +505,17 @@ class ApiTest {
         assertEquals(400, post("/api/vpn/name", me, "name" to "خانه")); assertEquals(200, post("/api/vpn/name", me, "sub" to "b", "name" to " خانه ")); assertEquals("name b خانه", asked.last())
         assertEquals(400, post("/api/vpn/self", me)); assertEquals(200, post("/api/vpn/self", me, "on" to false)); assertEquals("self false", asked.last())
         assertEquals(400, post("/api/youtube/keep", me, "id" to "x")); assertEquals(200, post("/api/youtube/keep", me, "id" to "x", "on" to true)); assertEquals("keep x true", asked.last()); assertEquals(409, post("/api/youtube/keep", me, "id" to "gone", "on" to true))
+    }
+
+    @Test fun theFilmAppsAddress() {
+        val me = phone("صدرا")
+        assertEquals(401, post("/api/vod", null, "url" to "https://film.example.com"))
+        assertEquals(200, post("/api/vod", me, "url" to " https://film.example.com ")); assertEquals("vod https://film.example.com", asked.last())
+        assertEquals(200, post("/api/vod", me, "url" to "")); assertEquals("vod ", asked.last())
+        assertEquals(409, post("/api/vod", me, "url" to "https://no")); assertEquals(400, post("/api/vod", me)); assertEquals(400, post("/api/vod", me, "url" to "a".repeat(301)))
+        for ((text, is_) in listOf("film.example.com" to "https://film.example.com", "HTTPS://Film.Example.com:8443/admin/#/x" to "https://film.example.com:8443", " https://film.example.com/ " to "https://film.example.com",
+            "http://film.example.com" to null, "https://" to null, "film" to null, "ftp://film.example.com" to null, "https://a b.com" to null, "https://u:p@film.example.com" to null, "" to null)) assertEquals(text, is_, FilmApp.address(text))
+        assertEquals("http://127.0.0.1:8194", FilmApp.address("http://127.0.0.1:8194/", plain = true)); assertNull(FilmApp.address("http://127.0.0.1:8194"))
     }
 
     @Test fun theLiveTV() {

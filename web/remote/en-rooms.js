@@ -432,6 +432,20 @@
     'بعد از {} دقیقه بیکاری، عکس‌ها می‌آیند': 'The photos come after {} idle minutes',
     'عکس‌ها دیگر خودشان نمی‌آیند': 'The photos no longer come by themselves',
 
+    // ---- Kashi Film (vod.js)
+    'کاشی فیلم': 'Kashi Film',
+    'روی همین گوشی ببین': 'Watch on this phone',
+    'روی تلویزیون باز کن': 'Open on the TV',
+    'هنوز نشانی ندارد': 'No address yet',
+    'وصل است به': 'Connected to',
+    'نشانی سرور کاشی فیلم': 'Address of the Kashi Film server',
+    'برداشتن کاشی فیلم از تلویزیون': 'Remove Kashi Film from the TV',
+    'اگر کسی به تو حساب کاشی فیلم داده، نشانی سرورش را این‌جا بنویس. کاشی‌اش روی تلویزیون می‌آید و فیلم‌ها و سریال‌ها از همان‌جا پخش می‌شوند.': 'If someone gave you a Kashi Film account, enter the address of their server here. Its tile appears on the TV, and the films and series play from there.',
+    'تلویزیون دارد نگاه می‌کند…': 'The TV is checking…',
+    'کاشی فیلم وصل شد': 'Kashi Film is connected',
+    'کاشی فیلم برداشته شد': 'Kashi Film was removed',
+    'کاشی فیلم از تلویزیون برداشته شود؟ این تلویزیون از حسابش هم بیرون می‌آید.': 'Remove Kashi Film from the TV? This TV is also signed out of its account.',
+
     // ---- one's own archive (archive.js)
     'آرشیو من': 'My archive',
     'همه‌ی آرشیو': 'The whole archive',

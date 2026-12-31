@@ -255,6 +255,10 @@
       <div id="archiveNext" class="reel" role="group" aria-label="ادامه‌ی آنچه نیمه‌کاره مانده"></div>
       <button id="archiveAll"><span class="words"><b>همه‌ی آرشیو</b><small id="archiveAllCount"></small></span></button>
     </section>
+    <section id="vodHere" hidden>
+      <h2>کاشی فیلم</h2>
+      <div class="does"><button id="vodOpen" class="small">روی تلویزیون باز کن</button><a id="vodPhone" class="small" target="_blank" rel="noopener noreferrer">روی همین گوشی ببین</a></div>
+    </section>
     <section>
       <h2>فیلم تازه</h2>
       <div id="newWays">
@@ -372,6 +376,7 @@
       <button data-page="netPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.500h.01M8.500 15.800a5 5 0 0 1 7 0M5.200 12.200a9.700 9.700 0 0 1 13.600 0M2 8.700a14.300 14.300 0 0 1 20 0"/></svg><span><b>وای‌فای و ساعت</b><small><span id="wifiNow"></span><span id="clockNow"></span></small></span></button>
       <button data-page="usagePage" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-7h4v7zM10 20V4h4v16zM16 20v-11h4v11z"/></svg><span><b>مصرف اینترنت</b><small id="usageNow"></small></span></button>
       <button data-page="appsPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.500 14v7M14 17.500h7"/></svg><span><b>برنامه‌ها و نصب</b><small>کاشی‌های تلویزیون و برنامه‌ی تازه</small></span></button>
+      <button data-page="vodPage" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M10 7.500l5 3-5 3zM8 20.500h8"/></svg><span><b>کاشی فیلم</b><small id="vodNow"></small></span></button>
       <button data-page="themePage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.300-2.500-1-1.500 0-3 1.700-3h2.500A3.500 3.500 0 0 0 21 12c0-5-4-9-9-9z"/><path d="M7.500 12h.1M9.500 7.800h.1M14.500 7.800h.1"/></svg><span><b>ظاهر</b><small id="themeName"></small></span></button>
       <button data-page="tonguePage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c6 6 6 12 0 18M12 3c-6 6-6 12 0 18"/></svg><span><b><bdi lang="fa">زبان</bdi> <bdi lang="en">Language</bdi></b><small id="tongueNow"></small></span></button>
     </div>
@@ -438,6 +443,23 @@
         <input id="link" type="url" dir="ltr" aria-label="لینک" placeholder="https://…">
         <button>باز کن</button>
       </form>
+    </section>
+  </main>
+
+  <main id="vodPage" class="screen page" hidden>
+    <section>
+      <p id="vodHow">اگر کسی به تو حساب کاشی فیلم داده، نشانی سرورش را این‌جا بنویس. کاشی‌اش روی تلویزیون می‌آید و فیلم‌ها و سریال‌ها از همان‌جا پخش می‌شوند.</p>
+      <div id="vodKnown" hidden>
+        <p>وصل است به <bdi id="vodIs" dir="ltr"></bdi></p>
+        <div class="does"><button id="vodOpen2" class="small">روی تلویزیون باز کن</button><button id="vodChange" class="small">عوض کردن نشانی</button></div>
+      </div>
+      <form id="vodForm" novalidate>
+        <label for="vodUrl">نشانی سرور کاشی فیلم</label>
+        <input id="vodUrl" type="url" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="300" placeholder="https://film.example.com">
+        <button id="vodGo" class="main">وصل کن</button>
+      </form>
+      <p id="vodSaid" class="hint" role="status"></p>
+      <button id="vodOff" class="quiet" hidden>برداشتن کاشی فیلم از تلویزیون</button>
     </section>
   </main>
 
@@ -993,5 +1015,6 @@
 <script src="daily.js"></script>
 <script src="archive.js"></script>
 <script src="usage.js"></script>
+<script src="vod.js"></script>
 </body>
 </html>

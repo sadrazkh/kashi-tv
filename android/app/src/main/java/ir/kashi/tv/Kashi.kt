@@ -197,6 +197,7 @@ object Kashi {
         val mail = VoiceMail(File(ctx.filesDir, "voice"), clock::ms, BuildConfig.BUILT_AT, SystemClock::elapsedRealtime, why = ::noVoice, later = { pen.execute(it) })
         private fun noVoice() = box.noVoice()
         val systemTime = SystemTime(shell)
+        val filmApp = FilmApp(ctx).also { it.settle() }
         val wifi = Wifi(ctx, shell)
         val screen = Screen(ctx, shell)
         val link = Link(ctx)
@@ -231,6 +232,15 @@ object Kashi {
                 val t = tiles.value
                 if (saved != null && t.size < Tile.MAX && t.none { it.kind == tile.kind && it.target == tile.target }) saveTiles(t + tile.copy(color = t.size % Tile.COLORS))
             }
+        }
+
+        /** Kashi Film was given its address, or lost it. The first time it gets a tile, as the films and the live TV did; taken off, it stays off. */
+        fun sawFilmApp() {
+            apps.value = box.launchable()
+            if (!filmApp.given || prefs.getBoolean("filmAppTile", false)) return
+            prefs.edit().putBoolean("filmAppTile", true).apply()
+            val t = tiles.value
+            if (t.size < Tile.MAX && t.none { it.target == FilmApp.PKG }) saveTiles(t + Tile.filmAppTile.copy(color = t.size % Tile.COLORS))
         }
 
         /** Keeps [apps] as it is on the box: one put on or taken off shows at once, on the TV and on the phones. */

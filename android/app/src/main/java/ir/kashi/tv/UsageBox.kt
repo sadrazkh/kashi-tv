@@ -30,7 +30,7 @@ class UsageBox(private val ctx: Context, private val parts: Kashi.Parts, boot: S
     fun look() {
         val real = lines()
         val tun = if (VpnState.state.value == ConnState.CONNECTED && TProxyService.available) runCatching { TProxyService.TProxyGetStats() }.getOrNull()?.takeIf { it.size >= 4 }?.let { it[1] + it[3] } ?: 0L else null
-        sums.look(real, tun, LiveWay.told(ctx), parts.box::uses)
+        sums.look(real, tun, LiveWay.told(ctx, if (parts.filmApp.front()) FilmApp.PKG else LiveWay.PKG), parts.box::uses)
     }
 
     /** The Wi-Fi and the cable, never the VPN's own line: what goes by that passes these too. */

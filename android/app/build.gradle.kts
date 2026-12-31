@@ -38,6 +38,8 @@ android {
         buildConfigField("long", "BUILT_AT", "${System.currentTimeMillis() / 86_400_000L * 86_400_000L}L")
         buildConfigField("String", "VPN_VERSION", "\"${parts.getValue("vpn")}\"")
         buildConfigField("String", "LIVE_VERSION", "\"${parts.getValue("live")}\"")
+        // empty: made without it
+        buildConfigField("String", "FILM_VERSION", "\"${if (findProject(":film") != null) parts.getValue("film") else ""}\"")
     }
 
     // A 32-bit box takes the armeabi-v7a APK, which has no sing-box and no PattN (IRNetFree ships them for arm64 only).
@@ -87,6 +89,8 @@ android {
 dependencies {
     implementation(project(":irnetfree"))
     implementation(project(":live"))
+    if (findProject(":film") != null) implementation(project(":film"))
+    else logger.warn("film/ is empty: this APK is without Kashi Film")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("dev.mobile:dadb:1.2.10")       // ShellKeys
     // The film player. 1.4 is the last to be had with compileSdk 34. Its sound decoder (AC3, DTS…) is in :sound, once built.

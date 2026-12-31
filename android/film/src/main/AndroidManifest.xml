@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- film/android/app/src/main/AndroidManifest.xml, for a part of Kashi. What differs from it:
+     - a process of its own (:film) and a task of its own, for the reasons of the live TV (android/live's manifest);
+     - no launcher icon and nothing exported: Kashi opens it, and the live TV by the action below;
+     - off until a phone has given the address of a server (FilmApp.kt): to all others it is not there. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application>
+        <activity
+            android:name="ir.kashi.vod.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:enabled="false"
+            android:exported="false"
+            android:icon="@drawable/vod_icon"
+            android:label="@string/vod_name"
+            android:launchMode="singleTask"
+            android:process=":film"
+            android:screenOrientation="sensorLandscape"
+            android:taskAffinity="ir.kashi.vod"
+            android:theme="@style/vod_Theme"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustPan">
+            <intent-filter>
+                <action android:name="ir.kashi.vod.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <!-- Ours: made before anything else in that process, it hands over the address (Handed.kt). Only Kashi asks it. -->
+        <provider
+            android:name="ir.kashi.vod.Handed"
+            android:authorities="${applicationId}.film"
+            android:exported="false"
+            android:process=":film" />
+    </application>
+</manifest>

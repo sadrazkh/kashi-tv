@@ -76,6 +76,8 @@ interface Box {
     fun forgetWifi(ssid: String): String?
     val films: Shelf
     val live: Live
+    /** Where Kashi Film finds its server ([FilmApp]), up to 20 seconds. */
+    fun vodAt(url: String): String?
     val youtube: YouTube
     val servers: Servers
     val cabinet: Cabinet
@@ -452,6 +454,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
                 val url = o.optString("url").trim()
                 if (o.opt("url") !is String || url.isNotEmpty() && !Links.allowed(url)) error(400, tx("این نشانی درست نیست", "This address is not right")) else unlessError(box.films.archiveAt(url))
             }
+            // where Kashi Film finds its server; empty: it is taken away
+            "POST /api/vod" -> if (o.opt("url") !is String || o.optString("url").length > 300) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else unless(box.vodAt(o.optString("url").trim()))
             "POST /api/archive/look" -> unlessError(box.films.archiveAgain())
             "POST /api/archive/keep" -> unlessError(box.films.archiveKeep(o.optString("id"), o.optInt("season", -1)))
             "POST /api/player" -> unless(box.films.player(o.optString("do"), if (o.has("to")) o.optLong("to") else if (o.has("ms")) o.optLong("ms") else o.optLong("n")))
