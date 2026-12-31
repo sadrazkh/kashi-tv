@@ -133,7 +133,7 @@ class Wifi(private val ctx: Context, private val shell: ShellKeys) {
         try {
             val hand = hand(); val own = wm
             // what an app has named Android looks for by itself; an app cannot do more than see that it is named
-            if (own != null && hand == Hand.ASKING && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) suggested(own).name(given.all())
+            if (own != null && hand == Hand.ASKING && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) suggested(own).name(given.all(), keeper.long)
             if (hand != Hand.SHELL && hand != Hand.OWN) return
             val a = json()                                      // this turns it on, too
             if (a.getString("ssid").isNotEmpty()) return        // Android was quicker
@@ -234,6 +234,9 @@ internal class WifiKeeper {
         val s = since ?: now.also { since = it }
         return now - s >= pause(tries)
     }
+
+    /** Six minutes: longer than a modem takes that was started together with the box. */
+    val long: Boolean get() = tries >= 3
 
     /** A round is over. */
     fun tried(now: Long) { tries++; since = now }
@@ -395,9 +398,13 @@ internal class WifiHands(private val wm: WifiManager) {
 @RequiresApi(Build.VERSION_CODES.R)
 @SuppressLint("MissingPermission")
 private class Suggested(private val ctx: Context, private val wm: WifiManager, private val connected: () -> Boolean) {
-    /** Those Android has forgotten with the power, or was not told of yet. */
-    fun name(given: List<Net>) {
-        if (wm.networkSuggestions.size < given.size) all(given).let { if (it.isNotEmpty()) wm.addNetworkSuggestions(it) }
+    /**
+     * Those Android has forgotten with the power, or was not told of yet. The first one ever has it ask on the TV, whoever sits before it: that is
+     * for a box that is without a net for [long], as in another home, and not for one whose modem is only slower than itself after a power cut.
+     */
+    fun name(given: List<Net>, long: Boolean) {
+        val named = wm.networkSuggestions.size
+        if (named < given.size && (named > 0 || long)) all(given).let { if (it.isNotEmpty()) wm.addNetworkSuggestions(it) }
     }
 
     fun forget(n: Net) { runCatching { wm.networkSuggestions.filter { it.ssid == n.ssid }.let { if (it.isNotEmpty()) wm.removeNetworkSuggestions(it) } } }

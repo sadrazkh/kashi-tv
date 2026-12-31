@@ -1342,8 +1342,15 @@ db.commit()`, file, ...mine3]);
     for (const m of quiet(() => sh('cmd wifi list-networks')).matchAll(/^(\d+)\s+AndroidWifi/gm)) quiet(() => sh('cmd wifi forget-network ' + m[1]));
     check('a box can be without any net', await within(async () => !(await nets()).ssid, 30), JSON.stringify(await nets())); await kashi();
     const joining = ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60).catch((e) => ({ status: 0, error: String(e) }));
-    const question = await within(async () => { const t = (await screen()).text; return /suggested/i.test(t) && t; }, 30); if (question) { shot('wifi-allow'); await tap(/^allow$/i); }
-    const j = await joining; note(`without the automatic set-up: ${j.status} ${j.error || ''}, ${question ? 'asked on the TV' : 'no question on the TV'}`);
+    const question = await within(async () => { const t = (await screen()).text; return /suggested/i.test(t) && t; }, 30); if (question) {
+      shot('wifi-allow');
+      // Kashi begins anew under that question, as after an update or with a backup, and the box's own home is what comes up behind it: that is nobody's app
+      adb('install', '-r', apk); await within(async () => (await state()).status === 200, 60);
+      const there = await until(() => top().startsWith(PKG), 40), still = /suggested/i.test((await screen()).text); check('a question of Android\'s own keeps Kashi away from nothing', there && still, `${top()} ${still}`); shot('wifi-allow-anew');
+      await tap(/^allow$/i);
+    }
+    let j = await joining; if (j.status !== 200 && !await within(async () => (await nets()).ssid === HOME_NET, 20)) { await kashi(); j = await ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60).catch((e) => ({ status: 0, error: String(e) })); }
+     note(`without the automatic set-up: ${j.status} ${j.error || ''}, ${question ? 'asked on the TV' : 'no question on the TV'}`);
     check('without the automatic set-up one "Allow" is enough', j.status === 200 || await within(async () => (await nets()).ssid === HOME_NET, 40), JSON.stringify([j, await nets()]) + radio());
   }
   if (sdk < 34) {

@@ -75,6 +75,9 @@ class WifiTest {
         assertFalse(k.due(89_999, up = false, busy = false)); assertTrue(k.due(90_000, up = false, busy = false))
         assertFalse("somebody is setting it", k.due(91_000, up = false, busy = true)); assertFalse("and then it waits anew", k.due(92_000, up = false, busy = false))
         assertFalse(k.due(900_000, up = true, busy = false)); assertFalse(k.due(900_001, up = false, busy = false)); assertTrue("it was up: as at first", k.due(925_001, up = false, busy = false))
+        val m = WifiKeeper(); var now = 0L; m.due(now, up = false, busy = false); val rounds = List(5) { while (!m.due(now, up = false, busy = false)) now += 1_000; m.long.also { m.tried(now) } to now / 1_000 }
+        assertEquals("Android asks on the TV only once it is no modem that is starting too", listOf(false to 25L, false to 75L, false to 175L, true to 375L, true to 775L), rounds)
+        m.due(now, up = true, busy = false); assertFalse("and anew after each time it was up", m.long)
         assertEquals(listOf(25L, 50L, 100L, 200L, 400L, 600L, 600L), listOf(0, 1, 2, 3, 4, 5, 500).map { WifiKeeper.pause(it) / 1_000 })
     }
 

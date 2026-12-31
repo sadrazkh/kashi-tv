@@ -51,18 +51,20 @@ class RemoteKeys : AccessibilityService() {
      * Home key and every start lead to it, and from here on to Kashi. It also passes by for a moment
      * between two apps, and speaks up from behind one: so what counts is what is there a little later.
      */
-    private fun onward(tries: Int = 8) {
+    private fun onward(tries: Int = 8, ms: Long = 350) {
         main.removeCallbacksAndMessages(null)
         main.postDelayed({
-            val shown = rootInActiveWindow?.packageName?.toString()
+            // one that was there before this service says nothing of itself: then the list of all windows tells, but only at the end, as between two apps it is not right yet
+            val top = rootInActiveWindow ?: if (tries == 0) front else null
+            val shown = runCatching { appOf(top) }.getOrNull()
             if (live !== this) return@postDelayed
-            if (shown == null) { if (tries > 0) onward(tries - 1) }
+            if (shown == null) { if (asks(top)) onward(tries, 2_000) else if (tries > 0) onward(tries - 1) }
             else if (shown in others && !Kashi.left && !Kashi.of(this).box.isHome()) {
                 // what a phone has just opened takes a while to show, and Kashi must not come over it
                 if (SystemClock.elapsedRealtime() - opened < 3_000) onward(tries)
                 else if (patience.may(SystemClock.elapsedRealtime())) runCatching { startActivity(HomeActivity.intent(this, "keys").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
-        }, 350)
+        }, ms)
     }
     override fun onInterrupt() {}
 
@@ -73,8 +75,14 @@ class RemoteKeys : AccessibilityService() {
     private val front: AccessibilityNodeInfo? get() = rootInActiveWindow
         ?: runCatching { windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root }.getOrNull()
 
-    /** The app in front. */
-    fun shown(): String? = runCatching { front?.packageName?.toString() }.getOrNull()
+    /** A question of Android's own, such as whether Kashi may name nets: it lies over an app, and is none that somebody opened. */
+    private fun asks(top: AccessibilityNodeInfo?) = top?.window?.type == AccessibilityWindowInfo.TYPE_SYSTEM
+    /** Whose [top] is; under such a question the app behind it, where Android tells of that one at all. */
+    private fun appOf(top: AccessibilityNodeInfo?): String? =
+        (if (asks(top)) windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root else top)?.packageName?.toString()
+
+    /** The app in front; null: it is not known. */
+    fun shown(): String? = runCatching { appOf(front) }.getOrNull()
 
     fun press(k: Key): Boolean = when (k) {
         Key.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
