@@ -206,7 +206,8 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
         } else {
             if (pkg == ctx.packageName || pkg in parts.box.launchers()) return tx("این یکی را نمی‌شود بست", "This one can’t be closed")
             if (!Api.APP.matches(pkg) || runCatching { ctx.packageManager.getApplicationInfo(pkg, 0) }.isFailure) return tx("این برنامه روی تلویزیون نصب نیست", "This app is not on the TV")
-            if (parts.shell.output("am force-stop $pkg", 8) == null) return NO_ADB.toString()
+            // Twice: where a screen of an app that hangs was still to come, Android 9 starts the app anew in the moment it ends it, and that one stays behind with nothing to show
+            if (parts.shell.output("am force-stop $pkg; sleep 0.3; am force-stop $pkg", 8) == null) return NO_ADB.toString()
         }
         parts.box.key(Key.HOME)
         return null

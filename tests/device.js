@@ -497,7 +497,8 @@ const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, 
     sh(`am force-stop ${SELF}`); await kashi(); sh(`am start -n ${SELF}/.Plays --ez hangs true`); await until(() => top().startsWith(SELF), 15); await sleep(1500); await kashi(); await sleep(3000);
     const hung = pidOf(SELF); sh(`am start -n ${SELF}/.Plays`); const told = await until(async () => (await state()).front === SELF, 15); check('an app that hangs in front is known to the phone', hung && told && pidOf(SELF) === hung, `${hung} ${pidOf(SELF)} ${JSON.stringify((({ front, now }) => ({ front, now }))(await state()))} ${top()} ${quiet(() => sh('dumpsys window | grep -E "mCurrentFocus=|mFocusedApp="'))}`);
     const t = Date.now(), shut = await ask('care/close', { pkg: SELF }), gone = await until(() => !pidOf(SELF), 10), away = Date.now() - t, back = await until(() => top().startsWith(PKG), 10), home = Date.now() - t;
-    check('and is closed from there', shut.status === 200 && gone && back, `${JSON.stringify(shut)} ${pidOf(SELF)} ${top()}`); note(`closed after ${away} ms, and Kashi there after ${home} ms`);
+    // Android 9 may start it anew in the moment it ends: a while later there is still nothing of it
+    await sleep(1500); const left = pidOf(SELF); check('and is closed from there', shut.status === 200 && gone && back && !left, `${JSON.stringify(shut)} ${hung} ${left} ${top()}`); note(`closed after ${away} ms, and Kashi there after ${home} ms`);
   }
   await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
   await goesDown('down moves the focus in another app', app.pkg);
