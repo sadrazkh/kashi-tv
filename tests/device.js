@@ -1346,7 +1346,7 @@ db.commit()`, file, ...mine3]);
       shot('wifi-allow');
       // Kashi begins anew under that question, as after an update or with a backup, and the box's own home is what comes up behind it: that is nobody's app
       adb('install', '-r', apk); await within(async () => (await state()).status === 200, 60);
-      const there = await until(() => top().startsWith(PKG), 40), still = /suggested/i.test((await screen()).text); check('a question of Android\'s own keeps Kashi away from nothing', there && still, `${top()} ${still}`); shot('wifi-allow-anew');
+      const there = await until(() => top().startsWith(PKG), 40), asksOn = /suggested/i.test((await screen()).text); check('a question of Android\'s own keeps Kashi away from nothing', there && asksOn, `${top()} ${asksOn}`); shot('wifi-allow-anew');
       await tap(/^allow$/i);
     }
     let j = await joining; if (j.status !== 200 && !await within(async () => (await nets()).ssid === HOME_NET, 20)) { await kashi(); j = await ask('wifi', { ssid: HOME_NET, pass: '' }, BOX, token, 60).catch((e) => ({ status: 0, error: String(e) })); }
