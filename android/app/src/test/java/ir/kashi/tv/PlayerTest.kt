@@ -37,12 +37,18 @@ class PlayerTest {
         assertEquals(1_000L, b.after(failed, 0))
     }
 
+    @Test fun whatIsLiveGoesOnWhereItIsByNow() {
+        assertEquals(1_000L, Breaks().after(PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW, 0))
+    }
+
     @Test fun aLineThatIsAwayIsWaitedFor() {
         val gone = PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
         assertNull("a file, or one that never ran", Breaks().after(gone, 0))
-        val b = Breaks { true }; var now = 0L
-        repeat(30) { assertEquals(5_000L, b.after(gone, now)); now += 20_000 }
-        assertNull("ten minutes are enough", b.after(gone, now)); assertEquals("it was back, and went again", 5_000L, b.after(gone, now + 61_000))
+        val b = Breaks { true }; var now = 7_000L
+        repeat(3) { assertEquals(5_000L, b.after(gone, now)); now += 20_000 }
+        repeat(28) { assertEquals("now and then", 15_000L, b.after(gone, now)); now += 30_000 }
+        assertNull("a quarter of an hour is enough", b.after(gone, now)); b.runs(); assertEquals("it was back, and went again", 5_000L, b.after(gone, now + 1_000))
+        b.runs(); assertEquals("a server that hung up in the middle", 5_000L, b.after(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, now + 2_000))
         assertNull(b.after(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 0)); assertEquals("and its decoder has its own", 1_000L, b.after(failed, 0))
     }
 }

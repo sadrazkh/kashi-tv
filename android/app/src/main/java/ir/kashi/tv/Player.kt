@@ -18,6 +18,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -39,7 +40,7 @@ class Player(private val ctx: Context) {
 
     /** As it is drawn, and as the phones read it. [said]: what is wrong with it, for the one before the TV. */
     data class Now(val at: Long = 0, val length: Long = 0, val paused: Boolean = false, val waiting: Boolean = true, val ended: Boolean = false, val said: Words? = null,
-                   val broken: Boolean = false, val subs: List<Words> = emptyList(), val sub: Int = -1, val sounds: List<Words> = emptyList(), val sound: Int = -1)
+                   val broken: Boolean = false, val away: Boolean = false, val subs: List<Words> = emptyList(), val sub: Int = -1, val sounds: List<Words> = emptyList(), val sound: Int = -1)
 
     /** Null: nothing is on. */
     val show = MutableStateFlow<Show?>(null)
@@ -79,12 +80,17 @@ class Player(private val ctx: Context) {
         p.addListener(object : Listener {
             override fun onPlayerError(e: PlaybackException) {
                 Log.w("Player", s.title, e)
-                val wait = breaks.after(e.errorCode, SystemClock.elapsedRealtime())
-                if (wait == null) now.value = now.value.copy(broken = true, waiting = false, said = why(e, s))
-                // where it stood, with a decoder of its own again
-                else main.postDelayed({ if (exo === p) p.prepare() }, wait)
+                // a server that has a fault of its own is no other than a line that is away
+                val code = if ((e.cause as? HttpDataSource.InvalidResponseCodeException)?.let { it.responseCode in 500..599 } == true) PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED else e.errorCode
+                val wait = breaks.after(code, SystemClock.elapsedRealtime())
+                if (wait == null) now.value = now.value.copy(broken = true, waiting = false, away = false, said = why(e, s))
+                // where it stood, with a decoder of its own again; what is live has gone on meanwhile
+                else {
+                    if (code in Breaks.AWAY) now.value = now.value.copy(away = true)
+                    main.postDelayed({ if (exo === p) { if (code == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) p.seekToDefaultPosition(); p.prepare() } }, wait)
+                }
             }
-            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_READY) { ran = true; stuck.runs() } }
+            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_READY) { ran = true; stuck.runs(); breaks.runs(); if (now.value.away) now.value = now.value.copy(away = false) } }
             override fun onTracksChanged(t: Tracks) = tracks(t)
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) = tell()
         })
@@ -218,20 +224,21 @@ internal class Stuck {
 /**
  * Whether a film that broke off goes on by itself. The box's decoder fails now and then with nothing wrong with the film: Android
  * took it for another app, or it was started anew. Three times within a minute is no chance any more, and what this box does not
- * know at all stays so. [net]: it comes from the net and ran before: a line that is away is waited for, for some minutes.
+ * know at all stays so. [net]: it comes from the net and ran before: a line that is away is waited for, for a quarter of an hour.
  */
 internal class Breaks(private val net: () -> Boolean = { false }) {
     private var times = 0
     private var last: Long? = null
-    private var away = 0
-    private var left: Long? = null
+    private var gone: Long? = null
+
+    /** It plays: a line that goes once more has all of its time again. */
+    fun runs() { gone = null }
 
     /** The ms to wait before it goes on, null: it is over. [code]: a PlaybackException's. */
     fun after(code: Int, now: Long): Long? {
         if (code in AWAY && net()) {
-            if (left.let { it == null || now - it > 60_000 }) away = 0
-            left = now
-            return if (away++ < 30) 5_000L else null
+            val away = now - (gone ?: now.also { gone = it })
+            return if (away < 60_000) 5_000L else if (away < 15 * 60_000) 15_000L else null
         }
         if (code !in AGAIN) return null
         if (last.let { it == null || now - it > 60_000 }) times = 0
@@ -239,8 +246,8 @@ internal class Breaks(private val net: () -> Boolean = { false }) {
         return if (times < 3) 1_000L * ++times else null
     }
 
-    private companion object {
-        val AGAIN = setOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED)
-        val AWAY = setOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
+    companion object {
+        private val AGAIN = setOf(PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED)
+        val AWAY = setOf(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
     }
 }

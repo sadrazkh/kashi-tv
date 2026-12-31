@@ -401,7 +401,7 @@ private fun roomOf(p: Places.Place) = (p.root.usableSpace to p.root.totalSpace).
                     val picture = pictureOf(cinema, show.file, Names.SOUND)
                     if (picture != null) Image(picture.asImageBitmap(), null, Modifier.size(230.dp).clip(TV_SHAPE), contentScale = ContentScale.Crop) else Drawing(Draw.SOUND, 130, Color.White)
                 }
-                if (now.waiting && !over) { val slow by produceState(false) { delay(1_200); value = true }; if (slow) Say(tx("کمی صبر کن…", "Wait a moment…"), 26, Modifier.align(Alignment.Center), color = Color.White, bold = true) }
+                if (now.waiting && !over) { val slow by produceState(false) { delay(1_200); value = true }; if (slow) Say(if (now.away) tx("ارتباط قطع شد. وقتی برگردد، خودش ادامه پیدا می‌کند.", "The connection is gone. This goes on by itself when it is back.") else tx("کمی صبر کن…", "Wait a moment…"), 26, Modifier.align(Alignment.Center), color = Color.White, bold = true) }
                 else if (now.paused && !menu && !over) Box(Modifier.align(Alignment.Center).size(110.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Drawing(Draw.PLAY, 66, Color.White) }
                 if (over) After(cinema, show, now, trouble, covered) { what -> scope.launch { trouble = withContext(Dispatchers.IO) { what() } ?: "" } }
                 else if (bar || menu || now.paused) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xe6000000))))
