@@ -101,6 +101,14 @@ test('the days are counted, and kept over a new start', (t) => {
   fs.writeFileSync(path.join(dir, 'customers.json'), '[{'); assert.throws(() => createCustomers(dir), /customers\.json/, 'half a list is not taken for none');
 });
 
+test('what cannot be written is not done', (t) => {
+  const dir = folder(t), x = createCustomers(dir), c = x.add({ name: 'x' }), full = fs.writeSync, log = console.error; t.after(() => { fs.writeSync = full; console.error = log; }); console.error = () => {};
+  fs.writeSync = () => { throw new Error('no space left'); };
+  for (const does of [() => x.add({ name: 'y' }), () => x.change(c.id, { name: 'z' }), () => x.anew(c.id), () => x.remove(c.id)]) assert.throws(does, /no space/);
+  assert.deepEqual(x.all().map((o) => [o.name, o.key]), [['x', c.key]]); assert.equal(x.of(c.key).id, c.id);
+  assert.equal(x.enters(x.of(c.key), 'tv'), '', 'a TV comes in all the same'); fs.writeSync = full; assert.equal(x.change(c.id, { name: 'z' }).name, 'z'); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'customers.json')))[0].boxes, ['tv']); x.end();
+});
+
 test('the bridge ends with its time too', async (t) => {
   const bridge = createBridge(); await new Promise((r) => bridge.socket.bind(0, '127.0.0.1', r)); t.after(() => bridge.socket.close());
   const { url, customers } = await relay(t, { bridge }), b = tv(), c = customers.add({ name: 'x' }), line = 'kashi' + '1'.repeat(27);
@@ -177,6 +185,8 @@ test('where nothing would outlive an update nobody is promised anything', async 
   const { url } = await relay(t, { lasting: false }), v = visitor(url); assert.equal((await v('me'))[1].lasting, false);
   assert.deepEqual(await v('start', { line: KEY, password: 'long enough' }), [409, { error: 'ready' }]);
   const root = folder(t); assert.ok(lasts(path.join(root, 'data'), root), 'no container'); fs.writeFileSync(path.join(root, '.dockerenv'), ''); assert.ok(!lasts(path.join(root, 'data'), root), 'in one, and not on a volume');
+  const on = (...lines) => { fs.mkdirSync(path.join(root, 'proc', 'self'), { recursive: true }); fs.writeFileSync(path.join(root, 'proc', 'self', 'mountinfo'), ['1 0 0:50 / / rw - overlay overlay rw', ...lines].join('\n') + '\n'); return lasts(path.join(root, 'data'), root); }, data = fs.realpathSync(path.join(root, 'data'));
+  assert.ok(!on()); assert.ok(on(`2 1 8:1 /v ${data} rw - ext4 /dev/sda1 rw`)); assert.ok(!on(`2 1 0:60 / ${data} rw - tmpfs tmpfs rw`), 'one in memory is none'); assert.ok(!on(`2 1 8:1 /v ${data}base rw - ext4 /dev/sda1 rw`), 'nor another one beside it');
 });
 
 test('a relay for everybody may have customers too, with a share of their own', async (t) => {

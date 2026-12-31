@@ -1,4 +1,8 @@
 {
+  "0.27.0": {
+    "fa": ["رله را می‌شود به دیگران هم داد، هر کس با تاریخ خودش", "گوشی می‌گوید اشتراک رله تا کی است"],
+    "en": ["The relay can be lent to others, each until a date", "The phone tells until when the relay may be used"]
+  },
   "0.26.3": {
     "fa": ["اینترنت که قطع و وصل شود، پخش خودش ادامه پیدا می‌کند"],
     "en": ["After an internet outage, playing goes on by itself"]

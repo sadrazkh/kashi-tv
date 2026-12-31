@@ -15,13 +15,18 @@ services:
       RELAY_OPEN: ${RELAY_OPEN:-}
       EACH_GB: ${EACH_GB:-}
       ALL_GB: ${ALL_GB:-}
+      DATA: /data
       UDP_PORT: 8443
       UDP_SHOWN: 443
     ports: ["0.0.0.0:443:8443/udp"]
     volumes:
       - ./server.js:/relay/server.js:ro
+      - ./customers.js:/relay/customers.js:ro
+      - ./panel:/relay/panel:ro
       - ./version:/relay/version:ro
       - ./web:/relay/web:ro
+      # the list of customers; start.sh makes it, for the image's own user
+      - /var/lib/kashi-relay:/data
     healthcheck:
       test: wget -qO /dev/null http://127.0.0.1:8080/
       interval: 20s

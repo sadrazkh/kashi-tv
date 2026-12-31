@@ -6,25 +6,27 @@
 #   sudo bash start.sh --open           a relay for everybody: a box needs no key. --closed: it needs one again, the same as before
 #   sudo bash start.sh --no-docker      without Docker in any case (Debian 12, Ubuntu 24.04 or newer)
 #   sudo bash start.sh --name           only says which name it would take
-#   sudo bash start.sh --remove         takes it all away
+#   sudo bash start.sh --new-password   the panel's password was forgotten: the next one is made as the first one was
+#   sudo bash start.sh --remove         takes it all away, the list of customers too
 #
-# It lives in /opt/kashi-relay; the key is in .env there, which only root reads.
+# It lives in /opt/kashi-relay; the key is in .env there, which only root reads. The list of customers is in /var/lib/kashi-relay.
 set -euo pipefail
 
-home=/opt/kashi-relay units=/etc/systemd/system port=8797
+home=/opt/kashi-relay data=/var/lib/kashi-relay units=/etc/systemd/system port=8797
 here="$(cd "$(dirname "$0")" && pwd)"
 
 say() { printf '%s\n' "$@"; }
 stop() { { echo; say "$@"; } >&2; exit 1; }
 usage() { stop 'این را نفهمیدم. یا فقط همین را بزن:' '  sudo bash start.sh' 'یا اگر دامنه داری، اسمش را هم جلویش بنویس:' '  sudo bash start.sh tv.example.com'; }
 
-way='' remove='' domain='' open='' ask_name=''
+way='' remove='' forgot='' domain='' open='' ask_name=''
 for a in "$@"; do
   case "$a" in
     --no-docker) way=plain ;;
     --remove) remove=1 ;;
     --open) open=1 ;;
     --closed) open=0 ;;
+    --new-password) forgot=1 ;;
     --name) ask_name=1 ;;
     -*) usage ;;
     *) domain="${a#http*://}"; domain="${domain%%/*}"; domain="${domain,,}" ;;
@@ -50,14 +52,19 @@ plain_off() {
   systemctl daemon-reload
   rm -rf /var/lib/private/kashi-caddy /var/lib/kashi-caddy
 }
+if [ -n "$forgot" ]; then
+  rm -f "$data/password.json"
+  say 'رمز پنل پاک شد؛ مشتری‌ها سر جایشان‌اند. نشانی پنل را باز کن و با خط رله یک رمز تازه بساز.'
+  exit 0
+fi
 
 if [ -n "$remove" ]; then
   left=()
   if [ -n "$(containers -a)" ]; then left+=("  docker image rm $(wanted)"); fi
   if [ -e "$units/kashi-relay.service" ]; then left+=('  apt purge nodejs caddy'); fi
   docker_off; plain_off
-  rm -rf "$home" "$here/.env"
-  say '' 'رله از این سرور پاک شد، کلیدش هم.'
+  rm -rf "$home" "$here/.env" "/var/lib/private/${data##*/}" "$data"
+  say '' 'رله از این سرور پاک شد، کلیدش و فهرست مشتری‌ها هم.'
   if [ -n "${left[*]}" ]; then say 'برنامه‌هایی که با آن‌ها کار می‌کرد مانده‌اند. اگر برای کار دیگری لازمشان نداری:' "${left[@]}"; fi
   exit 0
 fi
@@ -179,14 +186,14 @@ lay_down() {
   [ -n "$key" ] || key="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
   install -d -m 755 "$home"
   if [ "$here" != "$home" ]; then
-    rm -rf "$home/web"
+    rm -rf "$home/web" "$home/panel"
     rm -f "$home/version"
-    cp -r "$here"/{server.js,web,Caddyfile,docker-compose.yml,start.sh} "$home/"
+    cp -r "$here"/{server.js,customers.js,panel,web,Caddyfile,docker-compose.yml,start.sh} "$home/"
     if [ -f "$here/version" ]; then cp "$here/version" "$home/"; fi
   fi
   # Docker would make a folder of a file that is not there
   [ -f "$home/version" ] || : > "$home/version"
-  chmod -R u=rwX,go=rX "$home"/{server.js,version,web,Caddyfile,docker-compose.yml,start.sh}
+  chmod -R u=rwX,go=rX "$home"/{server.js,customers.js,panel,version,web,Caddyfile,docker-compose.yml,start.sh}
   # closed before the key is in it, and by chmod: where /opt has an access list of its own, umask is not asked
   : > "$home/.env.new"; chmod 600 "$home/.env.new"
   # an open one keeps its key too: closed again, it is the one the boxes know
@@ -198,6 +205,8 @@ lay_down() {
 }
 docker_on() {
   lay_down
+  # for "node" in the image
+  install -d -m 700 -o 1000 -g 1000 "$data"
   (cd "$home" && docker compose -p kashi-relay up -d --remove-orphans --force-recreate) ||
     stop 'Docker نتوانست رله را راه بیندازد؛ علتش بالاتر نوشته شده. بدون Docker امتحان کن:' "  sudo bash start.sh --no-docker $domain"
 }
@@ -222,7 +231,9 @@ StartLimitIntervalSec=0
 [Service]
 ExecStart=/usr/bin/node $home/server.js
 EnvironmentFile=$home/.env
-Environment=HOST=127.0.0.1 PORT=$port UDP_PORT=443
+Environment=HOST=127.0.0.1 PORT=$port UDP_PORT=443 DATA=$data
+StateDirectory=${data##*/}
+StateDirectoryMode=0700
 DynamicUser=yes
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 ProtectHome=yes
@@ -309,4 +320,5 @@ fi
 say '' 'رله آماده است. در گوشی به «بیشتر» و بعد «گوشی‌ها و راه دور» برو و این یک خط را آنجا بگذار:' '' "$line" '' \
   'بعد همان‌جا «امتحانش کن» را بزن. می‌گوید کار می‌کند یا نه.' '' "${about[@]}" '' \
   'پورت UDP 443 را هم در پنل شرکت سرور (فایروال) باز بگذار، تا گوشی و تلویزیون مستقیم و رمزشده به هم وصل شوند. بدون آن هم کار می‌کند، کندتر.' \
-  'اگر ufw روشن است:' '  ufw allow 443/udp'
+  'اگر ufw روشن است:' '  ufw allow 443/udp' '' \
+  'می‌خواهی رله را به دیگران هم بدهی، هر کس با خط و تاریخ خودش؟ این پنل را باز کن:' "  https://$domain/panel/" 'بار اول خط با کلید را می‌خواهد. آن خط فقط برای خودت است:' "  https://$domain#$(kept RELAY_KEY)"

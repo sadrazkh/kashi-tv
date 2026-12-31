@@ -242,11 +242,11 @@ jobs:
       - name: Every sentence in both languages
         run: node tests/words.js
       - name: The relay
-        run: node --test relay/test.js
+        run: node --test relay/test.js relay/test-customers.js
       - name: Pack the relay
         run: |
           mkdir -p pack/kashi-relay out
-          cp relay/server.js relay/docker-compose.yml relay/Caddyfile relay/start.sh relay/Dockerfile pack/kashi-relay/
+          cp -r relay/server.js relay/customers.js relay/panel relay/docker-compose.yml relay/Caddyfile relay/start.sh relay/Dockerfile pack/kashi-relay/
           cp -r web/remote pack/kashi-relay/web
           node tools/version.js | tee pack/kashi-relay/version
           (cd pack && zip -qr ../out/kashi-relay.zip kashi-relay)
@@ -257,7 +257,12 @@ jobs:
           curl -fsS "http://127.0.0.1:8099/b/$(printf '0%.0s' {1..32})/" | grep -q pairForm
           # and as a host that builds its Dockerfile does it
           docker build -q -t kashi-relay . && docker run -d --name kr -e RELAY_KEY=a-key-for-this-test -p 8098:8080 kashi-relay
-          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors "http://127.0.0.1:8098/b/$(printf '0%.0s' {1..32})/" | grep -q pairForm; docker rm -f kr
+          docker run -d --name kv -e RELAY_KEY=a-key-for-this-test -v kashi-data:/data -p 8097:8080 kashi-relay
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors "http://127.0.0.1:8098/b/$(printf '0%.0s' {1..32})/" | grep -q pairForm
+          # its panel promises to keep a list only where that outlives the container
+          for at in 8098:false 8097:true; do curl -fsS --retry 10 --retry-delay 1 --retry-all-errors "http://127.0.0.1:${at%:*}/panel/api/me" | tee /dev/stderr | grep -q "\"lasting\":${at#*:}"; done
+          curl -fsS -X POST -H 'X-Panel: 1' -d '{"line":"a-key-for-this-test","password":"for this test"}' http://127.0.0.1:8097/panel/api/start; docker restart -t 5 kv
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8097/panel/api/me | grep -q '"ready":true'; docker rm -f kr kv
       - uses: actions/upload-artifact@v4
         with: { name: kashi-relay, path: out, if-no-files-found: error }
 

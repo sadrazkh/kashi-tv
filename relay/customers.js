@@ -45,7 +45,14 @@ function createCustomers(dir, { now = Date.now, gone = () => {} } = {}) {
   const keys = new Map(), tvs = new Map();         // what a key's hash is worth, and whose a TV is
   let fresh = false;
   function known() { keys.clear(); tvs.clear(); for (const c of list) { keys.set(sha(c.key), c); for (const b of c.boxes) tvs.set(b, c); } }
-  const keep = () => { known(); write(at('customers.json'), list); };
+  /** Does it, and keeps it: what cannot be written is not done either, as it would be gone with the next start. */
+  function keep(does) {
+    const was = JSON.stringify(list), done = does();
+    try { write(at('customers.json'), list); } catch (e) { list.splice(0, list.length, ...JSON.parse(was)); known(); throw e; }
+    known(); return done;
+  }
+  /** Of a TV that comes or goes: it is not kept waiting for the disk to have room again. */
+  function note(does) { does(); known(); try { write(at('customers.json'), list); } catch (e) { console.error('customers.json: ' + e.message); } }
   const save = () => { if (!fresh) return; fresh = false; write(at('used.json'), use); };
   known();
   // tried once, before anybody is promised something
@@ -71,12 +78,12 @@ function createCustomers(dir, { now = Date.now, gone = () => {} } = {}) {
           if (!old) return 'many';
           drop(c, old); gone(old);
         }
-        it.leaves(box); c.boxes.push(box); keep();
+        it.leaves(box); note(() => c.boxes.push(box));
       } else if (c.boxes.indexOf(box) >= c.tvs) return 'many';           // it has fewer places than before
       use.seen[box] = now(); fresh = true; return '';
     },
     /** It came with another key, or without one. */
-    leaves(box) { const c = tvs.get(box); if (c) { drop(c, box); keep(); } },
+    leaves(box) { const c = tvs.get(box); if (c) note(() => drop(c, box)); },
     /** Whether so many bytes more may pass today, [more]: beyond the share by that part of it. They are counted. */
     may(c, n, more = 1) {
       if (it.no(c)) return false;
@@ -90,14 +97,14 @@ function createCustomers(dir, { now = Date.now, gone = () => {} } = {}) {
     all: () => list.map((c) => ({ ...c, boxes: c.boxes.map((b) => ({ id: b, seen: use.seen[b] || 0 })), today: use.days[c.id]?.[today()] || 0, month: Object.entries(use.days[c.id] || {}).reduce((a, [d, n]) => a + (d > today() - 30 ? n : 0), 0) })),
     add(o) {
       const f = fit({ until: null, tvs: 1, gb: 5, ...o }); if (!f?.name) return 'bad'; if (list.length >= MOST) return 'full';
-      const c = { id: crypto.randomBytes(6).toString('hex'), key: newKey(), on: true, made: now(), boxes: [], ...f }; list.push(c); keep(); return c;
+      const c = { id: crypto.randomBytes(6).toString('hex'), key: newKey(), on: true, made: now(), boxes: [], ...f }; return keep(() => { list.push(c); return c; });
     },
-    change(id, o) { const c = byId(id), f = fit(o); if (!c || !f) return 'bad'; Object.assign(c, f); keep(); return c; },
+    change(id, o) { const c = byId(id), f = fit(o); if (!c || !f) return 'bad'; return keep(() => Object.assign(c, f)); },
     /** The line it has is worth nothing from now on. */
-    anew(id) { const c = byId(id); if (!c) return 'bad'; c.key = newKey(); keep(); return c; },
+    anew(id) { const c = byId(id); if (!c) return 'bad'; return keep(() => { c.key = newKey(); return c; }); },
     /** One TV's place is free again. It comes back by itself where it still has the line, as long as there is a place. */
-    free(id, box) { const c = byId(id); if (!c?.boxes.includes(box)) return 'bad'; drop(c, box); keep(); gone(box); return c; },
-    remove(id) { const c = byId(id); if (!c) return 'bad'; const had = [...c.boxes]; list.splice(list.indexOf(c), 1); for (const b of had) delete use.seen[b]; delete use.days[id]; fresh = true; keep(); had.forEach(gone); return c; },
+    free(id, box) { const c = byId(id); if (!c?.boxes.includes(box)) return 'bad'; keep(() => drop(c, box)); gone(box); return c; },
+    remove(id) { const c = byId(id); if (!c) return 'bad'; const had = [...c.boxes]; keep(() => list.splice(list.indexOf(c), 1)); for (const b of had) delete use.seen[b]; delete use.days[id]; fresh = true; had.forEach(gone); return c; },
     save, end() { clearInterval(timer); save(); }
   };
   return it;
@@ -176,10 +183,14 @@ function createPanel(customers, { dir, key, web, version = '', lasting = true, u
   };
 }
 
-/** Whether a folder outlives this program's container: in one, that is only what lies on a volume of its own. */
+/** Whether a folder outlives this program's container: in one, that is only what lies on a volume of its own, and not one in memory. */
 function lasts(dir, root = '/') {
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(path.join(root, '.dockerenv')) && !fs.existsSync(path.join(root, 'run/.containerenv'))) return true;
-  return fs.statSync(dir).dev !== fs.statSync(root).dev;
+  let mounts; try { mounts = fs.readFileSync(path.join(root, 'proc/self/mountinfo'), 'utf8').split('\n'); } catch { return fs.statSync(dir).dev !== fs.statSync(root).dev; }
+  // 36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3 /dev/root rw — where it is mounted stands fifth, and its kind after the dash
+  const real = fs.realpathSync(dir), over = mounts.map((l) => ({ at: l.split(' ')[4]?.replaceAll('\\040', ' '), kind: / - (\S+)/.exec(l)?.[1] })).filter(({ at }) => at && (at === '/' || real === at || real.startsWith(at + '/')));
+  const last = over.sort((a, b) => b.at.length - a.at.length)[0];
+  return !!last && last.at !== '/' && last.kind !== 'tmpfs';
 }
 module.exports = { createCustomers, createPanel, lasts, fit };

@@ -18,13 +18,31 @@ function start(...args) {
 }
 const ask = (where, { method = 'GET', headers, body } = {}) => new Promise((ok, no) => {
   const r = https.request({ host: '127.0.0.1', servername: NAME, path: where, method, headers: { Host: NAME, ...headers }, rejectUnauthorized: false, agent: false, timeout: 40000 }, (a) => {
-    const parts = []; a.on('data', (c) => parts.push(c)); a.on('end', () => ok({ status: a.statusCode, type: a.headers['content-type'], body: Buffer.concat(parts) }));
+    const parts = []; a.on('data', (c) => parts.push(c)); a.on('end', () => ok({ status: a.statusCode, type: a.headers['content-type'], cookie: a.headers['set-cookie']?.[0].split(';')[0], body: Buffer.concat(parts) }));
   });
   r.on('timeout', () => r.destroy(new Error('timeout'))).on('error', no); r.end(body);
 });
 
 /** A box that brings no key: the status it gets. */
 const keyless = async () => (await ask('/box/hello', { method: 'POST', headers: { 'X-Box': SECRET }, body: '{}' })).status;
+
+/** The panel, as its page asks it: the password is made with the owner's [line], and one is put into the list, who comes in with a key of their own. */
+async function lends(how, line) {
+  let cookie = ''; const panel = async (name, o) => {
+    const a = await ask('/panel/api/' + name, { method: o ? 'POST' : 'GET', headers: { 'X-Panel': '1', ...(cookie && { Cookie: cookie }) }, body: o && JSON.stringify(o) }); if (a.cookie) cookie = a.cookie;
+    return { status: a.status, ...JSON.parse(a.body) };
+  };
+  const me = await panel('me'); check(`${how}: the panel is there, and what is written to it lasts`, me.lasting && !me.ready, JSON.stringify(me));
+  const in_ = await panel('start', { line, password: 'for this test' }), made = await panel('add', { name: 'x', until: Date.now() + 9e6 }), { all } = await panel('list');
+  check(`${how}: a customer is made in it`, in_.status === 200 && made.status === 200 && all?.length === 1, JSON.stringify([in_, made]));
+  return all?.[0].key;
+}
+/** Whether that customer's TV is let in, and no other. */
+async function lent(how, key) {
+  const box = crypto.randomBytes(32).toString('hex'), come = async (k, b) => (await ask('/box/hello', { method: 'POST', headers: { Authorization: 'Bearer ' + k, 'X-Box': b }, body: '{}' })).status;
+  const got = [await come(key, LENT), await come(key, box), await come('0'.repeat(32), box)]; check(`${how}: the customer's TV comes in, and no other`, got.join() === '200,403,401', got.join());
+}
+const LENT = crypto.randomBytes(32).toString('hex');
 
 /** Asks its UDP port 443 "how do I look from there", as a phone does: this machine's own port, or null. */
 const seen = () => new Promise((ok) => {
@@ -60,7 +78,7 @@ async function carries(how, line) {
   await Promise.all(answers);              // start.sh holds this process next, and one still on its way would be counted late
 }
 const free = () => sh(`ss -Hltun '( sport = :80 or sport = :443 )'`) === '';
-const nothing = () => !fs.existsSync(HOME) && !UNITS.some((u) => fs.existsSync(`/etc/systemd/system/${u}.service`)) && !fs.existsSync('/var/lib/kashi-caddy') && free()
+const nothing = () => !fs.existsSync(HOME) && !UNITS.some((u) => fs.existsSync(`/etc/systemd/system/${u}.service`)) && !['kashi-caddy', 'kashi-relay', 'private/kashi-relay'].some((d) => fs.existsSync('/var/lib/' + d)) && free()
   && sh('docker ps -aq --filter label=com.docker.compose.project=kashi-relay; docker volume ls -q --filter label=com.docker.compose.project=kashi-relay') === '';
 
 (async () => {
@@ -83,22 +101,26 @@ const nothing = () => !fs.existsSync(HOME) && !UNITS.some((u) => fs.existsSync(`
   check('Docker: it is told whether it is open, and needs no word where it is not', composed === 'RELAY_OPEN: "1"', composed);
   const first = start(NAME); check('Docker: it starts', first.ok && first.line && sh('systemctl is-active kashi-relay') !== 'active', first.said);
   await carries('Docker', first.line);
+  const theirs = await lends('Docker', first.line); await lent('Docker', theirs);
   check('Docker: it is found healthy', await until(() => sh('docker ps --filter label=com.docker.compose.service=relay --format "{{.Status}}"').includes('(healthy)'), 45), sh('docker ps'));
   let again = start(); check('Docker: again, and the key stays', again.ok && again.line === first.line, again.said);
-  await carries('Docker again', again.line);
+  await carries('Docker again', again.line); await lent('Docker again', theirs);
   r = start('--remove'); check('Docker: all of it goes away', r.ok && nothing(), r.said + sh('ls /opt; docker ps -a; docker volume ls'));
 
   // ---- without it
   const plain = start('--no-docker', NAME); check('no Docker: it starts', plain.ok && plain.line && plain.line !== first.line, plain.said + sh('systemctl status kashi-relay kashi-caddy --no-pager | tail -n 40'));
   await carries('no Docker', plain.line);
+  const hers = await lends('no Docker', plain.line); await lent('no Docker', hers);
   const pid = () => sh('systemctl show -p MainPID --value kashi-relay'), user = sh(`ps -o user= -p ${pid()}`);
   check('no Docker: it runs without rights, and only root reads the key', user && user !== 'root' && sh(`stat -c '%a %U' ${HOME}/.env`) === '600 root', user + sh(`ls -la ${HOME}`));
+  check('no Docker: and nobody but it the list of customers', sh(`stat -L -c '%a' /var/lib/kashi-relay`) === '700' && sh(`stat -c '%a' /var/lib/private/kashi-relay/customers.json`) === '600', sh('ls -la /var/lib/private/kashi-relay'));
   check('no Docker: it listens to nobody outside', !/(0\.0\.0\.0|\*|\[::\]):8797/.test(sh('ss -Hltn')), sh('ss -Hltn'));
   check('no Docker: both start with the server', UNITS.every((u) => sh(`systemctl is-enabled ${u}`) === 'enabled'));
   for (const u of UNITS) sh(`systemctl kill -s KILL ${u}`);
   check('no Docker: what falls stands up again', await until(async () => String((await ask('/')).body) === 'Kashi relay', 20));
   again = start(); check('no Docker: again, the same way, and the key stays', again.ok && again.line === plain.line && fs.existsSync('/etc/systemd/system/kashi-relay.service'), again.said);
-  await carries('no Docker again', again.line);
+  await carries('no Docker again', again.line); await lent('no Docker again', hers);
+  r = start('--new-password'); check('a password that was forgotten is made anew, with the list as it was', r.ok && fs.existsSync('/var/lib/kashi-relay/customers.json') && JSON.parse((await ask('/panel/api/me')).body).ready === false, r.said);
 
   // ---- for everybody, and back
   const opened = start('--open'); check('open: a line without a key', opened.ok && opened.line === `https://${NAME}`, opened.said);
@@ -107,7 +129,7 @@ const nothing = () => !fs.existsSync(HOME) && !UNITS.some((u) => fs.existsSync(`
   r = start('--remove'); check('no Docker: all of it goes away', r.ok && nothing(), r.said + sh('ls /opt /var/lib; ss -Hltnp'));
 
   // ---- from the one to the other
-  const docker = start(NAME), moved = start('--no-docker'); check('from Docker to none the key stays', docker.ok && moved.ok && moved.line === docker.line && sh('systemctl is-active kashi-relay') === 'active', moved.said);
-  await carries('moved', moved.line);
+  const docker = start(NAME), kin = await lends('before it moves', docker.line); await lent('before it moves', kin); const moved = start('--no-docker'); check('from Docker to none the key stays', docker.ok && moved.ok && moved.line === docker.line && sh('systemctl is-active kashi-relay') === 'active', moved.said);
+  await carries('moved', moved.line); await lent('moved', kin);
   start('--remove'); check('and nothing is left', nothing());
 })().catch((e) => check('the run finished', false, e.stack)).finally(() => done('Relay', () => fs.rmSync(dir, { recursive: true, force: true })));

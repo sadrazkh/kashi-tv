@@ -416,8 +416,12 @@ if (require.main === module) {
   let server; for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { try { server?.customers?.save(); } catch (e) { console.error(e.message); } process.exit(0); });
   const udp = Number(process.env.UDP_PORT) || 0, bridge = udp ? createBridge() : null, open = process.env.RELAY_OPEN === '1';
   const gb = (name) => (Number(process.env[name]) > 0 ? Number(process.env[name]) * GB : undefined);
+  // the owner's own TVs do not wait for a folder that only customers need. But where there are some, they are not to be shut out unsaid
+  let data = process.env.DATA || '';
+  try { if (data) { fs.mkdirSync(data, { recursive: true }); fs.accessSync(data, fs.constants.W_OK); } }
+  catch (e) { if (fs.existsSync(path.join(data, 'customers.json'))) fail(e); console.error(`${data} cannot be written, so there are no customers and no panel: ${e.message}`); data = ''; }
   try {
-    server = createRelay({ key: process.env.RELAY_KEY, data: process.env.DATA || '', open, each: gb('EACH_GB'), whole: gb('ALL_GB'), web, version, bridge, shown: Number(process.env.UDP_SHOWN) || udp }).on('error', fail).listen(port, process.env.HOST, () => console.log(`Kashi relay ${version} on port ${port}${open ? ', for everybody' : ''}`));
+    server = createRelay({ key: process.env.RELAY_KEY, data, open, each: gb('EACH_GB'), whole: gb('ALL_GB'), web, version, bridge, shown: Number(process.env.UDP_SHOWN) || udp }).on('error', fail).listen(port, process.env.HOST, () => console.log(`Kashi relay ${version} on port ${port}${open ? ', for everybody' : ''}`));
     bridge?.socket.once('error', fail).bind(udp, () => { bridge.socket.off('error', fail); console.log(`and its lines on UDP ${udp}`); });
   } catch (e) { fail(e); }
 }
