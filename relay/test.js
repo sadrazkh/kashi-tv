@@ -265,7 +265,7 @@ test('guessing the key ends too, but not for a box that is known', async (t) => 
   for (let i = 0; i < 100; i += 10) await Promise.all(Array.from({ length: 10 }, () => from('203.0.113.1', 'wrong', 'a'.repeat(64))));
   assert.equal(await from('203.0.113.1', KEY, 'a'.repeat(64)), 429);
   assert.equal(await from('203.0.113.1', KEY), 200);
-  assert.equal(await from('203.0.113.1', 'wrong'), 401);
+  assert.equal(await from('203.0.113.1', 'wrong'), 429, 'known by its own key, and no better a guesser than another');
   assert.equal(await from('203.0.113.2', KEY, 'a'.repeat(64)), 200);
 });
 

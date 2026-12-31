@@ -4,7 +4,7 @@
 const crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
 const { browser, check, done, sleep, until, port } = require('./chrome.js');
 const { createRelay } = require('../relay/server.js');
-const root = path.join(__dirname, '..'), PORT = port(8995), DEBUG = port(9595), SHOTS = process.env.SHOTS, KEY = 'a-key-for-this-test', URL_ = `http://localhost:${PORT}`, DAY = 24 * 3600000;
+const root = path.join(__dirname, '..'), PORT = port(9015), DEBUG = port(9605), SHOTS = process.env.SHOTS, KEY = 'a-key-for-this-test', URL_ = `http://localhost:${PORT}`, DAY = 24 * 3600000;
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'kashi-panel-')); let chrome, relay, on = true;
 const tv = () => { const secret = crypto.randomBytes(32).toString('hex'); return { secret, id: crypto.createHash('sha256').update(secret).digest('hex').slice(0, 32) }; };
 const box = (what, key, b) => fetch(`${URL_}/box/${what}`, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Box': b.secret }, body: '{}' });

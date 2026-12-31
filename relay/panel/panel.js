@@ -34,7 +34,7 @@ async function begin() {
   $('room').hidden = true; $('door').hidden = false;
   const first = !me.ready, stuck = first && (!me.lasting || !me.usable);
   $('doorForm').hidden = stuck; $('lineRow').hidden = !first; $('forgot').hidden = first; $('doorGo').textContent = first ? 'بساز' : 'ورود'; $('password').autocomplete = first ? 'new-password' : 'current-password';
-  $('doorText').textContent = !first ? 'رمز پنل را بزن.' : !me.usable ? 'اول برای رله کلید بگذار (RELAY_KEY)، بعد این‌جا برگرد.'
+  $('doorText').textContent = !first ? 'رمز پنل را بزن.' : !me.usable ? 'اول برای رله یک کلید ۱۲ حرفی یا بلندتر بگذار (RELAY_KEY)، بعد این‌جا برگرد.'
     : !me.lasting ? 'این رله هنوز جای ماندگار ندارد و فهرست مشتری‌ها با اولین به‌روزرسانی پاک می‌شد. در پنل سرورت برای همین برنامه یک فضای دائمی با مسیر ‎/data بساز، دوباره مستقرش کن و این‌جا برگرد.'
     : 'اولین بار است. خط رله‌ی خودت را بگذار تا معلوم شود صاحبش تویی، و یک رمز برای این پنل بساز، دست‌کم ۸ حرف.';
   if (!stuck) $(first ? 'line' : 'password').focus();

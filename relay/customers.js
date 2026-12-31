@@ -51,9 +51,11 @@ function createCustomers(dir, { now = Date.now, gone = () => {} } = {}) {
     try { write(at('customers.json'), list); } catch (e) { list.splice(0, list.length, ...JSON.parse(was)); known(); throw e; }
     known(); return done;
   }
-  /** Of a TV that comes or goes: it is not kept waiting for the disk to have room again. */
-  function note(does) { does(); known(); try { write(at('customers.json'), list); } catch (e) { console.error('customers.json: ' + e.message); } }
-  const save = () => { if (!fresh) return; fresh = false; write(at('used.json'), use); };
+  /** Of a TV that comes or goes: written in a moment, once for all of them, or who does that without end would keep the disk busy and everybody waiting. */
+  let soon = null;
+  function note() { soon ||= setTimeout(() => { try { noted(); } catch (e) { console.error('customers.json: ' + e.message); } }, 1000).unref(); }
+  function noted() { if (soon) { clearTimeout(soon); soon = null; write(at('customers.json'), list); } }
+  const save = () => { noted(); if (!fresh) return; fresh = false; write(at('used.json'), use); };
   known();
   // tried once, before anybody is promised something
   write(at('used.json'), use);
@@ -78,12 +80,12 @@ function createCustomers(dir, { now = Date.now, gone = () => {} } = {}) {
           if (!old) return 'many';
           drop(c, old); gone(old);
         }
-        it.leaves(box); note(() => c.boxes.push(box));
+        it.leaves(box); c.boxes.push(box); tvs.set(box, c); note();
       } else if (c.boxes.indexOf(box) >= c.tvs) return 'many';           // it has fewer places than before
       use.seen[box] = now(); fresh = true; return '';
     },
-    /** It came with another key, or without one. */
-    leaves(box) { const c = tvs.get(box); if (c) note(() => drop(c, box)); },
+    /** It came with another key, or without one: it begins anew, as whose it is now. */
+    leaves(box) { const c = tvs.get(box); if (c) { drop(c, box); note(); gone(box); } },
     /** Whether so many bytes more may pass today, [more]: beyond the share by that part of it. They are counted. */
     may(c, n, more = 1) {
       if (it.no(c)) return false;
@@ -122,6 +124,7 @@ const same = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(s
  */
 function createPanel(customers, { dir, key, web, version = '', lasting = true, up = () => false }) {
   const page = path.join(__dirname, 'panel'), secret = path.join(dir, 'password.json'), stays = new Map();       // a cookie's hash → until when
+  const usable = String(key || '').length >= 12;                    // an open relay asks for none, and may have a short one
   let working = 0;
   const password = () => read(secret, null);
   /** Slow by intent, so only a few at a time. null: too many now. */
@@ -131,7 +134,8 @@ function createPanel(customers, { dir, key, web, version = '', lasting = true, u
   }
   async function set(given) { const salt = crypto.randomBytes(16).toString('hex'); write(secret, { salt, hash: (await slow(given, salt)).toString('hex') }); stays.clear(); }
   const mine = (req) => sha((req.headers.cookie || '').split(/; */).find((c) => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1) || '');
-  const inside = (req) => stays.get(mine(req)) > Date.now();
+  // where the password was taken away, who came in with it is out too
+  const inside = (req) => stays.get(mine(req)) > Date.now() && !!password();
   function enter() {
     for (const [k, till] of stays) if (till <= Date.now() || stays.size > 50) stays.delete(k);
     const t = crypto.randomBytes(32).toString('hex'); stays.set(sha(t), Date.now() + STAY);
@@ -147,7 +151,7 @@ function createPanel(customers, { dir, key, web, version = '', lasting = true, u
       return send(res, 200, TYPES[file.split('.').pop()], fs.readFileSync(path.join(from, file)), { ...RULES, 'Cache-Control': from === web ? 'max-age=604800' : 'no-cache' });
     }
     const name = what.slice(4);
-    if (req.method === 'GET' && name === 'me') return json(200, { ready: !!password(), in: inside(req), lasting, version, usable: !!key });
+    if (req.method === 'GET' && name === 'me') return json(200, { ready: !!password(), in: inside(req), lasting, version: inside(req) ? version : '', usable });
     if (req.method === 'GET' && name === 'list') return inside(req) ? json(200, { all: customers.all().map((c) => ({ ...c, boxes: c.boxes.map((b) => ({ ...b, up: up(b.id) })) })) }) : json(401, {});
     // a form of another site can bring neither this header nor the cookie
     if (req.method !== 'POST' || req.headers['x-panel'] !== '1') return json(404, {});
@@ -160,7 +164,7 @@ function createPanel(customers, { dir, key, web, version = '', lasting = true, u
       if (tired(guess, most)) return json(429, { error: 'wait' });
       const is = password();
       if (name === 'start') {
-        if (is || !key || !lasting) return json(409, { error: 'ready' });
+        if (is || !usable || !lasting) return json(409, { error: 'ready' });
         if (!same(String(o.line || '').trim().split('#').pop().trim(), key)) { wrong(guess); return json(403, { error: 'line' }); }
         if (!long(o.password)) return json(400, { error: 'short' });
         await set(o.password); return json(200, {}, enter());

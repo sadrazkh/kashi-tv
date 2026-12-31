@@ -8,7 +8,8 @@ services:
   relay:
     image: node:22-alpine
     command: node /relay/server.js
-    user: node
+    # nobody's on the server: what it writes is for nobody else there to read (start.sh)
+    user: '8797:8797'
     read_only: true
     environment:
       RELAY_KEY: ${RELAY_KEY:?run start.sh first}
@@ -25,7 +26,7 @@ services:
       - ./panel:/relay/panel:ro
       - ./version:/relay/version:ro
       - ./web:/relay/web:ro
-      # the list of customers; start.sh makes it, for the image's own user
+      # the list of customers; start.sh makes it, for the user above
       - /var/lib/kashi-relay:/data
     healthcheck:
       test: wget -qO /dev/null http://127.0.0.1:8080/

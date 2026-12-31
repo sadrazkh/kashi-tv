@@ -101,7 +101,7 @@ const nothing = () => !fs.existsSync(HOME) && !UNITS.some((u) => fs.existsSync(`
   check('Docker: it is told whether it is open, and needs no word where it is not', composed === 'RELAY_OPEN: "1"', composed);
   const first = start(NAME); check('Docker: it starts', first.ok && first.line && sh('systemctl is-active kashi-relay') !== 'active', first.said);
   await carries('Docker', first.line);
-  const theirs = await lends('Docker', first.line); await lent('Docker', theirs);
+  const theirs = await lends('Docker', first.line); check('Docker: nobody else on the server reads the list', sh(`stat -c '%a %u' /var/lib/kashi-relay /var/lib/kashi-relay/customers.json; getent passwd 8797`) === '700 8797\n600 8797', sh('ls -lan /var/lib/kashi-relay')); await lent('Docker', theirs);
   check('Docker: it is found healthy', await until(() => sh('docker ps --filter label=com.docker.compose.service=relay --format "{{.Status}}"').includes('(healthy)'), 45), sh('docker ps'));
   let again = start(); check('Docker: again, and the key stays', again.ok && again.line === first.line, again.said);
   await carries('Docker again', again.line); await lent('Docker again', theirs);

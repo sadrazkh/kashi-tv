@@ -205,8 +205,8 @@ lay_down() {
 }
 docker_on() {
   lay_down
-  # for "node" in the image
-  install -d -m 700 -o 1000 -g 1000 "$data"
+  # for the user it runs as (docker-compose.yml)
+  install -d -m 700 -o 8797 -g 8797 "$data"
   (cd "$home" && docker compose -p kashi-relay up -d --remove-orphans --force-recreate) ||
     stop 'Docker نتوانست رله را راه بیندازد؛ علتش بالاتر نوشته شده. بدون Docker امتحان کن:' "  sudo bash start.sh --no-docker $domain"
 }

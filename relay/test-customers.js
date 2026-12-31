@@ -1,6 +1,6 @@
 'use strict';
 // node --test relay/test-customers.js — others whom the relay's owner lets in (customers.js), and the panel in which that is said.
-const test = require('node:test'), assert = require('node:assert'), crypto = require('crypto'), dgram = require('dgram'), fs = require('fs'), os = require('os'), path = require('path');
+const test = require('node:test'), assert = require('node:assert'), crypto = require('crypto'), dgram = require('dgram'), fs = require('fs'), http = require('http'), os = require('os'), path = require('path');
 const { createRelay, createBridge } = require('./server'), { createCustomers, lasts, fit } = require('./customers');
 const KEY = 'a key of the relay', DAY = 24 * 3600000, WEB = path.join(__dirname, '..', 'web', 'remote');
 const tv = () => { const secret = crypto.randomBytes(32).toString('hex'); return { secret, id: crypto.createHash('sha256').update(secret).digest('hex').slice(0, 32) }; };
@@ -79,6 +79,38 @@ test('so many TVs and no more, and a place that is free again', async (t) => {
   customers.change(c.id, { tvs: 1 }); assert.deepEqual([(await box(url, 'hello', c.key, a)).status, (await box(url, 'hello', c.key, b)).status], [200, 403], 'fewer than before');
 });
 
+/** Asks with its head now, and with its body when it is told to. */
+function slowly(url, what, key, b) {
+  const r = http.request(`${url}/box/${what}`, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Box': b.secret, 'Content-Length': 2 } }); r.flushHeaders();
+  const answer = new Promise((ok, no) => { r.on('response', (a) => { a.resume(); ok(a.statusCode); }).on('error', no); }); return () => { r.end('{}'); return answer; };
+}
+
+test('one that was taken away while it was asking is not taken for the owner\'s own', async (t) => {
+  const { url, customers } = await relay(t), b = tv(), c = customers.add({ name: 'x' }), d = customers.add({ name: 'y' });
+  const polls = [slowly(url, 'poll', c.key, b), slowly(url, 'watch', c.key, b)]; await nap(80); assert.equal(customers.ofBox(b.id).id, c.id); customers.remove(c.id);
+  for (const p of polls) assert.equal(await p(), 409); assert.equal((await phone(url, b, 'api/state', '{}')).status, 503); assert.equal((await phone(url, b, '', null)).status, 200, 'it is no box here at all');
+  for (const [name, does] of [['free', () => customers.free(d.id, b.id)], ['anew', () => customers.anew(d.id)]]) { const p = slowly(url, 'poll', customers.all()[0].key, b); await nap(60); does(); assert.equal(await p(), 409, name); }
+});
+
+test('on a relay for everybody a customer\'s TV that comes without its key begins as anybody\'s', async (t) => {
+  const { url, customers } = await relay(t, { open: true, least: 50 }), b = tv(), c = customers.add({ name: 'x' });
+  assert.equal((await box(url, 'watch', c.key, b, { after: 60000, sends: [{ url: 'https://fcm.googleapis.com/x', headers: {}, body: 'eA==' }] })).status, 200);
+  assert.equal((await box(url, 'hello', '', b)).status, 200); assert.equal(customers.ofBox(b.id), null); assert.deepEqual((await said(phone(url, b)))[1].since, undefined, 'nothing of it is kept, or there would be no end to them');
+});
+
+test('a customer\'s TV does not guess the owner\'s key', async (t) => {
+  const { url, customers } = await relay(t), b = tv(), c = customers.add({ name: 'x' }), from = { 'X-Forwarded-For': '203.0.113.7' };
+  const come = (key, what = 'poll') => fetch(`${url}/box/${what}`, { method: 'POST', headers: { ...from, Authorization: 'Bearer ' + key, 'X-Box': b.secret }, body: '{}' }).then((r) => r.status);
+  assert.equal(await come(c.key), 200); for (let i = 0; i < 100; i++) assert.equal(await come('guess ' + i, 'hello'), 401);
+  assert.equal(await come(KEY, 'hello'), 429, 'not even the right one'); assert.equal(await come(c.key), 200, 'and its own is as good as before');
+});
+
+test('who comes and goes without end does not keep the disk busy', (t) => {
+  const dir = folder(t), x = createCustomers(dir), [a, b] = [x.add({ name: 'a' }), x.add({ name: 'b' })], real = fs.writeSync; let n = 0; t.after(() => { fs.writeSync = real; }); fs.writeSync = (...o) => { n++; return real(...o); };
+  for (let i = 0; i < 200; i++) assert.equal(x.enters(i % 2 ? a : b, 'tv'), ''); assert.equal(n, 0); x.save(); assert.ok(n <= 2); fs.writeSync = real;
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'customers.json'))).map((c) => c.boxes), [['tv'], []], 'and what is so in the end is kept'); x.end();
+});
+
 test('a TV that has not come for a week gives its place', (t) => {
   let now = 1.8e12; const cut = [], x = createCustomers(folder(t), { now: () => now, gone: (b) => cut.push(b) }), c = x.add({ name: 'x' });
   assert.equal(x.enters(c, 'old'), ''); now += 6 * DAY; assert.equal(x.enters(c, 'new'), 'many'); now += 2 * DAY; assert.equal(x.enters(c, 'new'), ''); assert.deepEqual([c.boxes, cut], [['new'], ['old']]); x.end();
@@ -90,6 +122,7 @@ test('each has a share of a day, and with it used up the buttons still go', asyn
   assert.equal((await phone(url, a, 'api/sealed', Buffer.alloc(1 << 20))).status, 200); assert.ok(customers.all()[0].today >= 2 << 20, 'there and back');
   assert.ok(customers.may(c, 97e6)); const [status, no] = await said(phone(url, b, 'api/sealed', Buffer.alloc(1 << 20))); assert.deepEqual([status, no.share], [429, true], 'one share for all its TVs');
   assert.equal((await phone(url, b)).status, 200); assert.equal((await phone(url, o, 'api/sealed', Buffer.alloc(1 << 20))).status, 200, 'and none for another');
+  const was = customers.all()[1].today; await phone(url, o, 'api/sealed?x=' + 'y'.repeat(9000)); assert.ok(customers.all()[1].today - was > 9000, 'what stands beside the body counts too');
 });
 
 test('the days are counted, and kept over a new start', (t) => {
@@ -166,6 +199,11 @@ test('the panel: what is done in it', async (t) => {
   assert.equal((await v('add', { name: 'x'.repeat(5000) }))[0], 413); assert.equal((await v('remove', { id }))[0], 200); assert.deepEqual((await v('list'))[1].all, []); assert.equal(customers.of(c.key), null);
 });
 
+test('the panel: a password that was taken away shuts out who is in', async (t) => {
+  const data = folder(t), { url } = await relay(t, { data, version: '9.9.9' }), v = visitor(url); assert.equal((await v('me'))[1].version, ''); await v('start', { line: KEY, password: 'long enough' }); assert.equal((await v('me'))[1].version, '9.9.9');
+  fs.rmSync(path.join(data, 'password.json')); assert.equal((await v('list'))[0], 401); assert.deepEqual((await v('me'))[1], { ready: false, in: false, lasting: true, version: '', usable: true });
+});
+
 test('the panel: guessing ends', async (t) => {
   const { url } = await relay(t), v = visitor(url); await v('start', { line: KEY, password: 'long enough' });
   // through a proxy beside it that says who asks
@@ -182,6 +220,7 @@ test('the panel: its page, and none where there are no customers', async (t) => 
 });
 
 test('where nothing would outlive an update nobody is promised anything', async (t) => {
+  const short = await relay(t, { open: true, key: 'short' }), w = visitor(short.url); assert.equal((await w('me'))[1].usable, false); assert.equal((await w('start', { line: 'short', password: 'long enough' }))[0], 409, 'nor with a key that could be guessed');
   const { url } = await relay(t, { lasting: false }), v = visitor(url); assert.equal((await v('me'))[1].lasting, false);
   assert.deepEqual(await v('start', { line: KEY, password: 'long enough' }), [409, { error: 'ready' }]);
   const root = folder(t); assert.ok(lasts(path.join(root, 'data'), root), 'no container'); fs.writeFileSync(path.join(root, '.dockerenv'), ''); assert.ok(!lasts(path.join(root, 'data'), root), 'in one, and not on a volume');

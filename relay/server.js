@@ -166,7 +166,7 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
   const open = new Map();                   // request id → { box, done }
   const guesses = new Map();                // whose → { n, till }: wrong keys and codes of the last minutes, the oldest first
   // a TV that has no customer any more is nobody's until it comes again: what it waits with would let its phones in as the owner's own
-  const customers = data ? createCustomers(data, { gone: (id) => { const b = boxes.get(id); boxes.delete(id); if (b?.poll) json(b.poll, 200, { asks: [] }); } }) : null;
+  const customers = data ? createCustomers(data, { gone: (id) => { const b = boxes.get(id), res = b?.poll; boxes.delete(id); if (res) { b.poll = null; json(res, 200, { asks: [] }); } } }) : null;
   const panel = customers && createPanel(customers, { dir: data, key, web, version, lasting: !!lasting, up: (id) => { const b = boxes.get(id); return !!b && (!!b.poll || Date.now() - b.seen < gone); } });
 
   /** For everybody those that cannot be told from each other are one: nobody goes without an end. */
@@ -194,7 +194,7 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
     req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no); req.on('close', () => no(new Error('cut')));
   });
 
-  const boxOf = (id) => { if (!boxes.has(id)) boxes.set(id, { asks: [], poll: null, seen: 0, watch: null, held: new Map(), used: 0, from: '' }); return boxes.get(id); };
+  const boxOf = (id) => { if (!boxes.has(id)) boxes.set(id, { asks: [], poll: null, seen: 0, watch: null, held: new Map(), used: 0, from: '', by: '' }); return boxes.get(id); };
   /** Is there room for one more, that nobody vouches for? One that has been away for an hour gives its place. */
   function room(whose) {
     if (tired(whose && 'new ' + whose, NEW)) return false;
@@ -271,8 +271,9 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
     const id = sha(secret).toString('hex').slice(0, 32), c = customers?.of(given), whose = whom(req) || c?.id || '', locked = all || !!c;
     // a TV that is not let in any more is silent here: that is no news for its phones
     const quiet = () => { const b = boxes.get(id); if (b) b.watch = null; };
-    // a box that has been here is let in whoever else guesses from its address: half a town may share one
-    if (!boxes.has(id) && tired(whose)) return json(res, 429, { error: 'wait' });
+    // a box that has been here is let in whoever else guesses from its address: half a town may share one. But by what it came with, and no other
+    const by = sha(given).toString('hex');
+    if (boxes.get(id)?.by !== by && tired(whose)) return json(res, 429, { error: 'wait' });
     if ((!locked && !crypto.timingSafeEqual(sha(given), sha(key))) || !/^[0-9a-f]{64}$/.test(secret)) { wrong(whose); if (customers?.ofBox(id)) quiet(); return json(res, 401, { error: 'key' }); }
     const no = c ? customers.enters(c, id) : (customers?.leaves(id), '');
     if (no) {
@@ -287,6 +288,8 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
     if (what === 'answer' && (raw ? open.get(raw)?.box !== id : locked)) { req.resume(); return json(res, 200, {}); }
     res.on('close', () => { if (!kept) load.free(); });
     const sent = await read(req, what === 'watch' ? WATCH_BODY : what === 'answer' ? BOX_BODY : WORDLESS, load.take), body = raw ? {} : JSON.parse(sent.toString('utf8') || '{}');
+    // it was let in before its body came. By now it may be nobody's customer, and would be taken for one of the owner's own
+    if (customers && (customers.ofBox(id) !== c || (c && customers.of(given) !== c))) return json(res, 409, { error: 'again' });
     if (what === 'hello') return json(res, 200, { box: id, raw: true, watch: true, ...(!bridge && { udp: false }), ...(locked && { open: true }), ...till, ...(version && { version }) });
     if (what === 'answer') {
       const w = open.get(raw || body.id);
@@ -298,13 +301,13 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
       const { after, sends } = body, words = Array.isArray(sends) && sends.length <= WORDS ? sends.map(word) : [null];
       if (words.includes(null) || (words.length && !(after >= least && after <= MOST))) return json(res, 400, { error: 'watch' });
       const b = boxOf(id), told = b.watch?.told || b.watch?.going;       // one on its way may still arrive
-      b.seen = Date.now(); b.from = whose; b.watch = words.length ? { after, words, next: 0, going: 0, told: 0 } : null;
+      b.seen = Date.now(); b.from = whose; b.by = by; b.watch = words.length ? { after, words, next: 0, going: 0, told: 0 } : null;
       return json(res, 200, { told: told ? Date.now() - told : null });
     }
     if (what !== 'poll') return json(res, 404, {});
     const b = boxOf(id);
     if (b.poll) json(b.poll, 200, { asks: [], ...till });         // an older wait of the same box, its line gone
-    b.poll = res; b.till = till; b.seen = Date.now(); b.from = whose;
+    b.poll = res; b.till = till; b.seen = Date.now(); b.from = whose; b.by = by;
     const timer = setTimeout(() => { if (b.poll === res) { b.poll = null; b.seen = Date.now(); json(res, 200, { asks: [], ...till }); } }, hold);
     // its line is gone, not the box: that was here until now, and most often is back in a moment
     res.on('close', () => { clearTimeout(timer); if (b.poll === res) { b.poll = null; b.seen = Date.now(); } });
@@ -355,7 +358,8 @@ function createRelay({ key, open: all = false, each = all ? 5 * GB : Infinity, w
     busy();
     const load = holds(b, whom(req)); res.on('close', load.free);
     const body = await read(req, name === 'api/line' ? WORDLESS : PHONE_BODY, load.take), most = () => json(res, 429, { error: tx('سهم امروز این تلویزیون از رله تمام شد. دکمه‌ها کار می‌کنند، تصویر فردا برمی‌گردد.', 'This TV has used up its share of the relay for today. The buttons work, and the picture is back tomorrow.'), share: true });
-    if (!may(id, body.length, SMALL)) return most();
+    // what stands beside the body goes to the box as well
+    if (!may(id, body.length + url.search.length + String(req.headers.authorization || '').length, SMALL)) return most();
     busy();                                               // many may have begun at once
     const query = Object.fromEntries(url.searchParams);
     if (name === 'api/line') {
