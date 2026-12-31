@@ -100,7 +100,7 @@ async function goesDown(what, pkg) {
 const forward = () => { adb('forward', 'tcp:18765', 'tcp:8765'); quiet(() => adb('emu', 'redir', 'add', 'tcp:18766:8765')); quiet(() => adb('emu', 'redir', 'add', 'udp:18767:8766')); };
 
 /** A film site on this machine: a film, a page with a link to it, and one that comes slowly until [site.fast]. */
-const FILM = fs.readFileSync(path.join(__dirname, 'film.mkv')), BIG = Buffer.alloc(24 << 20), SITE = 8795, site = { fast: false, asked: [], mute: false, gone: false };
+const FILM = fs.readFileSync(path.join(__dirname, 'film.mkv')), FOUR = fs.readFileSync(path.join(__dirname, 'live.ts')), BIG = Buffer.alloc(24 << 20), SITE = 8795, site = { fast: false, asked: [], mute: false, gone: false };
 const ARCHIVE = { name: 'آرشیو آزمایش', items: [
   { id: 'rain', title: 'فیلم بارانی', year: 2001, group: 'فیلم', about: 'یک فیلم کوتاه.', poster: 'photo.jpg', url: 'rain.mkv' },
   { id: 'house', title: 'سریال خانه', group: 'سریال', poster: 'photo.jpg', seasons: [{ episodes: [{ url: 'h1.mkv' }, { url: 'h2.mkv' }] }, { episodes: [{ url: 'h3.mkv' }] }] },
@@ -114,8 +114,14 @@ Object.assign(http.createServer((q, res) => {
   if (q.url === '/my/photo.jpg') { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(fs.readFileSync(path.join(__dirname, 'photo.jpg'))); }
   // to be counted. This end does not hang up on nc: see bigBy
   if (q.url.startsWith('/big')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length, Connection: 'close' }); return q.url === '/big' ? res.write(BIG, () => setTimeout(() => res.end(), 60000).unref()) : res.end(BIG); }
-  if (!q.url.endsWith('.mkv')) { res.writeHead(404); return res.end(); }
   if (site.gone) return q.socket.destroy();                    // the internet is away
+  // a channel that is live: the same four seconds over and over, each in its turn by the clock
+  if (q.url === '/own1.m3u8') {
+    const n = Math.floor(Date.now() / 4000) - 6; res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', Connection: 'close' });
+    return res.end(`#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:${n}\n#EXT-X-DISCONTINUITY-SEQUENCE:${n}\n` + [0, 1, 2, 3, 4, 5].map((i) => `#EXT-X-DISCONTINUITY\n#EXTINF:4.0,\n/own-${n + i}.ts\n`).join(''));
+  }
+  if (/^\/own-\d+\.ts$/.test(q.url)) { res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': FOUR.length, Connection: 'close' }); return res.end(FOUR); }
+  if (!q.url.endsWith('.mkv')) { res.writeHead(404); return res.end(); }
   if (site.mute) { site.mute = false; return; }                // a line that carries nothing, and does not say so
   const from = Number((q.headers.range || '').match(/bytes=(\d+)-/)?.[1] || 0), body = FILM.subarray(from);
   res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Content-Range': `bytes ${from}-${FILM.length - 1}/${FILM.length}`, ETag: '"film"' });
@@ -955,7 +961,7 @@ const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, 
         execFileSync('python3', ['-c', `import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
 db.execute('CREATE TABLE item(id TEXT PRIMARY KEY,name TEXT,category TEXT,guide TEXT,url TEXT,n TEXT,g TEXT)')
-for i, id in enumerate(sys.argv[2:]): db.execute('INSERT INTO item VALUES(?,?,?,?,?,?,?)', (id, 'BBC own %d' % (i + 1), '', '', 'https://example.org/own%d.m3u8' % (i + 1), 'bbcown%d' % (i + 1), ''))
+for i, id in enumerate(sys.argv[2:]): db.execute('INSERT INTO item VALUES(?,?,?,?,?,?,?)', (id, 'BBC own %d' % (i + 1), '', '', ('http://10.0.2.2:${SITE}/own%d.m3u8' if i == 0 else 'https://example.org/own%d.m3u8') % (i + 1), 'bbcown%d' % (i + 1), ''))
 db.commit()`, file, ...mine3]);
         adb('push', file, there); fs.rmSync(file);
         const whose = sh(`su 0 stat -c %u:%g ${store}`), label = /\S*:object_r:\S+/.exec(sh(`su 0 ls -Zd ${store}`))[0];
@@ -971,6 +977,14 @@ db.commit()`, file, ...mine3]);
         // its page of one's own channels is there, and one from another list is chosen on the phone
         const o1 = await tv('play', { id: mine3[0], in: 'mine', q: '' }), m3 = await on(), o2 = await turn('stop'), o3 = await tv('play', { id: fas.channels[1].id, in: 'fas', q: '' }), m4 = await on();
         check('after one\'s own list the channel that was chosen comes on, and no other', [o1, o2, o3].every((r) => r.status === 200) && m3 === mine3[0] && m4 === fas.channels[1].id, `${m3} ${m4} ${JSON.stringify([o1, o2, o3])}`);
+        // the internet goes away for longer than its quick attempts take, with the Wi-Fi still there, and comes back: nobody presses anything
+        await tv('play', { id: mine3[0], in: 'mine', q: '' }); const plays = async () => { const n = await tv('now'); return n.channel?.id === mine3[0] && n.state === 'playing'; };
+        if (check('a channel of one\'s own plays', await until(plays, 40), JSON.stringify(await tv('now')))) {
+          await sleep(15000); check('and goes on', await plays(), JSON.stringify(await tv('now')));              // only one that has played for ten seconds is waited for that long
+          site.gone = true; await sleep(30000); const gone1 = await until(async () => { const n = await tv('now'); return n.state === 'loading' && n.said.includes('خودش دوباره وصل') && n; }, 40), gone2 = await tv('now'); shot('live-away'); check('with no internet it goes on trying, and says so', !!gone1, JSON.stringify([gone1, gone2]));
+          site.gone = false; const since1 = Date.now(), back1 = await until(plays, 60); check('and it is there again by itself', back1, JSON.stringify(await tv('now'))); note(`the channel was there ${Date.now() - since1} ms after the internet`);
+        }
+        site.gone = false; await turn('stop');
       }
       quiet(() => sh(`su 0 rm -f ${ownDb} ${there}`));
       const pages = [await turn('guide'), await turn('settings'), await turn('recordings')]; check('the phone is told that the live TV is open, though it plays nothing', await until(async () => { const s = await state(); return s.front === LIVE && s.now?.from !== 'live'; }, 15), JSON.stringify([(await state()).front, (await state()).now])); check('its own pages open', pages.every((r) => r.status === 200) && await until(() => top().includes('RecordingsActivity'), 10), JSON.stringify(pages) + top());
