@@ -1,4 +1,8 @@
 {
+  "0.26.3": {
+    "fa": ["اینترنت که قطع و وصل شود، پخش خودش ادامه پیدا می‌کند"],
+    "en": ["After an internet outage, playing goes on by itself"]
+  },
   "0.26.2": {
     "fa": ["دکمه‌ی «ببند» برای برنامه‌ی باز، همان پایین صفحه‌ی گوشی"],
     "en": ["A Close button for the open app, on the phone’s first page"]
