@@ -1,6 +1,8 @@
 package ir.kashi.tv
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,6 +40,12 @@ class HungTest {
     /** Android 9 names the app within the token of its window. */
     @Test fun androidNineSaysItInItsOwnWay() =
         assertTrue(Hung.says(said("  mCurrentFocus=null", "  mFocusedApp=AppWindowToken{5f3 token=Token{a1 ActivityRecord{b2 u0 $tube/.Shell t9}}}", "      12:00"), tube, 3_000))
+
+    @Test fun theAppInFrontIsKnownWithoutAWindow() {
+        assertEquals(tube, Hung.front(said("  mFocusedApp=ActivityRecord{7085f4a u0 ir.kashi.tv/.HomeActivity} t88}", shell, "")))
+        assertEquals("ir.kashi.tv", Hung.front(said(shell, "  mFocusedApp=ActivityRecord{7085f4a u0 ir.kashi.tv/.HomeActivity} t88}")))
+        assertNull(Hung.front(said(shell, "  mFocusedApp=null"))); assertNull(Hung.front(""))
+    }
 
     @Test fun anAnswerThatSaysNothingEndsNothing() {
         assertFalse(Hung.says("", tube, 3_000))

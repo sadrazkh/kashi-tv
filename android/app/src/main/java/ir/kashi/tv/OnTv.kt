@@ -125,7 +125,10 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
     // these two wait for another app's process, and every phone asks every few seconds
     private val liveIn = Tongue.ALL.associateWith { language -> Kept(SystemClock::elapsedRealtime) { Tongue.speaking(language) { live.now() } } }
     private val liveNow get() = liveIn.getValue(Tongue.now ?: Tongue.tv.value)
-    private val front = Kept(SystemClock::elapsedRealtime) { RemoteKeys.live?.shown() }
+    /** While an app hangs or is on its way, what is seen is nothing, or the empty screen that Android draws for it: then Android itself is asked. */
+    private val front = Kept(SystemClock::elapsedRealtime) {
+        RemoteKeys.live?.shown()?.takeIf { it != "com.android.systemui" } ?: if (HomeActivity.live == null && parts.shell.known) parts.shell.output(Hung.FRONT, 4)?.let(Hung::front) else null
+    }
 
     /** Null: nothing. Waits for nobody but Android itself. */
     fun json(): JSONObject? = on(wait = false)?.run {

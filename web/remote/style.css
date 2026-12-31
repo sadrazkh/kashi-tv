@@ -438,6 +438,14 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #wifiNow:not(:empty) + #clockNow:not(:empty)::before { content: var(--comma); }
 .rows button::after { content: ""; flex: none; width: 10px; height: 10px; border: solid var(--soft); border-width: 0 0 3px 3px; transform: rotate(45deg); }
 
+/* ---------- the app that is open, to be closed (care.js) ---------- */
+#openNow { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px; border-top: 1px solid var(--line); }
+#openNowName { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .95rem; }
+#openNowShut { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding-inline: 16px; font-weight: 800; }
+#openNowShut svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+:is([data-typing], [data-finding]) #openNow, #app.full #openNow { display: none; }
+@media (orientation: landscape) and (max-height: 625px) { #openNow { display: none; } }
+
 /* ---------- what is on now (now.js) ---------- */
 #loud { display: flex; align-items: center; justify-content: center; }
 #volume #loud { flex: none; min-width: 0; font-size: min(.9rem, 5vw); opacity: 1; }

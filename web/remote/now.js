@@ -51,6 +51,7 @@ function drawNow() {
   if (steers) drawToggle($('nowToggle'));
   if (!$('large').hidden) drawSheet();
   if (tab === 'youtube') drawDeck();
+  drawOpenNow();
 }
 
 /* ---------- the page of what is open on the TV: a tab of its own, and on it the TV's own Back and arrows ---------- */

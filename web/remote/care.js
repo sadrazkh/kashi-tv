@@ -120,11 +120,17 @@ $('carePower').onclick = async () => {
   if (await tell('power', { on }, on ? tr`تلویزیون بیدار شد` : tr`تلویزیون خوابید`, 20)) { state.awake = on; drawCare(); }
   $('carePower').disabled = false;
 };
-$('careClose').onclick = async () => {
+/** The same at hand: over the bar of the pages one is on when an app hangs. Only for one that has a name here: the TV's own screens have none. */
+const SHUTS = ['home', 'keys', 'youtube'];
+function drawOpenNow() {
+  const app = state?.care?.restart && SHUTS.includes(tab) && $('hand').hidden ? stuckApp() : null, known = !!app && apps.some((a) => a.pkg === app.pkg);
+  $('openNow').hidden = !known; if (known) { sayIn($('openNowName'), tr`${quoted(app.name)} باز است`); $('openNowShut').setAttribute('aria-label', tr`${quoted(app.name)} را ببند`); }
+}
+$('careClose').onclick = $('openNowShut').onclick = async () => {
   const app = stuckApp(); if (!app || !confirm(app.name ? tr`${quoted(app.name)} روی تلویزیون بسته شود؟ هر چه پخش می‌کند قطع می‌شود.` : tr`برنامه‌ای که روی تلویزیون باز است بسته شود؟ هر چه پخش می‌کند قطع می‌شود.`)) return;
-  $('careClose').disabled = true;
+  $('careClose').disabled = $('openNowShut').disabled = true;
   if (await tell('care/close', { pkg: app.pkg }, tr`بسته شد. تلویزیون روی صفحه‌ی خانه است.`, 20)) refresh();
-  $('careClose').disabled = false;
+  $('careClose').disabled = $('openNowShut').disabled = false;
 };
 $('careRestart').onclick = async () => {
   if (starting || !confirm(tr`باکس از نو روشن شود؟ یکی دو دقیقه طول می‌کشد و هر چه پخش می‌شود قطع می‌شود.`)) return;
@@ -162,4 +168,4 @@ function toNews(page) {
   if (settings()) go('more'); go(page);
 }
 /** The app goes over to another box. */
-function otherCare() { cared = caredFor = starting = null; drawnNews = startSaid = ''; allNews = bellWaits = false; heading = 0; $('careNews').replaceChildren(); $('carePower').disabled = $('careClose').disabled = false; drawCare(); }
+function otherCare() { cared = caredFor = starting = null; drawnNews = startSaid = ''; allNews = bellWaits = false; heading = 0; $('careNews').replaceChildren(); $('carePower').disabled = $('careClose').disabled = $('openNowShut').disabled = false; drawCare(); }

@@ -24,6 +24,12 @@ object Hung {
         return focus == "mCurrentFocus=null" && " $pkg/" in app && runs * 1000 > sinceMs + 2_000
     }
 
+    /** For the shell: which app is in front. An app that hangs has no window that could be asked, and Android knows it all the same. */
+    const val FRONT = "dumpsys window | grep mFocusedApp="
+
+    /** The app in the answer to [FRONT]; null: none. */
+    fun front(said: String): String? = said.lines().lastOrNull { "mFocusedApp=" in it }?.let { Regex(" u\\d+ ([\\w.]+)/").find(it)?.groupValues?.get(1) }
+
     /** As ps says how long one has been running: 03:27, 01:07:23, 2-01:07:23. */
     private fun seconds(s: String): Long? = Regex("(?:(\\d+)-)?(?:(\\d+):)?(\\d+):(\\d+)").matchEntire(s)
         ?.groupValues?.drop(1)?.map { it.toLongOrNull() ?: 0 }?.let { (d, h, m, sec) -> ((d * 24 + h) * 60 + m) * 60 + sec }

@@ -37,6 +37,7 @@ Object.assign(EN, {
   'ثانیه': 'seconds',
   'کجای آن': 'Place in it',
   'بی‌صدا': 'Mute',
+  'ببند': 'Close',
   'اگر برنامه‌ای دارد پخش می‌کند، شاید کاشی هنوز اجازه ندارد آن را ببیند.': 'If an app is playing something, Kashi may not have permission to see it yet.',
 
   // ---- home

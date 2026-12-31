@@ -254,6 +254,7 @@
     'تلویزیون بیدار شد': 'The TV is awake',
     'تلویزیون خوابید': 'The TV is asleep now',
     '{} را ببند': 'Close {}',
+    '{} باز است': '{} is open',
     'برنامه‌ای را که باز است ببند': 'Close the app that’s open',
     'کاشی هنوز اجازه ندارد باکس را از نو روشن کند، برنامه‌ی گیرکرده را ببندد یا تلویزیون را بخواباند.': 'Kashi isn’t allowed yet to restart the box, close an app that’s stuck or put the TV to sleep.',
     'کاشی هنوز اجازه ندارد باکس را از نو روشن کند یا برنامه‌ی گیرکرده را ببندد.': 'Kashi isn’t allowed yet to restart the box or close an app that’s stuck.',

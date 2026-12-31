@@ -483,6 +483,12 @@ const light = require('./light.js').light({ sh, quiet, ask, until, sleep, note, 
     sh(`am force-stop ${SELF}`); await kashi();
   }
   check('the key service starts', await keyService(true));
+  // one that Kashi did not open itself: nobody ends it unasked, but the phone knows which one it is, and closes it
+  if (standin && quick.status === 200) {
+    sh(`am force-stop ${SELF}`); await kashi(); sh(`am start -n ${SELF}/.Plays --ez hangs true`); await until(() => top().startsWith(SELF), 15); await sleep(1500); await kashi(); await sleep(3000);
+    const hung = pidOf(SELF); sh(`am start -n ${SELF}/.Plays`); const told = await until(async () => (await state()).front === SELF, 15); check('an app that hangs in front is known to the phone', hung && told && pidOf(SELF) === hung, `${hung} ${pidOf(SELF)} ${(await state()).front} ${top()}`);
+    const shut = await ask('care/close', { pkg: SELF }); check('and is closed from there', shut.status === 200 && await until(() => !pidOf(SELF) && top().startsWith(PKG), 10), JSON.stringify(shut) + top());
+  }
   await ask('open', { pkg: app.pkg }); await until(() => top().startsWith(app.pkg));
   await goesDown('down moves the focus in another app', app.pkg);
   shot('in-app');

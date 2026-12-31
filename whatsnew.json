@@ -1,4 +1,8 @@
 {
+  "0.26.2": {
+    "fa": ["دکمه‌ی «ببند» برای برنامه‌ی باز، همان پایین صفحه‌ی گوشی"],
+    "en": ["A Close button for the open app, on the phone’s first page"]
+  },
   "0.26.1": {
     "fa": ["یوتیوب اگر گیر کند و سیاه بماند، خودش از نو باز می‌شود"],
     "en": ["A YouTube that hangs and stays black opens anew by itself"]
