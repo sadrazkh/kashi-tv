@@ -1,4 +1,8 @@
 {
+  "0.26.0": {
+    "fa": ["کاشی فیلم: فیلم‌ها و سریال‌های سرور خودت روی تلویزیون", "مصرف اینترنت دقیق‌تر شمرده می‌شود"],
+    "en": ["Kashi Film: films and series of your own server on the TV", "Internet use is counted more exactly"]
+  },
   "0.25.0": {
     "fa": ["قسمت بعدی سریال خودش پخش می‌شود", "فیلم‌های آرشیوت را می‌شود روی باکس نگه داشت", "این صفحه می‌گوید هر نسخه چه چیز تازه‌ای دارد", "صفحه‌ی گوشی سبک‌تر شده و زودتر باز می‌شود"],
     "en": ["The next episode of a series plays by itself", "Films of your archive can be kept on the box", "This page tells what each version brings", "The phone's page is lighter and opens sooner"]

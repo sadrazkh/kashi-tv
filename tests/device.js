@@ -1124,6 +1124,19 @@ db.commit()`, file, ...mine3]);
   const used1 = await spent(), all1 = Object.values(used1).reduce((a, [d, v]) => a + d + v, 0), card = sh('cat /proc/net/dev').split('\n').map((l) => l.trim().split(/[:\s]+/)).filter((w) => /^(wlan|eth)\d/.test(w[0])).reduce((a, w) => a + Number(w[1]) + Number(w[9]), 0) / 1048576;
   check('no more in all than its own line has carried', all1 > 70 && all1 <= card + 1, JSON.stringify([used1, card])); note(`${Math.round(all1)} MB in all, of ${Math.round(card)} MB its line has carried: ${JSON.stringify(used1, (k, v) => typeof v === 'number' ? Math.round(v * 10) / 10 : v)}`);
   const cut = await care(), n0 = (await state()).care.n; check('an update of Kashi is no news', cut.news && !cut.news.some((x) => ENDED.test(x.what)), JSON.stringify(cut));
+  // Kashi Film, where it is built in: there for nobody until it has an address. One is put there by root, as a phone's would be: no server of ours has a certificate this emulator trusts
+  const VOD = 'ir.kashi.vod', AT = 'https://films.kashi.test', hasFilm = async () => (await ask('apps')).apps.some((a) => a.pkg === VOD); let filmAt = false;
+  if ((await state()).vod) {
+    const s = await state(), shut = await ask('open', { pkg: VOD }); check('without an address Kashi Film is there for nobody', s.vod.url === '' && s.parts.film && !await hasFilm() && !s.tiles.some((t) => t.target === VOD) && shut.status === 409, JSON.stringify([s.vod, s.parts, shut]));
+    const no = [await ask('vod', { url: 'http://films.kashi.test' }), await ask('vod', { url: `https://10.0.2.2:${SITE}` }, BOX, token, 40), await ask('vod', { url: AT }, BOX, null)];
+    check('an address that is none, or leads to no such server, is refused with its reason, and a stranger\'s too', no[0].status === 409 && persian(no[0]) && no[1].status === 409 && persian(no[1]) && no[2].status === 401 && (await state()).vod.url === '', JSON.stringify(no));
+    try {
+      const own = `/data/data/${PKG}/shared_prefs`, there = '/data/local/tmp/film.xml', file = path.join(shots, 'film.xml');
+      fs.writeFileSync(file, `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n    <string name="url">${AT}</string>\n</map>\n`); adb('push', file, there); fs.rmSync(file);
+      const whose = sh(`su 0 stat -c %u:%g ${own}`), label = /\S*:object_r:\S+/.exec(sh(`su 0 ls -Zd ${own}`))[0];
+      sh(`su 0 cp ${there} ${own}/film.xml && su 0 chown ${whose} ${own}/film.xml && su 0 chmod 660 ${own}/film.xml && su 0 chcon ${label} ${own}/film.xml && su 0 rm -f ${there}`); filmAt = true;
+    } catch (e) { note('no address of Kashi Film is put there: ' + String(e.stderr || e.message).slice(0, 200)); }
+  } else note('this Kashi is made without Kashi Film');
   await restart();
   check('after a restart the box answers by itself', await until(async () => (await state()).status === 200, 90));
   // its last sign of life is up to a minute old by then, and it was away for as long as the start took
@@ -1149,6 +1162,15 @@ db.commit()`, file, ...mine3]);
     if (reach) check('the app finds it again', typeof ms === 'number', ms); else note('after the restart its network card cannot be reached from here; the line: ' + ms);
   }
   await sleep(1500); shot('after-restart');
+
+  if (filmAt) {
+    check('Kashi Film is there again after the power cut', (await state()).vod.url === AT && await hasFilm() && (await ask('icon?pkg=' + VOD)).bytes > 500, JSON.stringify([(await state()).vod, (await ask('apps')).apps.map((a) => a.pkg)]));
+    const own = pidOf(PKG), on = await ask('open', { pkg: VOD }), came = await until(() => top().includes(VOD + '.MainActivity'), 20); let read = ''; await until(async () => /کد/.test(read = (await screen()).text), 15); shot('film-app');
+    check('it opens, and asks for the code of an account', on.status === 200 && came && /کد/.test(read), JSON.stringify(on) + top() + read.slice(0, 300)); check('the phone is told that it is on', await until(async () => (await state()).front === VOD, 15), (await state()).front);
+    await ask('key', { key: 'home' }); check('and Home leads out of it', await until(() => top().endsWith('.HomeActivity'), 15), top());
+    const away = await ask('vod', { url: '' }, BOX, token, 40), shut = await ask('open', { pkg: VOD }); check('taken away, nothing of it is left, and Kashi runs on', away.status === 200 && (await state()).vod.url === '' && !await hasFilm() && shut.status === 409 && !pidOf(PKG + ':film') && pidOf(PKG) === own, JSON.stringify([away, shut, pidOf(PKG + ':film'), own, pidOf(PKG)]));
+    const left = quiet(() => sh(`su 0 cat /data/data/${PKG}/shared_prefs/vod_store.xml`)); check('its address and its account least of all', !left.includes('films.kashi.test') && !/name="(token|user|device)"/.test(left), left);
+  }
 
   // ---- the backup: by one of another box this one becomes that, and by its own it is itself again
   {
