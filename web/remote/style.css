@@ -445,6 +445,9 @@ li > :first-child { flex: 1 1 100%; text-align: start; background: none; padding
 #openNowShut svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
 :is([data-typing], [data-finding]) #openNow, #app.full #openNow { display: none; }
 @media (orientation: landscape) and (max-height: 625px) { #openNow { display: none; } }
+/* its line is taken from the picture and the arrows, so that beside them nothing has to be scrolled */
+@media (max-height: 860px) and (orientation: portrait) { #app.live:not(.writes, .full):has(#openNow:not([hidden])) #masthead { height: min(56.25vw, 25vh); } #app.live:not(.writes):has(#openNow:not([hidden])) #keys > #pad { width: min(74vw, 75vh - 356px); } }
+@media (max-height: 745px) and (orientation: portrait) { #app.live:not(.writes):has(#openNow:not([hidden])) #keys > #pad { width: min(100%, 27vh); } #openNow { padding-block: 4px; } #openNowShut { min-height: 44px; } }
 
 /* ---------- what is on now (now.js) ---------- */
 #loud { display: flex; align-items: center; justify-content: center; }
