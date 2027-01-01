@@ -57,7 +57,7 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
         val slept = rest.look(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())
         if (slept) { net = null; online = null; looked = 0L }
         news.look(net, if (parts.vpnWanted) VpnState.state.value == ConnState.CONNECTED else null, StatFs(ctx.filesDir.path).availableBytes, resting(), slept)
-        pushes.only(parts.pairing.devices().map { it.id })
+        pushes.only(parts.pairing.devices().map { it.id }.filter { !parts.lock.lock.isKid(it) })          // what the family is told is not for a child's phone
     }
 
     /** Every few seconds too, but for what goes over the internet and may take its time. */
@@ -165,7 +165,12 @@ class CareBox(private val ctx: Context, private val parts: Kashi.Parts, boot: St
     /** Somebody before the TV wants to be called. Up to 10 seconds. The names of the phones that were reached. */
     fun call(c: Calling): List<String> {
         val it = calls.ask(c.to)
-        val took = pushes.atOnce(Note.call(mine = c.to.isNotEmpty()), it::isFor)
+        return tell(Note.call(mine = c.to.isNotEmpty()), it::isFor)
+    }
+
+    /** Told at once, up to 10 seconds. The names of the phones that were reached. */
+    fun tell(note: Note, whom: (String) -> Boolean): List<String> {
+        val took = pushes.atOnce(note, whom)
         return parts.pairing.devices().filter { d -> d.id in took }.map { d -> d.name }
     }
 

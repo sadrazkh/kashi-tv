@@ -179,7 +179,8 @@ class ApiTest {
         override fun usage() = if (counts) JSONObject().put("today", "2027-01-10") else null
         override fun apps() = JSONArray()
         override fun icon(pkg: String): ByteArray? = null
-        override fun openApp(pkg: String): String? = null
+        override fun openApp(pkg: String): String? = null.also { lets(pkg) }
+        override val lock: Guard get() = guard
         override fun openLink(url: String): String? = null
         override fun vpn(on: Boolean): String? = null.also { asked += "vpn $on" }
         override fun vpnImport(text: String) = true
@@ -324,6 +325,18 @@ class ApiTest {
             override fun again(on: Boolean) { asked += "again $on" }
         }
     }
+    /** As the real one is, but for what the TV shows (LockBox). */
+    private val guard = object : Guard {
+        override val lock = Lock(null, {}, "a", 0, { 1_800_000_000_000L }, { java.time.ZoneId.of("UTC") }, { 0L })
+        override fun brief(phone: String) = JSONObject().put("on", lock.on).put("kid", lock.isKid(phone))
+        override fun all() = JSONObject().put("on", lock.on).put("apps", JSONArray(lock.apps))
+        override fun set(o: JSONObject, by: String) = lock.set(o, pairing.devices().map { it.id }.toSet(), by)?.toString()
+        override fun leave(of: String, minutes: Int) { asked += "leave $of $minutes"; lock.leave(of, minutes) }
+        override fun end(of: String) = lock.end(of)
+        override fun no(id: String): String? = if (id == "q1") null else "نیست"
+        override fun ask(of: String, phone: String, name: String) = JSONObject().put("id", "q1").put("told", JSONArray(listOf("سارا"))).also { asked += "$name asks for $of" }
+    }
+    private fun lets(of: String) { guard.lock.why(of)?.let { if (Asker.now == Asker.PHONE) throw Locked(of, "برنامه", it) } }
     private var vpnWorks = true
     /** How often somebody of the family did something. */
     private var hands = 0
@@ -341,6 +354,46 @@ class ApiTest {
         api.handle("POST", path, emptyMap(), token, JSONObject(kv.toMap()).toString().toByteArray())
     private fun post(path: String, token: String?, vararg kv: Pair<String, Any>) = send(path, token, *kv).status
     private fun phone(name: String): String { pairing.open(); return pairing.pair(pairing.code.value!!, name)!! }
+
+    @Test fun whatIsLockedIsToldToThePhone() {
+        val me = phone("مامان"); assertEquals(409, post("/api/lock", me, "on" to true)); assertEquals(409, post("/api/lock", me, "pin" to "1234", "apps" to "x"))
+        assertEquals(200, post("/api/lock", me, "on" to true, "pin" to "1234", "apps" to JSONArray(listOf("a.tube"))))
+        val r = send("/api/open", me, "pkg" to "a.tube"); val o = JSONObject(String(r.body)); assertEquals(423, r.status); assertTrue(o.getString("error").contains("قفل"))
+        o.getJSONObject("locked").let { assertEquals("a.tube", it.getString("of")); assertEquals("app", it.getString("why")); assertEquals("برنامه", it.getString("label")) }
+        assertEquals(200, post("/api/open", me, "pkg" to "a.b"))
+        for (bad in listOf<Array<Pair<String, Any>>>(arrayOf("minutes" to 30), arrayOf("of" to "a.tube"), arrayOf("of" to "a.tube", "minutes" to 0), arrayOf("of" to "a.tube", "minutes" to 100_000), arrayOf("of" to "rm -rf", "minutes" to 30)))
+            assertEquals(bad.joinToString(), 400, post("/api/lock/leave", me, *bad))
+        assertEquals(200, post("/api/lock/leave", me, "of" to "a.tube", "minutes" to 30)); assertEquals(200, post("/api/open", me, "pkg" to "a.tube"))
+        assertEquals(200, post("/api/lock/end", me, "of" to "a.tube")); assertEquals(409, post("/api/lock/end", me, "of" to "a.tube")); assertEquals(423, post("/api/open", me, "pkg" to "a.tube"))
+        assertEquals(200, post("/api/lock/leave", me, "of" to "", "night" to true)); assertTrue("leave  ${Lock.NIGHT}" in asked)
+        // a link is for its own steps, and the lock is none of them
+        val code = JSONObject(String(send("/api/links", me, "label" to "یوتیوب", "steps" to JSONArray(listOf(JSONObject().put("kind", "app").put("value", "a.tube")))).body)).getString("code"); assertEquals(423, post("/api/go", null, "c" to code))
+        // the answer says nothing of the four digits
+        assertFalse(String(api.handle("GET", "/api/lock", emptyMap(), me, ByteArray(0)).body).contains("1234")); assertFalse(JSONObject(String(api.handle("GET", "/api/state", emptyMap(), me, ByteArray(0)).body)).getJSONObject("lock").getBoolean("kid"))
+    }
+
+    @Test fun aChildsPhoneChangesNothing() {
+        val me = phone("مامان"); val before = JSONObject(String(api.handle("GET", "/api/devices", emptyMap(), me, ByteArray(0)).body)).getJSONArray("devices").length()
+        assertEquals(200, post("/api/lock", me, "on" to true, "pin" to "1234", "apps" to JSONArray(listOf("a.tube"))))
+        // whoever comes with the TV's own code while it is on may be the child; who was invited by the family is not
+        fun pair(code: String) = JSONObject(String(send("/api/pair", null, "code" to code, "name" to "بچه").body)).getString("token")
+        pairing.open(); val kid = pair(pairing.code.value!!); val aunt = pair(pairing.invite()); assertEquals(before + 2, pairing.devices().size)
+        assertEquals(200, post("/api/lock/leave", aunt, "of" to "a.tube", "minutes" to 5)); assertEquals(200, post("/api/lock/end", aunt, "of" to "a.tube"))
+        fun get(path: String) = api.handle("GET", path, emptyMap(), kid, ByteArray(0)).status
+        for (p in listOf("lock", "lock/leave", "lock/end", "lock/no", "devices/remove", "invite", "links", "setup", "install", "update", "tiles", "theme", "language", "clock", "wifi", "vpn", "vpn/add", "reminders", "message", "daily", "away", "files/throw", "films/new", "films/remove", "backup/make", "backup/restore", "care/restart", "care/close", "care/push", "power", "voice/new", "youtube/key", "call/answer", "photo"))
+            assertEquals(p, 403, post("/api/$p", kid))
+        for (p in listOf("lock", "devices", "links", "reminders", "wifi", "vpn/servers", "files/list", "backup", "backup/take", "care", "voice", "access", "about")) assertEquals(p, 403, get("/api/$p"))
+        assertEquals(403, api.installFile(kid, ByteArray(3).inputStream(), 3).status)
+        for (what in Api.KIDS) what.split(" ").let { (m, p) -> assertFalse(what, api.handle(m, p, emptyMap(), kid, "{}".toByteArray()).status.let { it == 403 && p != "/api/lock/pin" || it == 404 && p !in listOf("/api/icon", "/api/photo", "/api/youtube/picture", "/api/films/picture", "/api/archive/item", "/api/archive/picture", "/api/live/logo") }) }
+        JSONObject(String(api.handle("GET", "/api/state", emptyMap(), kid, ByteArray(0)).body)).let { s -> assertFalse(s.getBoolean("owner")); assertTrue(s.getJSONObject("lock").getBoolean("kid")); for (k in listOf("care", "files", "backup", "voice", "daily")) assertFalse(k, s.has(k)); assertTrue(s.isNull("call")) }
+        assertEquals(423, post("/api/open", kid, "pkg" to "a.tube")); assertEquals(200, post("/api/lock/ask", kid, "of" to "a.tube")); assertTrue("بچه asks for a.tube" in asked); assertEquals(400, post("/api/lock/ask", kid, "of" to "a b"))
+        // with the four digits it is a grown-up's
+        for (wrong in listOf("", "0000", "9999")) assertEquals(403, post("/api/lock/pin", kid, "pin" to wrong)); assertEquals(403, post("/api/theme", kid, "theme" to 2))
+        assertEquals(200, post("/api/lock/pin", kid, "pin" to "1234")); assertEquals(200, post("/api/theme", kid, "theme" to 2))
+        repeat(Lock.MISSES) { assertEquals(403, post("/api/lock/pin", kid, "pin" to "0000")) }; assertEquals(409, post("/api/lock/pin", kid, "pin" to "1234"))
+        // and a phone that is taken off is nobody's child
+        val id = pairing.device(kid)!!.id; assertEquals(200, post("/api/lock", me, "kids" to JSONArray(listOf(id)))); assertTrue(guard.lock.isKid(id)); assertEquals(200, post("/api/devices/remove", me, "id" to id)); assertFalse(guard.lock.isKid(id))
+    }
 
     @Test fun whatStaysAtHome() {
         val me = phone("صدرا"); fun get(token: String?) = api.handle("GET", "/api/usage", emptyMap(), token, ByteArray(0))

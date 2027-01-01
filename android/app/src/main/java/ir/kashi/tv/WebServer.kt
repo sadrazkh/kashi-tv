@@ -123,7 +123,7 @@ class WebServer(port: Int, private val api: Api, private val home: (Long) -> Uni
         override fun getRequestStatus() = code
         override fun getDescription() = "$code " + when (code) {
             200 -> "OK"; 304 -> "Not Modified"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
-            404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; else -> "Error"
+            404 -> "Not Found"; 409 -> "Conflict"; 413 -> "Payload Too Large"; 423 -> "Locked"; else -> "Error"
         }
     }
 

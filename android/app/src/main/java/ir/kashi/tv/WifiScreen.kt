@@ -105,7 +105,7 @@ private enum class Way { OWN, PHONE, REMOTE }
                 Hotspot.Step.PERMISSION -> Told(tx("تلویزیون یک اجازه می‌خواهد", "The TV needs a permission"), null, tx("«Allow» یا «While using the app» را بزن.", "Press “Allow” or “While using the app”."), no, other, byRemote)
                 Hotspot.Step.LOCATION -> Told(tx("مکان‌یابی این باکس خاموش است", "Location is off on this box"), trouble,
                     tx("بی آن، اندروید نمی‌گذارد وای‌فای موقت بسازم. «Location» را روشن کن و با دکمه‌ی برگشت بیا همین‌جا.", "Without it Android doesn’t let me make a temporary Wi-Fi. Turn on “Location” and come back here with the Back button."),
-                    tx("روشنش می‌کنم", "Turn it on") to { trouble = runCatching { screen.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.exceptionOrNull()?.let { tx("این باکس آن صفحه را ندارد. با هات‌اسپات گوشی امتحان کن.", "This box doesn’t have that page. Try with the phone’s hotspot.") } },
+                    tx("روشنش می‌کنم", "Turn it on") to { trouble = runCatching { Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).let { if (parts.lock.lets(parts.lock.of(it)) { null }) screen.startActivity(it) } }.exceptionOrNull()?.let { tx("این باکس آن صفحه را ندارد. با هات‌اسپات گوشی امتحان کن.", "This box doesn’t have that page. Try with the phone’s hotspot.") } },
                     other, byRemote, no)
                 Hotspot.Step.OWN -> Own(now, no, other, byRemote)
                 Hotspot.Step.WAITING -> Asked(now, no, other, byRemote)

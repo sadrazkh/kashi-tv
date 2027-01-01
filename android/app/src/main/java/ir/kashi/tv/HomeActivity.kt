@@ -333,6 +333,7 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
     val screen = LocalContext.current as HomeActivity
     val calling by Kashi.calling.collectAsState()
     val asks by Kashi.asks.collectAsState()
+    val shut by Kashi.shut.collectAsState()
     fun seen() {
         val m = Kashi.message.value ?: return
         parts.box.seen(m)
@@ -352,11 +353,12 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
             val c = code
             val f = film
             // under a message it stays where it is, and goes on after it
-            if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null || calling != null || asks != null) }
+            if (f != null) key(f) { PlayerScreen(cinema, f, covered = m != null || calling != null || asks != null || shut != null) }
             when {
                 m != null -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { if (m.mail != null && m.text.isEmpty()) key(m) { VoiceScreen(parts, m, m.mail, ::seen, ::callBack) } else key(m) { Large { MessageScreen(parts, m, ::seen, ::callBack) } } }
                 calling != null -> calling?.let { c -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { CallScreen(parts, c, ::called) } }
                 asks != null -> asks?.let { a -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { key(a.p.id) { DailyScreen(parts, a) } } }
+                shut != null -> shut?.let { s -> Box(Modifier.fillMaxSize().background(LocalLook.current.base)) { key(s.id) { LockScreen(parts, s) } } }
                 f != null -> {}
                 wifi -> WifiScreen(parts)
                 leaving -> LeaveScreen(parts.box)
@@ -376,7 +378,7 @@ internal fun fa(s: String) = if (Tongue.english) s else s.map { if (it in '0'..'
                 else -> Resting(parts) { TilesScreen(parts, tiles, trouble) { t -> trouble = parts.box.open(t) } }
             }
             // Back on the home screen leads nowhere, instead of out of it
-            BackHandler { if (m != null) seen() else if (calling != null) called() else if (asks != null) asks?.let { parts.daily.end(it, Daily.NO) } else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (homeless) parts.starts.answer() else if (update) notNow() } }
+            BackHandler { if (m != null) seen() else if (calling != null) called() else if (asks != null) asks?.let { parts.daily.end(it, Daily.NO) } else if (shut != null) shut?.let(parts.lock::away) else if (f != null) cinema.back() else if (wifi) parts.wifi.hotspot.open.value = false else if (leaving) Kashi.leaving.value = false else if (c != null) parts.pairing.close() else if (slides) Kashi.slides.value = false else if (!cinema.back()) { if (allApps) Kashi.allApps.value = false else if (homeless) parts.starts.answer() else if (update) notNow() } }
         }
     }
 }
@@ -786,14 +788,14 @@ private fun icu(zone: ZoneId): TimeZone = TimeZone.getTimeZone(if (zone is ZoneO
 }
 
 /** Light while it is the one OK presses. [first]: it is that one when the screen opens, or from the moment this is so. */
-@Composable internal fun BigButton(label: String, first: Boolean = true, size: Int = 28, modifier: Modifier = Modifier, onClick: () -> Unit) {
+@Composable internal fun BigButton(label: String, first: Boolean = true, size: Int = 28, modifier: Modifier = Modifier, center: Boolean = false, onClick: () -> Unit) {
     val look = LocalLook.current
     val me = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     Box(modifier.focusRequester(me).always().onFocusChanged { focused = it.isFocused }.clip(TV_SHAPE).background(if (focused) look.selected else look.surface)
         .border(3.dp, if (focused) look.edge else Color.Transparent, TV_SHAPE)
         .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-        .padding(horizontal = (size + 4).dp, vertical = (size / 3 + 1).dp)) { Say(label, size, color = if (focused) look.selectedText else look.text, bold = true) }
+        .padding(horizontal = (size + 4).dp, vertical = (size / 3 + 1).dp), if (center) Alignment.Center else Alignment.TopStart) { Say(label, size, color = if (focused) look.selectedText else look.text, bold = true) }
     if (first) LaunchedEffect(Unit) { runCatching { me.requestFocus() } }
 }
 

@@ -398,12 +398,14 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
         parts.shell.output("am start -n ${ctx.packageName}/.HomeActivity --es ${HomeActivity.BY} adb", 5) != null && shows()
 
     private fun start(i: Intent, by: Context? = null): Words? {
+        // what is locked has a screen of its own there, and for a phone this ends here
+        if (!parts.lock.lets(parts.lock.of(i)) { start(Intent(i))?.toString() }) return null
         val from = by ?: starter() ?: (if (byShell()) HomeActivity.live else null) ?: return NOT_ALLOWED
         return try {
             val at = SystemClock.elapsedRealtime()
             RemoteKeys.opened = at
             from.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            if (i.component?.className != HomeActivity::class.java.name) Kashi.used = true
+            if (i.component?.className != HomeActivity::class.java.name) { Kashi.used = true; Kashi.shut.value = null }
             comesUp(i, at)
             null
         } catch (e: Exception) { Words("برنامه‌ای برای باز کردن این پیدا نشد", "No app was found that opens this") }
@@ -723,9 +725,14 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     override val cabinet by lazy { FileCabinet(ctx, parts) }
     override val backup = BackupBox(ctx, parts)
     override val care: Care get() = parts.care
+    override val lock: Guard get() = parts.lock
 
     private val onTv = OnTv(ctx, parts, live, ::nameOf)
-    override fun now(what: String, ms: Long, pkg: String): String? = onTv.act(what, ms, pkg)
+    override fun now(what: String, ms: Long, pkg: String): String? = if (what == "pause" || parts.lock.lets(parts.lock.of(pkg)) { null }) onTv.act(what, ms, pkg) else null
+    /** The app on the TV beside Kashi's own screen, waited for; null: none, or it is not known. */
+    fun there(): String? = onTv.there()
+    /** The app that plays, seen or not. */
+    fun plays(): String? = onTv.plays()
     override fun access(): JSONObject = parts.access.json()
 
     override fun usage(): JSONObject? = parts.usage.told()?.json(::nameOf)
@@ -737,7 +744,7 @@ class AndroidBox(private val ctx: Context, private val parts: Kashi.Parts) : Box
     }
 
     /** As the TV's list of apps has it. */
-    private fun nameOf(pkg: String): String = if (pkg == ctx.packageName) tx("کاشی", "Kashi")
+    fun nameOf(pkg: String): String = if (pkg == ctx.packageName) tx("کاشی", "Kashi")
         else Kashi.apps.value?.firstOrNull { it.first == pkg }?.let { Tile.appName(pkg, it.second) } ?: runCatching { pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString() }.getOrDefault(tx("یک برنامه‌ی دیگر", "Another app"))
 
     /** The files that are not Kashi's: by the box's own ADB, else asked for on the TV. */

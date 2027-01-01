@@ -5,7 +5,9 @@ import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -13,11 +15,16 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
+import android.util.TypedValue
 import android.view.Display
+import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.TextView
 import org.json.JSONObject
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.TimeUnit
@@ -44,7 +51,31 @@ class RemoteKeys : AccessibilityService() {
         Kashi.early(this, "RemoteKeys")
     }
     override fun onUnbind(intent: Intent?): Boolean { live = null; return super.onUnbind(intent) }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if (event?.packageName?.toString() in others) onward() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val pkg = event?.packageName?.toString() ?: return
+        if (pkg in others) onward()
+        Kashi.of(this).lock.saw(pkg, event.className?.toString().orEmpty())
+    }
+
+    /** A line at the top of whatever is on, for some seconds. It takes no key and no touch, and what plays goes on under it. */
+    fun line(text: String) {
+        val hand = Handler(Looper.getMainLooper())
+        hand.post {
+            runCatching {
+                val px = resources.displayMetrics.heightPixels / 540f
+                val v = TextView(this).apply {
+                    this.text = text; setTextColor(0xFFFFF4DF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_PX, 24 * px); typeface = resources.getFont(com.irnetfree.vpn.R.font.vazirmatn_800)
+                    background = GradientDrawable().apply { setColor(0xF2092F33.toInt()); cornerRadius = 18 * px }
+                    setPadding((28 * px).toInt(), (10 * px).toInt(), (28 * px).toInt(), (10 * px).toInt())
+                }
+                val at = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = (27 * px).toInt() }
+                val windows = getSystemService(WindowManager::class.java)
+                windows.addView(v, at)
+                hand.postDelayed({ runCatching { windows.removeView(v) } }, 10_000)
+            }.onFailure { Log.w("Kashi", "line", it) }
+        }
+    }
 
     /**
      * An Android TV ranks its own launcher above any other, whatever the owner chooses: there the

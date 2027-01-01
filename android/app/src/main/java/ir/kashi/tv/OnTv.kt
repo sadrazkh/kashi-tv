@@ -163,6 +163,19 @@ class OnTv(private val ctx: Context, private val parts: Kashi.Parts, private val
         return front(quiet = false) ?: if (HomeActivity.live != null) null else front.fresh()?.takeIf { it != ctx.packageName }
     }
 
+    /** The app in front, waited for; null: Kashi is, or it is not known. What its windows say comes first: the two parts of Kashi have none of their own name. */
+    fun there(): String? {
+        if (HomeActivity.live != null) return null
+        val seen = RemoteKeys.live?.shown()
+        if (seen != null && seen != ctx.packageName && seen != "com.android.systemui") return seen
+        if (parts.filmApp.front()) return FilmApp.PKG
+        if (liveNow.fresh().optBoolean("open")) return LiveWay.PKG
+        return if (seen == null) front.fresh()?.takeIf { it != ctx.packageName } else null
+    }
+
+    /** The app that can be heard, in front or not. */
+    fun plays(): String? = on(wait = true)?.takeIf { it.state == Heard.PLAYING && it.from != "film" }?.pkg
+
     /** [pkg]: what the phone showed. A button that was pressed for one thing is not to hit another. */
     fun act(what: String, ms: Long, pkg: String): String? {
         val on = on(wait = true) ?: return tx("الان چیزی روی تلویزیون پخش نمی‌شود", "Nothing is playing on the TV right now")

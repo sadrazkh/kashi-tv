@@ -197,6 +197,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
 
     /** On the TV, from a phone or from the TV itself. */
     override fun play(id: String, place: String, path: String, url: String, start: Boolean): String? {
+        if (!parts.lock.lets(Lock.FILMS) { play(id, place, path, url, start) }) return null
         val now = when {
             Archive.has(id) -> {
                 val (item, part) = archive.plays(id) ?: return GONE
@@ -235,13 +236,13 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
     /** Kashi's own screen first, then what is to be on it. */
     private fun show(what: () -> Unit): String? {
         parts.box.toFront()?.let { return it }
-        Kashi.onMain { Kashi.slides.value = false; Kashi.leaving.value = false; Kashi.allApps.value = false; what() }
+        Kashi.onMain { Kashi.shut.value = null; Kashi.slides.value = false; Kashi.leaving.value = false; Kashi.allApps.value = false; what() }
         return null
     }
 
     /** The films' screen; the archive as long as it has an address, else Kashi's own films. */
     fun showArchive(): String? = showFilms(if (archive.set) At(Archive.PLACE) else At())
-    fun showFilms(at: At = At()): String? = show { player.close(); picture.value = null; screen.value = at }
+    fun showFilms(at: At = At()): String? = if (parts.lock.lets(Lock.FILMS) { showFilms(at) }) show { player.close(); picture.value = null; screen.value = at } else null
 
     /** What comes after the one on the screen, and how it is put on. [goesOn]: it is the next part of the same series. */
     class Next(val title: String, val goesOn: Boolean, val play: () -> String?)
@@ -305,7 +306,7 @@ class Cinema(private val ctx: Context, private val parts: Kashi.Parts, private v
         player.show.value?.file?.let { f -> if (f.path.startsWith("/storage/") && there.none { f.path.startsWith("$it/") }) Kashi.onMain { player.close() } }
         screen.value?.let { if (it.place.isNotEmpty() && it.place != Archive.PLACE && places.find(it.place) == null) screen.value = At() }
         // one that was in all the while is no news, and after a power cut Android finds it a moment late; and nobody's film is broken into for it
-        if (!first && SystemClock.elapsedRealtime() > 180_000 && new.isNotEmpty() && player.show.value == null && !ctx.getSystemService(AudioManager::class.java).isMusicActive && ctx.getSystemService(PowerManager::class.java).isInteractive && Kashi.message.value == null)
+        if (!first && SystemClock.elapsedRealtime() > 180_000 && new.isNotEmpty() && parts.lock.lock.why(Lock.FILMS) == null && player.show.value == null && !ctx.getSystemService(AudioManager::class.java).isMusicActive && ctx.getSystemService(PowerManager::class.java).isInteractive && Kashi.message.value == null)
             showFilms(At(new.last().id))?.let { Log.i(TAG, "plugged in: $it") }
         first = false
         for (f in films.sweep(player.show.value?.id)) Log.i(TAG, "its time had come: ${f.id}")

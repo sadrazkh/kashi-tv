@@ -75,6 +75,7 @@ class ControlService : Service() {
         scope.launch(Dispatchers.IO) { keepWifi() }
         scope.launch(Dispatchers.IO) { keepLiveWay() }
         scope.launch(Dispatchers.IO) { keepUsage() }
+        scope.launch(Dispatchers.IO) { keepLock() }
         scope.launch(Dispatchers.IO) { keepCare { look() } }
         scope.launch(Dispatchers.IO) { keepCare { reach() } }
     }
@@ -238,6 +239,16 @@ class ControlService : Service() {
         while (true) {
             runCatching { parts.usage.look() }.onFailure { Log.w(TAG, "usage", it) }
             delay(10_000)
+        }
+    }
+
+    /** The key service tells of each screen that comes. Without it the box has to be asked, and that is more work for it. */
+    private suspend fun keepLock() {
+        val lock = Kashi.of(this).lock
+        pictureFirst()
+        while (true) {
+            runCatching { lock.look() }.onFailure { Log.w(TAG, "lock", it) }
+            delay(if (lock.lock.on && RemoteKeys.live != null) 2_000 else 5_000)
         }
     }
 

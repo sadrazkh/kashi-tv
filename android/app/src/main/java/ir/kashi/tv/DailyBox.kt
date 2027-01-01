@@ -63,7 +63,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
     override fun now(id: String): String? {
         val p = list.find(id) ?: return tx("این برنامه دیگر نیست", "This one is no longer there")
         val asks = Kashi.asks.value
-        val why = open(p)
+        val why = Asker.of(Asker.FAMILY) { open(p) }
         went(p, if (why == null) Daily.PLAYED else Daily.FAILED, why)
         if (why == null && asks != null) { gone(); Kashi.asks.compareAndSet(asks, null) }
         return why?.toString()
@@ -160,7 +160,7 @@ class DailyBox(private val ctx: Context, private val parts: Kashi.Parts, private
         val opens = a.copy(step = Asking.Step.OPENS)
         if (a.step != Asking.Step.ASKS || !Kashi.asks.compareAndSet(a, opens)) return
         thread(name = "daily") {
-            val why = runCatching { open(a.p, waits = true) }.getOrElse { Log.w("Kashi", "daily", it); Words("باز نشد.", "It did not open.") }
+            val why = runCatching { if (a.again) open(a.p, waits = true) else Asker.of(Asker.FAMILY) { open(a.p, waits = true) } }.getOrElse { Log.w("Kashi", "daily", it); Words("باز نشد.", "It did not open.") }
             went(a.p, if (why == null) Daily.PLAYED else Daily.FAILED, why)
             if (why == null) gone()
             if (why == null && byItself && a.p.kind != Daily.SLEEP) alone.began(SystemClock.elapsedRealtime(), volume())

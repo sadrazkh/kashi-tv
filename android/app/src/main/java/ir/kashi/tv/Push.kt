@@ -157,6 +157,11 @@ class Note(val tag: String, val soon: Boolean, val title: (String) -> String, va
         fun call(mine: Boolean) = Note("call", true, { tx("$it: به من زنگ بزن", "$it: call me") }, {
             if (mine) tx("همین الان زیر پیامت «به من زنگ بزن» را زدند.", "They pressed “Call me” under your message just now.") else tx("همین الان روی تلویزیون «به من زنگ بزن» را زدند.", "They pressed “Call me” on the TV just now.")
         })
+        /** «قفل کودک»: somebody asks for a leave, with the phone [name] or, where that is empty, before the TV. */
+        fun asks(name: String, why: Lock.Why, label: () -> String) = Note("lock", true, { tx("$it: اجازه می‌خواهند", "$it: asking for leave") }, {
+            val who = name.ifEmpty { tx("روی تلویزیون", "On the TV") }
+            if (why == Lock.Why.APP) label().let { tx("$who: «$it» باز شود؟", "$who: may “$it” be opened?") } else tx("$who: کمی بیشتر تلویزیون ببیند؟", "$who: some more TV?")
+        })
         /** For the others who were asked. */
         fun calls(name: String) = Note("call", true, { tx("$it: $name زنگ می‌زند", "$it: $name is calling") }, { tx("لازم نیست تو هم زنگ بزنی.", "You don’t need to call as well.") })
         fun seen(m: VoiceMail.Mail) = Note("seen", false, { tx("$it: پیامت دیده شد", "$it: your message was seen") }, {

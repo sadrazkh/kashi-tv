@@ -85,6 +85,7 @@ interface Box {
     val care: Care
     val voice: Voice
     val daily: Programs
+    val lock: Guard
 }
 
 /** The films and files of the box (docs/api.md). An object with "error" in it says what is in the way, as a String does. */
@@ -274,6 +275,23 @@ interface Programs {
     fun somebody()
 }
 
+/** «قفل کودک» (docs/api.md): what does not open on the TV without leave. [phone]: an id among the paired ones. */
+interface Guard {
+    val lock: Lock
+    /** For this phone: whether it is on, whether this one is a child's, and who asks for a leave. */
+    fun brief(phone: String): JSONObject
+    fun all(): JSONObject
+    /** What of [o] is there; null when done. [by]: the phone that asks. */
+    fun set(o: JSONObject, by: String): String?
+    /** [of]: an app, [Lock.FILMS], [Lock.SETTINGS] or [Lock.ALL]. What the TV shows as shut opens with it. */
+    fun leave(of: String, minutes: Int)
+    fun end(of: String): Boolean
+    /** To the one who asked. */
+    fun no(id: String): String?
+    /** Up to 10 seconds: the grown-ups' phones are told. */
+    fun ask(of: String, phone: String, name: String): JSONObject
+}
+
 /**
  * The phones' requests (docs/api.md). Plain HTTP and JSON with nothing Android in it: the web server
  * brings them from the home network and Away from the relay, and the JVM tests reach it directly.
@@ -305,11 +323,17 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         } else JSONObject()
         val what = "$method $path"
 
+        return try { Asker.of(Asker.PHONE) { answer(what, path, query, token, body, o, by) } } catch (l: Locked) {
+            json(JSONObject().put("error", Lock.said(l.why, l.label)).put("locked", JSONObject().put("of", if (l.why == Lock.Why.APP) l.of else Lock.ALL).put("label", l.label).put("why", l.why.name.lowercase())), 423)
+        }
+    }
+
+    private fun answer(what: String, path: String, query: Map<String, String>, token: String?, body: ByteArray, o: JSONObject, by: Pairing.Device?): Reply {
         when (what) {
             "POST /api/pair" -> {
                 val code = o.optString("code")
                 if (OUTSIDE in query && !Pairing.isInvitation(code)) return error(403, tx("وصل کردن گوشی تازه فقط در خانه و با وای‌فای باکس انجام می‌شود", "A new phone can only be connected at home, on the box’s Wi-Fi"))
-                val t = pairing.pair(code, o.optString("name"))
+                val t = pairing.pair(code, o.optString("name"))?.also { t -> if (!Pairing.isInvitation(code)) pairing.device(t)?.let { box.lock.lock.came(it.id) } }
                     ?: return error(403, if (Pairing.isInvitation(code)) tx("این دعوت دیگر کار نمی‌کند. یک دعوت تازه بگیر.", "This invitation no longer works. Ask for a new one.") else tx("کد درست نیست. کد روی تلویزیون را نگاه کن.", "That code is not right. Look at the code on the TV."))
                 return json(JSONObject().put("token", t))
             }
@@ -318,11 +342,30 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "POST /api/go" -> return links.find(o.optString("c"))?.let { l -> if (!links.begins(l)) error(409, tx("این لینک همین حالا دارد کارش را می‌کند", "This link is doing its work right now")) else try { go(l) } finally { links.over(l) } } ?: error(404, GONE)
         }
         val me = by ?: pairing.device(token) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
-        if (method == "POST") box.daily.somebody()
+        val kid = box.lock.lock.isKid(me.id)
+        if (kid && what !in KIDS) return error(403, tx("این گوشی، گوشی بچه است. این کار از گوشی بزرگ‌ترها می‌شود.", "This is a child’s phone. A grown-up’s phone can do this."))
+        if (what.startsWith("POST")) box.daily.somebody()
 
         return when (what) {
             // [owner]: to a phone app from before 0.4, which kept half of all this for one phone
-            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", true).put("theme", box.theme).put("letters", box.letters).put("seals", 1).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n).put("daily", box.daily.n)) }
+            "GET /api/state" -> { box.care.speaks(me.id, asked(query["lang"])); json(box.state().put("lock", box.lock.brief(me.id)).put("care", box.care.brief()).put("call", box.care.call(me.id) ?: JSONObject.NULL).put("awake", box.care.awake).put("owner", !kid).put("theme", box.theme).put("letters", box.letters).put("seals", 1).put("lang", box.language).put("tiles", Tile.listJson(box.tiles().map { it.copy(label = it.shown) })).put("live", 1).put("youtube", 2).put("servers", 2).put("files", box.cabinet.brief()).put("backup", 1).put("voice", box.voice.n).put("daily", box.daily.n)
+                // a child's phone has no page for these, and calls nobody
+                .apply { if (kid) { for (k in listOf("care", "files", "backup", "voice", "daily")) remove(k); put("call", JSONObject.NULL) } }) }
+            "GET /api/lock" -> json(box.lock.all())
+            "POST /api/lock" -> unless(box.lock.set(o, me.id))
+            "POST /api/lock/leave" -> {
+                val of = o.opt("of") as? String; val minutes = if (o.optBoolean("night")) Lock.NIGHT else o.optInt("minutes")
+                if (of == null || !Lock.isName(of) || minutes != Lock.NIGHT && minutes !in 1..720) error(400, tx("درخواست خوانا نبود", "The request could not be read")) else { box.lock.leave(of, minutes); ok() }
+            }
+            "POST /api/lock/end" -> done(box.lock.end(o.optString("of")), tx("این دیگر باز نیست", "This is no longer open"))
+            "POST /api/lock/no" -> unless(box.lock.no(o.optString("id")))
+            "POST /api/lock/ask" -> (o.opt("of") as? String)?.takeIf(Lock::isName)?.let { json(box.lock.ask(it, me.id, me.name)) } ?: error(400, tx("درخواست خوانا نبود", "The request could not be read"))
+            // a child's phone is a grown-up's from now on
+            "POST /api/lock/pin" -> {
+                val rests = box.lock.lock.waits()
+                if (rests > 0) error(409, tx("رمز چند بار اشتباه بود. ${Note.lasted(rests)} دیگر دوباره بزن.", "The PIN was wrong several times. Try again in ${Note.lasted(rests)}."))
+                else if (!box.lock.lock.opens(o.optString("pin"))) error(403, tx("این رمز درست نیست", "This PIN is not right")) else { box.lock.lock.grownUp(me.id); ok() }
+            }
             "GET /api/apps" -> json(JSONObject().put("apps", box.apps()))
             "GET /api/icon" -> box.icon(query["pkg"] ?: "")?.let { Reply(200, "image/png", it) } ?: error(404, tx("آیکون پیدا نشد", "Icon not found"))
             "POST /api/key" -> {
@@ -552,7 +595,7 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
             "GET /api/devices" -> json(JSONObject().put("devices", JSONArray(pairing.devices().map {
                 JSONObject().put("id", it.id).put("name", it.name).put("me", it.id == me.id)
             })))
-            "POST /api/devices/remove" -> done(pairing.remove(o.optString("id"), me), tx("این گوشی را نمی‌شود حذف کرد", "This phone can’t be removed"))
+            "POST /api/devices/remove" -> done(pairing.remove(o.optString("id"), me).also { if (it) box.lock.lock.only(pairing.devices().map { d -> d.id }.toSet()) }, tx("این گوشی را نمی‌شود حذف کرد", "This phone can’t be removed"))
             else -> error(404, tx("پیدا نشد", "Not found"))
         }
     }
@@ -561,7 +604,8 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
     fun installFile(token: String?, apk: InputStream, size: Long, lang: String? = null): Reply = Tongue.speaking(asked(lang)) { installed(token, apk, size) }
 
     private fun installed(token: String?, apk: InputStream, size: Long): Reply {
-        if (pairing.device(token) == null) return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        val me = pairing.device(token) ?: return error(401, tx("این گوشی هنوز وصل نشده", "This phone is not connected yet"))
+        if (box.lock.lock.isKid(me.id)) return error(403, tx("این گوشی، گوشی بچه است. این کار از گوشی بزرگ‌ترها می‌شود.", "This is a child’s phone. A grown-up’s phone can do this."))
         return if (size <= 0) error(400, tx("فایل خالی است", "The file is empty")) else unless(box.installFile(apk, size))
     }
 
@@ -596,6 +640,12 @@ class Api(private val box: Box, private val pairing: Pairing, private val remind
         val LIVE = setOf("next", "prev", "last", "toggle", "source", "record", "stop", "recordings", "guide", "settings")
         /** The name of an app, with nothing in it that a shell could take for more. */
         val APP = Regex("[A-Za-z][A-Za-z0-9_]{0,99}(\\.[A-Za-z][A-Za-z0-9_]{0,99}){1,9}")
+        /** What a child's phone may: see what there is, and put it on the TV as far as the lock lets it. Nothing of it changes the box, and it reads nobody's files or messages. */
+        val KIDS = setOf("GET /api/state", "GET /api/apps", "GET /api/icon", "GET /api/screen", "POST /api/key", "POST /api/tap", "POST /api/text", "POST /api/open", "POST /api/link", "POST /api/now",
+            "GET /api/photos", "GET /api/photo", "POST /api/photos/show", "GET /api/youtube", "GET /api/youtube/search", "GET /api/youtube/channel", "GET /api/youtube/picture", "POST /api/youtube/play", "POST /api/youtube/keep",
+            "GET /api/films", "GET /api/films/picture", "POST /api/films/play", "GET /api/archive", "GET /api/archive/item", "GET /api/archive/picture", "POST /api/player",
+            "GET /api/live/groups", "GET /api/live/channels", "GET /api/live/logo", "GET /api/live/programmes", "GET /api/live/now", "POST /api/live/play", "POST /api/live/do", "POST /api/live/fav",
+            "POST /api/lock/ask", "POST /api/lock/pin")
         /** What these bring is not JSON. */
         /** Without a key: there a code of their own is what counts. */
         val OPEN = setOf("/api/pair", "/api/go")

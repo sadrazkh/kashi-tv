@@ -37,6 +37,8 @@ object Kashi {
     val calling = MutableStateFlow<Calling?>(null)
     /** What has its hour now, over everything but the family's words. */
     val asks = MutableStateFlow<Asking?>(null)
+    /** What does not open without leave has its screen, in the place of what was wanted ([LockBox]). */
+    val shut = MutableStateFlow<Shut?>(null)
     /** Android's own pictures for an idle TV are on. */
     @Volatile var dreams = false
     /** How large the TV writes ([Letters.SIZES]). */
@@ -101,7 +103,7 @@ object Kashi {
     /** Back to the tiles, from whatever of ours is on the screen. */
     fun toTiles(parts: Parts) = onMain {
         asks.value?.let { parts.daily.end(it, Daily.NO, back = false) }
-        slides.value = false; leaving.value = false; allApps.value = false; calling.value = null
+        shut.value = null; slides.value = false; leaving.value = false; allApps.value = false; calling.value = null
         parts.cinema.run { player.close(); picture.value = null; screen.value = null }
         parts.pairing.close(); parts.wifi.hotspot.open.value = false
     }
@@ -213,6 +215,7 @@ object Kashi {
         val care = CareBox(ctx, this, boot)
         val daily = DailyBox(ctx, this, prefs, boot)
         val usage = UsageBox(ctx, this, boot)
+        val lock = LockBox(ctx, this, prefs, boot)
         var place: Away.Place?
             get() = prefs.getString("relay", null)?.let { Away.Place(it, prefs.getString("relayKey", "")!!) }
             set(v) { prefs.edit().putString("relay", v?.url).putString("relayKey", v?.key).apply() }
@@ -250,7 +253,12 @@ object Kashi {
             again.execute(look)
             ctx.registerReceiver(object : BroadcastReceiver() {
                 // an app that is only being replaced is back in a moment
-                override fun onReceive(c: Context, i: Intent) { if (i.action != Intent.ACTION_PACKAGE_REMOVED || !i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) again.execute(look) }
+                override fun onReceive(c: Context, i: Intent) {
+                    val anew = i.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                    if (i.action == Intent.ACTION_PACKAGE_REMOVED && anew) return
+                    again.execute(look)
+                    if (i.action == Intent.ACTION_PACKAGE_ADDED && !anew) again.execute { runCatching { lock.installed(i.data?.schemeSpecificPart.orEmpty()) }.onFailure { Log.w("Kashi", "lock", it) } }
+                }
             }, IntentFilter().apply { for (a in listOf(Intent.ACTION_PACKAGE_ADDED, Intent.ACTION_PACKAGE_REMOVED, Intent.ACTION_PACKAGE_CHANGED)) addAction(a); addDataScheme("package") })
         }
     }
