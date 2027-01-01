@@ -55,7 +55,7 @@ class LockBox(private val ctx: Context, private val parts: Kashi.Parts, prefs: S
     /** What an intent of Kashi's opens. */
     fun of(i: Intent): String? {
         val c = i.component; val does = i.action.orEmpty()
-        if (c?.packageName == ctx.packageName) return when (c.className) {
+        if (c != null && c.packageName == ctx.packageName) return when (c.className) {
             ir.kashi.live.MainActivity::class.java.name -> LiveWay.PKG
             parts.filmApp.intent.component?.className -> FilmApp.PKG
             else -> null
@@ -157,7 +157,7 @@ class LockBox(private val ctx: Context, private val parts: Kashi.Parts, prefs: S
         if (warned == at) return
         warned = at
         val m = Names.digits((ms + 59_999) / 60_000)
-        RemoteKeys.live?.line(tx("$m دقیقه‌ی دیگر تمام می‌شود", if (m == Names.digits(1)) "One more minute" else "$m more minutes"))
+        RemoteKeys.live?.line(tx("$m دقیقه‌ی دیگر تمام می‌شود", "Ends in $m min"))
     }
 
     // ---- on its screen on the TV
